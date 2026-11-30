@@ -1937,30 +1937,12 @@ static uint32_t vf_norm_s(Gen *g, uint32_t x, int k, uint32_t min_bits) {
 	uint32_t ismin = result2(s, &s->func, SpvOpIEqual, tb, x, c_uint(s, half));
 	return result3(s, &s->func, SpvOpSelect, tu, ismin, c_uint(s, min_bits), bits);
 }
-/* half_to_float_spv's value, built with integer ops only: the denormal case normalises the mantissa with FindUMsb
- * (man * 2^-24 = 1.f * 2^(msb-24): exponent field 103 + msb, mantissa man << (23 - msb)) instead of the float multiply
- * half_to_float_spv uses (exact as well, but a float op inside a select chain of the prologue, which Metal's fast-math
- * compiler may fold through; all-integer, the prologue hands the body nothing but opaque words, like the record path's
- * loads). Checked against the C half_to_float for all 65536 halves: identical bits. Zero and -0: the sign; infinity
- * and NaN: sign | 0x7f800000 | man << 13, as half_to_float. */
-static uint32_t vf_half_to_float(Gen *g, uint32_t h) {
-	Spv *s = &g->s; uint32_t tu = t_uint(s), tb = t_bool(s);
-	uint32_t sign = uop2(s, SpvOpShiftLeftLogical, uop2(s, SpvOpBitwiseAnd, h, c_uint(s, 0x8000)), c_uint(s, 16));
-	uint32_t exp10 = result3(s, &s->func, SpvOpBitFieldUExtract, tu, h, c_uint(s, 10), c_uint(s, 5));
-	uint32_t man = uop2(s, SpvOpBitwiseAnd, h, c_uint(s, 0x3ff));
-	uint32_t norm = uop2(s, SpvOpBitwiseOr, sign, uop2(s, SpvOpBitwiseOr, uop2(s, SpvOpShiftLeftLogical, uop2(s, SpvOpIAdd, exp10, c_uint(s, 112)), c_uint(s, 23)), uop2(s, SpvOpShiftLeftLogical, man, c_uint(s, 13))));
-	uint32_t msb = nid(s); INS(&s->func, SpvOpExtInst, tu, msb, s->glsl_ext, 75 /*FindUMsb*/, man);
-	uint32_t man0 = result2(s, &s->func, SpvOpIEqual, tb, man, c_uint(s, 0));
-	msb = result3(s, &s->func, SpvOpSelect, tu, man0, c_uint(s, 0), msb);   /* (FindUMsb(0) is -1: keep the shifts in range) */
-	uint32_t sub = uop2(s, SpvOpBitwiseOr, sign, uop2(s, SpvOpBitwiseOr, uop2(s, SpvOpShiftLeftLogical, uop2(s, SpvOpIAdd, msb, c_uint(s, 103)), c_uint(s, 23)),
-	                                                   uop2(s, SpvOpBitwiseAnd, uop2(s, SpvOpShiftLeftLogical, man, uop2(s, SpvOpISub, c_uint(s, 23), msb)), c_uint(s, 0x7fffff))));
-	sub = result3(s, &s->func, SpvOpSelect, tu, man0, sign, sub);
-	uint32_t naninf = uop2(s, SpvOpBitwiseOr, sign, uop2(s, SpvOpBitwiseOr, c_uint(s, 0x7f800000u), uop2(s, SpvOpShiftLeftLogical, man, c_uint(s, 13))));
-	uint32_t is_sub = result2(s, &s->func, SpvOpIEqual, tb, exp10, c_uint(s, 0)), is_top = result2(s, &s->func, SpvOpIEqual, tb, exp10, c_uint(s, 31));
-	uint32_t bits = result3(s, &s->func, SpvOpSelect, tu, is_sub, sub, result3(s, &s->func, SpvOpSelect, tu, is_top, naninf, norm));
-	return result1(s, &s->func, SpvOpBitcast, t_float(s), bits);
-}
-/* attr_comp: the raw `size`-byte value (zero-extended in a uint) of attribute format fmt as a float */
+/* attr_comp: the raw `size`-byte value (zero-extended in a uint) of attribute format fmt as a float.
+ * F16 is converted by half_to_float_spv, as the programs' own F16 unpacks are (by default the GPU's UnpackHalf2x16).
+ * Building the float from integer ops here instead (sign, exponent and mantissa shifted into place, selected by the
+ * exponent) is valid SPIR-V and exact on NVIDIA, but an AMD Radeon integrated GPU (Adrenalin 26.11.2) put the vertices
+ * in the wrong places with it: huge stretched triangles off characters and scenery. In a capture from that GPU, 128 of
+ * 135 draws with F16 positions had landed elsewhere than on NVIDIA, and no draw with F32 positions had (2026-11-30). */
 static uint32_t vf_convert(Gen *g, uint32_t raw, int fmt) {
 	Spv *s = &g->s; uint32_t tf = t_float(s), tu = t_uint(s), ti = t_int(s);
 	switch (fmt) {
@@ -1971,7 +1953,7 @@ static uint32_t vf_convert(Gen *g, uint32_t raw, int fmt) {
 	case 6: return result1(s, &s->func, SpvOpBitcast, tf, vf_norm_u(g, raw, 16));                     /* U16N */
 	case 5: { float m = -1.0f; uint32_t mb; memcpy(&mb, &m, 4); return result1(s, &s->func, SpvOpBitcast, tf, vf_norm_s(g, raw, 8, mb)); }   /* S8N: -128/127 clamped to -1 */
 	case 7: { float m = (float)(int16_t)-32768 / 32767.0f; uint32_t mb; memcpy(&mb, &m, 4); return result1(s, &s->func, SpvOpBitcast, tf, vf_norm_s(g, raw, 16, mb)); }   /* S16N: -32768/32767, as the CPU rounds it */
-	case 8: return vf_half_to_float(g, raw);                                                            /* F16 (integer-only, above) */
+	case 8: return half_to_float_spv(s, raw);                                                           /* F16 (above) */
 	default: return c_float(s, -999.0f);
 	}
 }
