@@ -2,19 +2,35 @@
   "app": "phantasy-star-nova-recomp",
   "channel": "stable",
   "components": {
+    "engine": {
+      "content_sha256": "502cc202b6cc07ab65616b69245eaea27fa1288a7e9597552cf74abce4e267f8",
+      "files": 272,
+      "payload": "engine-502cc202b6cc07ab.zip",
+      "rebuild": "full",
+      "sha256": "7bd4e8150b49ca9d995a006038187213fb78ba668cbd43eebd569be2e137f5ba",
+      "size": 3352285
+    },
+    "movies": {
+      "content_sha256": "9b09ee8a24e043f4a1d02add85acaa25f740319982cf9a7f9e0841b2e5094345",
+      "files": 5,
+      "payload": "movies-9b09ee8a24e043f4.zip",
+      "rebuild": "english-movies",
+      "sha256": "de72ddfc5dbeff5d949babf41ddfbc995ca609a313a34e656b12a3753256c5ba",
+      "size": 23910
+    },
     "text": {
-      "content_sha256": "e3659528a804d9413bc7a19826b27514d11f3ccbe4141fd3d669e5bc11f86bf6",
+      "content_sha256": "8aa7670b0f8208c8f8c228bacdf1f4d909624ffc9352f541c76179a7ec04025b",
       "files": 20,
-      "payload": "text-e3659528a804d941.zip",
+      "payload": "text-8aa7670b0f8208c8.zip",
       "rebuild": "english-text",
-      "sha256": "f0c29788f7be9fa063dc557bd1b16edb89fe90f444243453f20d8adb606b839d",
-      "size": 965841
+      "sha256": "611f4b2512971a1df2fa91f6741912eed5c224cf92c71d59a12fb291896b2904",
+      "size": 965819
     }
   },
   "min_updater": 1,
-  "notes": "Update test, signed with the backup key. Nothing changes in the game.",
-  "published": "2026-11-30T19:56:19Z",
-  "release": 3,
+  "notes": "First public release with automatic updates.",
+  "published": "2026-11-30T19:52:50Z",
+  "release": 2,
   "schema": 1,
-  "version": "0.1.0-beta.3-test"
+  "version": "0.1.0-beta.2"
 }
