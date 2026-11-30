@@ -1,7 +1,14 @@
 # what the shipped scripts import (the install: vitarecomp dist); developer tools also use unicorn, pyelftools, pyflakes
+# all of these are ready-made for 64-bit Windows Python 3.12 to 3.15: with new versions, check that range again
+# (pipeline/check_python.py, README step 1)
 capstone==5.0.9
 pycryptodome==3.24.0
-# Phantasy Star Nova's English localization (packs/PCSG00351/english): text and UI art, movie subtitles
-pillow==12.2.0
-numpy==2.4.6
+# Phantasy Star Nova's English localization (packs/PCSG00351/english): text and UI art, movie subtitles.
+# Python 3.15 needs a newer Pillow and NumPy. The older pair on Python 3.14.5 and the newer pair on 3.14.5 and 3.15.2
+# built the same English, byte for byte (2026-11-30). pip picks a line by the Python it runs on, even when
+# --python-version names another.
+pillow==12.2.0; python_version < "3.15"
+pillow==13.0.0; python_version >= "3.15"
+numpy==2.4.6; python_version < "3.15"
+numpy==2.5.5; python_version >= "3.15"
 opencv-python-headless==4.13.0.92

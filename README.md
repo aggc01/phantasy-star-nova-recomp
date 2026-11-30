@@ -48,9 +48,10 @@ Get these ready. Everything else is downloaded for you.
 
 - [ ] **A Windows PC:** Windows 10 or 11 (64-bit), a graphics card with an up-to-date driver, and about 12 GB of free
   disk space.
-- [ ] **[Git for Windows](https://git-scm.com/download/win)** and **[Python](https://www.python.org/downloads/)**
-  3.12 or newer, installed with their default options. For Python, choose the **Windows installer (64-bit)**: the
-  32-bit and ARM64 versions can't install what setup needs.
+- [ ] **[Git for Windows](https://git-scm.com/download/win)** and
+  **[Python 3.15](https://www.python.org/downloads/windows/)**, installed with their default options. On Python's page,
+  choose the newest 3.15 release's **Windows installer (64-bit)**: the 32-bit and ARM64 versions can't install what
+  setup needs. Python 3.12 to 3.14 work too. Versions newer than 3.15 don't work yet.
 - [ ] **Your copy of the game:** *Phantasy Star Nova* for the Japanese PS Vita (`PCSG00351`), both the **1.00** game
   and the official **1.05** update. PKG files work, and so do the `app` and `patch` folders copied from a Vita.
 - [ ] **Your game's licence file:** `work.bin` or a `.rif` file. In a game folder copied from a Vita it is in
@@ -72,12 +73,14 @@ translation and puts this English in its place, with a few limits (see [English]
 
 ### 1. Download the project
 
-Open PowerShell in the folder where you want the project, for example your Documents folder, and run:
+Open PowerShell in the folder where you want the project, for example your Documents folder, and run the commands
+below. The third one makes the project's own Python environment with Python 3.15. If you have an older one instead
+(3.12 to 3.14), change its number, for example to `py -3.14`.
 
 ```powershell
 git clone https://github.com/aggc01/phantasy-star-nova-recomp.git
 cd phantasy-star-nova-recomp
-py -3 -m venv .venv
+py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe pipeline\check_python.py
 ```
 
@@ -268,7 +271,8 @@ Japanese copy.
 | --- | --- |
 | `no Windows toolchain at …` | Run step 2 again, and check that `toolchain\llvm-mingw` exists. |
 | The firmware or the game went to `%LOCALAPPDATA%\ProjectNativ` | The `dump` folder was missing. Create it (step 1) and run steps 3 and 5 again. |
-| `Building wheel for capstone … did not run successfully` or `'cmake' is not recognized` in step 1 | Your Python is 32-bit or ARM64. Install Python with the **Windows installer (64-bit)**, delete the `.venv` folder and run step 1 again. `py -0p` lists the Pythons you have: a 32-bit one shows `-32`. |
+| `No suitable Python runtime found`, or `py` asks you to run `py install`, in step 1 | You don't have the Python the command names. If `py -0p` lists 3.12, 3.13 or 3.14, use that number (for example `py -3.14`). Otherwise install Python 3.15 (with Python's install manager: `py install 3.15`). Then run step 1 again from its `py` line. |
+| `pip` fails in step 1: on `numpy`, with `Building wheel for capstone … did not run successfully`, or with `'cmake' is not recognized` | Your Python is newer than 3.15, 32-bit or ARM64. Install Python 3.15 with the **Windows installer (64-bit)** if you don't have it, delete the `.venv` folder and run step 1 again from its `py -3.15` line. `py -0p` lists the Pythons you have: a 32-bit one shows `-32`. |
 | `Python not found` when starting the game | Create `.venv` as in step 1. |
 | The update is refused or asks for a licence | Add the base game first (step 5), with its `work.bin` or `.rif`. |
 | `English localization: … needs the Glenth Regular font` | Copy `glenthregular.ttf` into `packs\PCSG00351\english\fonts\` (step 4), then run `vitarecomp localize PCSG00351`. |
