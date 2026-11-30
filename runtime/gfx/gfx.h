@@ -142,10 +142,11 @@ typedef struct {
 	 * blood) lean on it to win against the wall they lie on; without it they z-fought and flashed in and out. 0 in an
 	 * old capture. */
 	int8_t depth_bias_factor, depth_bias_units;
-	/* the fragment program's texture state: its textures' SceGxmTexture words in sampler order, 16 bytes each (a patched
-	 * program's state +4). A program reaches them through an SA pointer of uniform-buffer info reside 15 (usse.c's
-	 * usse_set_texture_state): Nova's Cast body pass reads seven textures' words and its colours past them that way. 0 in
-	 * an old capture: such a pointer stays 0. */
+	/* the fragment program's texture buffer: the SceGxmTexture words of the textures it samples through memory, placed
+	 * by the program's own table (a precomputed state's second SA block, +0x14). A program reaches them through an SA
+	 * pointer of uniform-buffer info reside 15 (usse.c's usse_set_texture_state): Nova's Cast body pass reads eight
+	 * textures' words that way. 0 without a precomputed state and in an old capture: such a pointer stays 0, and the
+	 * samples still take their units from the table. */
 	uint32_t ftexstate;
 } GfxDraw;
 

@@ -121,8 +121,8 @@ const UsseAttrSlot *usse_find_attr(const UsseVertexLayout *vl, int reg);
  * unit index (our own simplified stand-in for the real 4-word hardware texture descriptor: SMP
  * reads this back as the unit to sample, see usse.c). */
 void usse_setup_registers(const UsseProgram *p, UsseDraw *d, uint32_t def_uniform_buf, const uint32_t ubuf[14]);
-/* after usse_setup_registers: the SA pointers into the fragment program's texture state (uniform-buffer info reside 15;
- * GfxDraw.ftexstate: its textures' words in sampler order, 16 bytes each), each with its entry's bias. 0: left 0. */
+/* after usse_setup_registers: the SA pointers at the fragment program's texture buffer (uniform-buffer info reside 15;
+ * GfxDraw.ftexstate), each with its entry's bias. 0: left 0. */
 void usse_set_texture_state(const UsseProgram *p, UsseDraw *d, uint32_t tex_state);
 /* a game's own adjustment of a draw's default uniforms (container 14, at SA base14.. base14+size14-1),
  * called by usse_setup_registers once they are loaded -- on both backends, and without touching the

@@ -69,7 +69,7 @@ enum {
 	H_PRIM_INSTR_COUNT = 60, H_PRIM_OFF = 64, H_SEC_INSTR_COUNT = 68, H_SEC_OFF = 72, H_SEC_OFF_END = 76,
 	H_LITERAL_SIZE = 88, H_DEFAULT_UNIFORMS = 100, H_LITERAL_DATA_OFF = 104,
 	H_LITERALS_COUNT = 112, H_LITERALS_OFF = 116, H_UBINFO_COUNT = 120, H_UBINFO_OFF = 124,
-	H_DEPSAMP_COUNT = 128, H_DEPSAMP_OFF = 132, H_CONTAINER_COUNT = 144, H_CONTAINER_OFF = 148,
+	H_DEPSAMP_COUNT = 128, H_DEPSAMP_OFF = 132, H_TEXBUF_COUNT = 136, H_TEXBUF_OFF = 140, H_CONTAINER_COUNT = 144, H_CONTAINER_OFF = 148,
 };
 static uint32_t h_param_base(uint32_t p) { return RD32(p + H_PARAM_OFF) ? p + H_PARAM_OFF + RD32(p + H_PARAM_OFF) : 0; }
 static uint32_t param_at(uint32_t base, int i) { return base + 16 * i; }
@@ -686,8 +686,8 @@ struct UsseProgram {
 	UsseFragLayout fl;
 	uint32_t literal_addr, literal_words;   /* container 16's data, for the uniform-buffer-address table */
 	int8_t additive;   /* usse_fragment_fb_blend's answer + 1, once asked (0: not yet) */
-	struct { int sa, unit; uint32_t off[4]; } memtex[USSE_MAX_MEMTEX]; int nmemtex, ndeclared_mem;   /* find_memory_textures (ndeclared_mem: its samples that read the texture state, units the game set) */
-	int ntexptr; uint8_t texptr_sa[8]; int32_t texptr_bias[8];   /* its SA pointers into the texture state (reside 15) and their biases: usse_set_texture_state */
+	struct { int sa, unit; uint32_t off[4]; } memtex[USSE_MAX_MEMTEX]; int nmemtex, ndeclared_mem;   /* find_memory_textures (ndeclared_mem: its samples that read the texture buffer, units the game set) */
+	int ntexptr; uint8_t texptr_sa[8]; int32_t texptr_bias[8];   /* its SA pointers at the texture buffer (reside 15) and their biases: usse_set_texture_state */
 	struct { uint8_t sa, word; uint32_t off; } cload[USSE_MAX_CLOAD]; int ncload;   /* find_constant_loads */
 	struct UsseProgram *next, *hnext;   /* the address table's chain; the content table's chain (decoded entries only) */
 };
@@ -1680,11 +1680,12 @@ static void find_memory_textures(UsseProgram *p, uint32_t prog) {
 	uint32_t depcnt = h_table_count(prog, H_DEPSAMP_COUNT, H_DEPSAMP_OFF, 4, H_CAP_DEPSAMP), depbase = RD32(prog + H_DEPSAMP_OFF) ? prog + H_DEPSAMP_OFF + RD32(prog + H_DEPSAMP_OFF) : 0;
 	for (uint32_t i = 0; depbase && i < depcnt; i++) { int u = RD16(depbase + 4 * i) / 4; if (u < 16) taken |= 1u << u; }
 	if (p->is_fragment) for (int i = 0; i < p->fl.niters; i++) if (p->fl.iters[i].is_tex && p->fl.iters[i].tex_unit >= 0 && p->fl.iters[i].tex_unit < 16) taken |= 1u << p->fl.iters[i].tex_unit;
-	/* the SA words that point into the texture state (uniform-buffer info resides in 15, beside the default buffer's
-	 * 14): the program's own textures' words, 16 bytes a unit, with the entry's bias -- what sceGxmSetFragmentTexture
-	 * set. A sample whose four words come from there samples that declared unit (Nova's Cast body pass: units 1-9
-	 * through SA 119, at -4). usse_setup_registers leaves such a pointer 0: the words read through it were all 0, and
-	 * the body came out black whatever colour was chosen. */
+	/* the SA words that point at the texture buffer (uniform-buffer info resides in 15, beside the default buffer's
+	 * 14), with the entry's bias: the words of the textures the program samples through memory, four a texture, laid
+	 * out by the program's own table (H_TEXBUF_*: unit * 4 + word -> word index; a precomputed state keeps the buffer
+	 * as its second SA block). A sample whose four words come from there samples the unit the table names for that
+	 * place (Nova's Cast body pass: eight of its ten units through SA 119, at -4, in the order 0 7 5 1 8 - 9 6 2).
+	 * Taken as the k-th sampler's, the three body parts each got another part's textures: green leg plates. */
 	int tsa[8], tbias[8], ntsa = 0, c19base = 0, c19size = 0; find_container(prog, 19, &c19base, &c19size);
 	uint32_t ucnt = h_table_count(prog, H_UBINFO_COUNT, H_UBINFO_OFF, 8, H_CAP_UBINFO), ubase = RD32(prog + H_UBINFO_OFF) ? prog + H_UBINFO_OFF + RD32(prog + H_UBINFO_OFF) : 0;
 	for (uint32_t i = 0; ubase && i < ucnt && ntsa < 8; i++) if (RD16(ubase + 8 * i) == 15) { tsa[ntsa] = c19base + RD16(ubase + 8 * i + 2); tbias[ntsa++] = (int32_t)RD32(ubase + 8 * i + 4); }
@@ -1715,13 +1716,10 @@ static void find_memory_textures(UsseProgram *p, uint32_t prog) {
 			int64_t at = (int64_t)off[0] + tbias[m];
 			if (at >= 0 && at % 16 == 0 && at / 16 < 16 && off[1] == off[0] + 4 && off[2] == off[0] + 8 && off[3] == off[0] + 12) declared = (int)(at / 16);
 		}
-		if (declared >= 0) {   /* the state holds the textures in sampler order (gxm_sony.c: sampler k at +16k): the k-th sampler parameter's unit */
-			uint32_t pcnt = h_table_count(prog, H_PARAM_COUNT, H_PARAM_OFF, 16, H_CAP_PARAMS), pbase = h_param_base(prog); int k = 0;
-			for (uint32_t i = 0; pbase && i < pcnt; i++) {
-				uint32_t pr = param_at(pbase, (int)i);
-				if ((RD16(pr + 4) & 15) != 2) continue;
-				if (k++ == declared) { uint32_t r = RD32(pr + 12); declared = r < 16 ? (int)r : -1; break; }
-			}
+		if (declared >= 0) {   /* the buffer's layout is the program's own table: the unit whose word 0 is at that word index */
+			uint32_t word = (uint32_t)declared * 4, tcnt = h_table_count(prog, H_TEXBUF_COUNT, H_TEXBUF_OFF, 4, H_CAP_DEPSAMP), tbase = RD32(prog + H_TEXBUF_OFF) ? prog + H_TEXBUF_OFF + RD32(prog + H_TEXBUF_OFF) : 0;
+			declared = -1;
+			for (uint32_t i = 0; tbase && i < tcnt; i++) if (RD16(tbase + 4 * i + 2) == word && !(RD16(tbase + 4 * i) & 3) && RD16(tbase + 4 * i) / 4 < 16) { declared = RD16(tbase + 4 * i) / 4; break; }
 		}
 		if (declared >= 0) { op->args[1] = declared + 1; p->ndeclared_mem++; continue; }   /* (the unit the game set: nothing to read or bind) */
 		int unit = -1;

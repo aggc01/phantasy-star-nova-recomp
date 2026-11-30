@@ -221,8 +221,11 @@ SA[container19.base_sa_offset + ldst_base_offset] = address_of(reside_buffer) + 
 - 16 (literal buffer): the address of the program's own literal data
   (`base + 104 + literal_buffer_data_offset`, `literal_buffer_count` bytes).
 - 15 (texture buffer): a block holding the 16-byte texture-control words of the bound textures
-  (`texture_buffer_count` bytes). Used for runtime-indexed texture selection; Vita3K supports
-  only a narrow case of it.
+  (`texture_buffer_count` words). Used for runtime-indexed texture selection; Vita3K supports
+  only a narrow case of it. The block is not indexed by unit: the table at header +136 (count) and
+  +140 (rel offset), entries `{u16 unit * 4 + word, u16 word index}`, says where each unit's words
+  sit. libgxm keeps the block as a precomputed fragment state's second SA block (state +0x14).
+  Phantasy Star Nova's Cast body pass holds units 0 7 5 1 8 – 9 6 2 at entries 1–9.
 - 18 (thread buffer): per-thread private memory of `thread_buffer_count` bytes for the whole GPU.
   Vita3K assumes it is split evenly among 4 cores × 4 pipes and gives each invocation a private
   array of `thread_buffer_count / 64` floats. A CPU interpreter can give each invocation its own

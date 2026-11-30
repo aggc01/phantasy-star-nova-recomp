@@ -376,7 +376,7 @@ static void draw(uint32_t cx, const uint32_t *stream, uint32_t prim, uint32_t in
 		uint32_t gxp = d.fprog;
 		d.funiforms = RD32(pf + 0xc);
 		for (int i = 0; i < 14; i++) d.fubuf[i] = state_ubuf(gxp, RD32(pf + 8), RD32(pf + 0x10), i);
-		d.ftexstate = RD32(pf + 4);   /* (the textures below, in sampler order: what a reside-15 pointer reads) */
+		d.ftexstate = RD32(pf + 0x14);   /* (the state's second SA block: the texture buffer a reside-15 pointer reads) */
 		/* textures in sampler order at [state+4], sampler k -> unit fprog[+0x38][k] */
 		uint32_t n = RD32(fp + 0x34), units = RD32(fp + 0x38);
 		for (uint32_t k = 0; k < n && k < 16; k++) {
