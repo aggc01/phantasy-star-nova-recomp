@@ -56,6 +56,7 @@ class Config:
     enabled: bool = False
     feed_url: str = ""
     public_key: bytes = b""
+    backup_keys: tuple = ()     # further trusted keys, kept offline: a manifest signed by any of them is accepted
     channel: str = "stable"
     allow_loopback_http: bool = False
     qa: bool = False
@@ -89,6 +90,11 @@ def load_config(root: Path) -> Config:
     if not re.fullmatch(r"[0-9a-f]{64}", key):
         config.problem = "the update trust key is missing or not a 64-digit hex Ed25519 public key"
         return config
+    backups = raw.get("backup_public_keys", [])
+    if not isinstance(backups, list) or not all(isinstance(k, str) and re.fullmatch(r"[0-9a-f]{64}", k) for k in backups):
+        config.problem = "a backup update trust key is not a 64-digit hex Ed25519 public key"
+        return config
+    config.backup_keys = tuple(bytes.fromhex(k) for k in backups)
     config.enabled, config.feed_url, config.public_key = True, url.rstrip("/") + "/", bytes.fromhex(key)
     return config
 
@@ -96,13 +102,16 @@ def load_config(root: Path) -> Config:
 # ---- the manifest
 
 def verify_manifest(manifest_bytes: bytes, signature: bytes, config: Config) -> dict:
-    """Check the Ed25519 signature with the pinned key, then the manifest's own rules. Raises UpdateError."""
+    """Check the Ed25519 signature with a pinned key, then the manifest's own rules. Raises UpdateError."""
     if len(manifest_bytes) > MAX_MANIFEST:
         raise UpdateError("The update manifest is too large to be genuine, so it was ignored.")
-    try:
-        key = eddsa.import_public_key(config.public_key)
-        eddsa.new(key, "rfc8032").verify(SIGN_PREFIX + manifest_bytes, signature)
-    except (ValueError, TypeError):
+    for trusted in (config.public_key, *config.backup_keys):
+        try:
+            eddsa.new(eddsa.import_public_key(trusted), "rfc8032").verify(SIGN_PREFIX + manifest_bytes, signature)
+            break
+        except (ValueError, TypeError):
+            continue
+    else:
         raise UpdateError("The update manifest's signature does not match this release's trust key. It was ignored and "
                           "nothing was downloaded.") from None
     try:

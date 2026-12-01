@@ -1,8 +1,9 @@
 {
-  "enabled": false,
+  "enabled": true,
   "channel": "stable",
-  "feed_url": "",
-  "public_key": "",
+  "feed_url": "https://raw.githubusercontent.com/aggc01/phantasy-star-nova-recomp/update-feed/",
+  "public_key": "d8ba837018abc7b0b2d9d3dc74fca8611fc8fc15ef1814d455a758652b8aec61",
+  "backup_public_keys": ["5ec5e0b05d27561a7a1daea3461846f233b2fac8f3e1ce07a2bc5befb25e2289"],
   "allow_loopback_http": false,
   "qa": false
 }
