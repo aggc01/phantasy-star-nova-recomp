@@ -1,6 +1,18 @@
-# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.1.0 Beta 1
+# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.1.0 Beta 2
 
 These notes are for whoever builds and shares the release. They are not for players. The player-facing instructions are in [README.md](README.md). Delete this file from the download if you do not want to share it.
+
+## Beta 2 (1 December 2026)
+
+The sections below this one were written for Beta 1 and still describe how the release works. This section records what is different in Beta 2.
+
+- **Engine.** The tracked files of branch `psnova` at commit `bbd7c89`, with no working-tree edits: `decrypt`, `pipeline`, `recompiler`, `runtime`, `third_party`, `assets`, `packs\PCSG00351` (without `english`), `LICENSE`, `THIRD_PARTY.md`, `requirements.txt` and `dev\psnova\check_labels.py` under `engine\`. `localization\` is `packs\PCSG00351\english`. The release layer is `dev\psnova\release` without `SOURCE.md`. The bundled Python, toolchain and FFmpeg files were copied from the Beta 1 folder, the two launchers were compiled as in "How the release folder was built", and the folder was pruned. All 346 files that come from the checkout were compared with it by SHA-256.
+- **Release number 2**, version `0.1.0-beta.2` (`engine\release\release.json`, `engine\version.txt`).
+- **Updates are on.** `engine\release\update.json` points at the `update-feed` branch of the repository, read through `raw.githubusercontent.com`, and pins two public keys: the main one and a backup (`backup_public_keys`). A manifest signed by either is accepted. Keep the two private keys outside the repository and apart from each other. The raw host can take a few minutes to show a push.
+- **The download** leaves out `NovaData`, the font, this file and `Phantasy Star Nova.exe` (setup writes it). It extracts to one folder, `Phantasy Star Nova Recomp`.
+- **Release 3 is used up.** A text-only test update numbered 3, signed with the backup key, was published to the feed, installed by a Beta 2 folder in about two minutes, and withdrawn. It stays in the feed branch's history with a valid signature, so the next real update is release 4.
+
+Verified for Beta 2 on the development PC (Windows 11, NVIDIA): a clean install from the folder and another from the extracted download, a repeat run (22 seconds, every stage skipped), the game running at 60 FPS, the feed check, and the test update above. Not verified: an engine update over the feed, rolling back after an update, Windows 10, a PC with an AMD or Intel card.
 
 ## Before you share this folder
 

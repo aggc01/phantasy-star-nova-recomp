@@ -23,12 +23,69 @@ You bring your own copy of the game. Nothing of the game ships in this repositor
 
 ## Status
 
-**Beta.** In testing on Windows 11, the game runs through character creation, gameplay, movies, saving and loading.
-Setup builds an **English localization** from your copy: menus, dialogue, UI art and movie subtitles, with the
-Japanese subtitles burned into the movies removed (see [English](#english)). Known issues are tracked in
-[docs/psnova/README.md](docs/psnova/README.md).
+**0.1.0 Beta 2.** In testing on Windows 11 with an NVIDIA card, the game runs through character creation, gameplay,
+movies, saving and loading. Setup builds an **English localization** from your copy: menus, dialogue, UI art and movie
+subtitles, with the Japanese subtitles burned into the movies removed (see [English](#english)).
 
-## Setup
+New in Beta 2:
+
+- A **Windows release** you extract and set up from one window, with no Git, Python or command line.
+- **Updates from inside Setup**, signed and reversible.
+- Fixed: Cast characters drawn with wrong, green textures.
+- Fixed in code, waiting for confirmation on AMD cards: triangles stretched across the screen.
+
+The frame rate stops at 60 FPS: the game's own logic is tied to it. Known issues are tracked in
+[docs/psnova/README.md](docs/psnova/README.md) and in the
+[issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
+
+There are two ways to install. Most people want the first.
+
+| | [Windows release](#windows-release) | [Build from source](#build-from-source) |
+| --- | --- | --- |
+| For | Playing | Changing the code |
+| You install | Nothing: Python and the compiler are in the download | Git, Python and the build tools |
+| How | One setup window | Commands in PowerShell and Git Bash |
+| Updates | Offered inside Setup, signed, a few minutes for most | `git pull` and one command |
+
+## Windows release
+
+**[Download the latest release](https://github.com/aggc01/phantasy-star-nova-recomp/releases/latest)** (about 260 MB,
+14 GB of free space to install). The current one is **0.1.0 Beta 2**.
+
+Have these ready first. They are the same for both ways of installing, and none of them is in the download:
+
+- Your copy of *Phantasy Star Nova* for the Japanese PS Vita (`PCSG00351`): the **1.00** base-game PKG and the official
+  **1.05** update PKG, or one ZIP that holds both.
+- Your game's licence file, `work.bin` or a `.rif`.
+- The Vita system software 3.74, `PSVUPDAT.PUP`, from
+  [PlayStation's download page](https://www.playstation.com/en-us/support/hardware/psvita/system-software/).
+- For English, your own copy of the font
+  [Glenth Regular](https://elements.envato.com/glenth-classic-display-serif-font-9ZK6SWW) (`glenthregular.ttf`).
+
+Then:
+
+1. Extract the whole ZIP to a folder you can write to, such as `C:\Games\Phantasy Star Nova`.
+2. Open **Setup Phantasy Star Nova.exe** and choose your game files, the licence, `PSVUPDAT.PUP` and the font.
+3. Click **Build and install** and leave the window open. Your PC builds the game, which takes about half an hour.
+   If it is interrupted, open Setup again: finished stages are skipped.
+4. Click **Play**, or open **Phantasy Star Nova.exe** from then on.
+
+Windows may warn about the setup program and the game, because neither is signed. Your saves, settings and logs are in
+`NovaData\Player` inside the release folder.
+
+**Updates.** Setup and the game's launcher ask this repository's update feed at most once a day. When there is a newer
+version, Setup's **Updates** panel shows what it changes and how long it takes, and installs it only when you click
+**Install update**. Updates are signed, your earlier build is kept, and **Roll back** returns to it. You don't need to
+come back here for them. A change to Setup itself still comes as a new download, which you extract over the old folder.
+
+The release's own guide covers the rest: the ZIP layout, the command line, support reports and what each setup message
+means. It is `README.md` in the download, and [here](dev/psnova/release/README.md) in the repository.
+
+## Build from source
+
+Use this if you want to change the code or follow development between releases. The sections after it
+([Updating](#updating), [Playing](#playing), [Troubleshooting](#troubleshooting)) describe this way of installing; the
+controls are the same in the release.
 
 You set up once, in six steps. It takes 40 minutes to an hour, most of it waiting while your PC builds the game. After
 that you start the game with a double-click.
