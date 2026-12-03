@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 RT = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(RT); RECOMPILER = os.path.join(ROOT, "recompiler")
 SUBDIRS = ("core", "gfx", "audio", "media", "input", "net", "ui", "platform", "debug")   # the runtime's parts (docs/architecture.md)
@@ -291,6 +292,9 @@ def main(argv):
     if not WIN and os.path.isfile(icon): ENVDEF.append(f'-DRECOMP_ICON="{icon}"')
     # the guest addresses the game's hooks use for this build of it (vitarecomp: the pack's GAME_ADDRS; hooks.c game_addr)
     if ENV.get("RECOMP_GAME_ADDRS"): ENVDEF.append(f'-DRECOMP_GAME_ADDRS="{ENV["RECOMP_GAME_ADDRS"]}"')
+    # which version this is and when it was built, the first line of every log (main.c): vitarecomp's build_version
+    ver = re.sub(r'[^0-9A-Za-z .+_:-]', '', ENV.get("RECOMP_BUILD_VERSION") or "unknown")
+    ENVDEF.append(f'-DRECOMP_BUILD_VERSION="{ver}, built {time.strftime("%Y-%m-%d %H:%M")}"')
     host = [part(f) for f in (
         "main hle libc io sysmem apputil fios psarc gxp_index kernel gpu video display gesture gxm_sony usse usse_spirv gfx_soft gfx_gpu "
         "gfx_dispatch gfx_coverage gfx_capture guestwatch metrics settings hooks motion window save_backups gpulock ngs stallprof waitstats memscan jpeg camera post "

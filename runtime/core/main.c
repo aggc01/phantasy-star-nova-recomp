@@ -679,6 +679,11 @@ static void builtin_env(void) {
 #endif
 }
 int main(int argc, char **argv) {
+	/* first in the log: which version this program is, so a report shows whether the update took (runtime/build.py) */
+#ifndef RECOMP_BUILD_VERSION
+#define RECOMP_BUILD_VERSION "unknown"
+#endif
+	fprintf(stderr, "version: %s\n", RECOMP_BUILD_VERSION);
 	builtin_env();
 	plat_gpu_cache_private();   /* first, before anything can load a GPU driver (SDL's video init may enumerate Vulkan) */
 #ifdef __linux__

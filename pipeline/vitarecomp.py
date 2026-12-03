@@ -642,6 +642,17 @@ def tools_version():
     return head + ("+" + hashlib.sha1(diff).hexdigest()[:10] if head and diff else "")
 
 
+def build_version():
+    """the version a built program prints first in its log (runtime/core/main.c): tools_version, or for a folder
+    unpacked from a GitHub ZIP (no git, no version.txt) the commit GitHub wrote into source_version.txt
+    (export-subst, .gitattributes). tools_version stays "" there, so update still rebuilds every time."""
+    v = tools_version()
+    if v: return v
+    try: s = open(os.path.join(ROOT, "pipeline", "source_version.txt"), encoding="utf-8").read().strip()
+    except OSError: s = ""
+    return f"zip {s}" if s and not s.startswith("$Format") else "unknown"
+
+
 def cmd_ready(g):
     # the stamps recompile and build write: what the code was made from (.recompile_inputs), which tools built the program
     # (.built_version). A pack's hooks only take effect in regenerated code (Killzone's new hooks built fine and never ran
@@ -683,7 +694,8 @@ def cmd_build(g, mode):
     # the game's own host code (runtime/build.py RECOMP_PACK_SOURCES): every .c in its pack -- hooks.c, a stand-in for its
     # long-gone game server (Killzone's server.c)
     srcs = sorted(glob.glob(os.path.join(glob.escape(os.path.join(PACKS, g.PACK)), "*.c")))
-    e = env_with({"RECOMP_RUN_ENV": run_env, "RECOMP_GAME_ADDRS": g.GAME_ADDRS, "RECOMP_PACK_SOURCES": os.pathsep.join(srcs)})
+    e = env_with({"RECOMP_RUN_ENV": run_env, "RECOMP_GAME_ADDRS": g.GAME_ADDRS, "RECOMP_PACK_SOURCES": os.pathsep.join(srcs),
+                  "RECOMP_BUILD_VERSION": build_version()})
     base = os.path.join(g.OUT, g.BASE)
     out, extra = {"verify": (base + "_verify", {"VERIFY": "1"}), "profile": (base + "_prof", {"PROFILE": "1"})}.get(mode, (os.path.join(g.OUT, g.EXE.removesuffix(".exe")), {}))
     if g.windows: extra["TARGET"] = "windows"
