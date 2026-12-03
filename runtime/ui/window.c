@@ -1418,6 +1418,20 @@ void window_run(void *(*fn)(void *), void *arg) {
 
 		if (!gpu) { SDL_Delay(1); continue; }
 		if (overlay_game_paused()) { extern void gfx_shader_prep_tick(void); gfx_shader_prep_tick(); }   /* (a paused game doesn't present: the shader warm-up steps on from here, its prep card's too) */
+		{	/* minimized, hidden or covered (an alt-tab out of fullscreen): no swapchain acquire, submit or present until the
+			 * window shows again; the game plays on, its newest frame taken as shown so its slots keep turning. A report's
+			 * session (RTX 4070 Ti, mailbox, 3x, 2026-12-03) ran 29 minutes, then within seconds of its window going away
+			 * the window loop's submit took 2 s, the GPU stalled and the driver faulted in the next draw. Logged both ways,
+			 * so a crash report shows whether the window was away. RECOMP_PRESENT_HIDDEN=1: present anyway, as before */
+			static int away, keep = -1; if (keep < 0) keep = getenv("RECOMP_PRESENT_HIDDEN") && *getenv("RECOMP_PRESENT_HIDDEN") != '0';
+			int now_away = !keep && (SDL_GetWindowFlags(win) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) != 0;
+			if (now_away != away) { fprintf(stderr, "    window: %s\n", now_away ? "minimized or hidden: not presenting" : "shown again: presenting"); away = now_away; }
+			if (away) {
+				pthread_mutex_lock(&lock); if (gnew) { gshow = gidx; gnew = 0; } new_frame = 0; pthread_mutex_unlock(&lock);
+				SDL_Delay(16);
+				continue;
+			}
+		}
 		if (self_paced) {   /* no vsync wait paces this loop: a present once the game has a new frame, else once a refresh (menus, the overlay); spinning presented ~1200 times a second and slowed the game */
 			const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win));
 			const uint64_t period = (uint64_t)(1e6 / (dm && dm->refresh_rate > 1 ? dm->refresh_rate : 60.0f));
