@@ -16,7 +16,9 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 RECIPES = HERE / 'movies'
-sys.path[:0] = [str(RECIPES), str(HERE.parents[2] / 'pipeline/cri')]   # (the repository's pipeline/cri)
+# (the repository's pipeline/cri; the Windows release passes its own on PYTHONPATH, and installed at a drive's top, as
+# C:\Phantasy Star Nova Recomp, this folder has no third parent: an IndexError ended Setup's movie step, 2026-12-04)
+sys.path[:0] = [str(RECIPES)] + ([str(HERE.parents[2] / 'pipeline/cri')] if len(HERE.parents) > 2 else [])
 
 import cleaner
 import cpk
