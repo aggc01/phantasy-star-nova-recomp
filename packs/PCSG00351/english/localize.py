@@ -19,8 +19,9 @@ The game's own files are only read. The runtime swaps in a file from lang/<code>
 "Original" there still plays the Japanese game. Nothing of the game is in this folder: the recipes hold English text,
 drawing instructions and the SHA-256 of each original file they apply to.
 
-The text and subtitles are drawn with Glenth Regular, which is not redistributable: put your copy at
-fonts/glenthregular.ttf, or pass --font.
+The text, UI art and subtitles are drawn with Noto Sans ExtraCondensed Medium (in fonts/, SIL Open Font License), or with
+any TrueType or OpenType font passed with --font: each font gets its own size (text/font_fit.py). A copy of Glenth
+Regular, the font the layout was first made with, at fonts/glenthregular.ttf is used instead of the default.
 
 Usage: localize.py <library title folder> [--font F] [--ffmpeg F] [--force]
 """
@@ -36,11 +37,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-FONT_NAME = 'glenthregular.ttf'
-DEFAULT_FONT = HERE / 'fonts' / FONT_NAME
-FONT_URL = 'https://elements.envato.com/glenth-classic-display-serif-font-9ZK6SWW'
+FONT_NAME = 'NotoSans-ExtraCondensedMedium.ttf'   # shipped with the pack (fonts/OFL.txt)
+GLENTH = HERE / 'fonts' / 'glenthregular.ttf'      # your own copy, if you added one: it stays the default
+DEFAULT_FONT = GLENTH if GLENTH.is_file() else HERE / 'fonts' / FONT_NAME
 # the Glenth Regular 1.004 TrueType file the English layout was checked with; another Glenth build works, spacing may differ
-FONT_SHA256 = 'eb9bf6e6c482e82307a6b505c58a3e70499c137dfddb98c7a53fc404d3745e0f'
+GLENTH_SHA256 ='eb9bf6e6c482e82307a6b505c58a3e70499c137dfddb98c7a53fc404d3745e0f'
 
 BASE, MOVIE, PATCH = 'NOVA_FileList_Vita.cpk', 'NOVA_FileList_Vita_movie.cpk', 'NOVA_FileList_Vita_patch.cpk'
 # the unmodified Japanese 1.00 game and 1.05 update archives the recipes were made from
@@ -88,18 +89,16 @@ def check_originals(title):
 
 def check_font(font):
     if not font.is_file():
-        raise Stop(f'The English text needs the Glenth Regular font, which is not part of this repository.\n'
-                   f'Get your own licensed copy ({FONT_URL}) and copy {FONT_NAME} to\n  {DEFAULT_FONT}\n'
-                   f'or pass --font, then run: vitarecomp localize PCSG00351')
+        raise Stop(f'The English font was not found: {font}\nPass a TrueType or OpenType font with --font, or restore '
+                   f'{FONT_NAME} in {HERE / "fonts"}, then run: vitarecomp localize PCSG00351')
     from PIL import ImageFont
     try:
         family, style = ImageFont.truetype(str(font), 18).getname()
     except OSError as error:
         raise Stop(f'{font} cannot be opened as a font') from error
-    if family.lower() != 'glenth':
-        raise Stop(f'{font} is {family} {style}, not Glenth Regular ({FONT_URL})')
     digest = file_hash(font)
-    if digest != FONT_SHA256:
+    print(f'English font: {family} {style} ({font.name})', flush=True)
+    if family.lower() == 'glenth' and digest != GLENTH_SHA256:
         print(f'Note: {font.name} is not the Glenth Regular 1.004 file the English layout was checked with; '
               'text spacing may differ slightly.', flush=True)
     return digest
@@ -206,7 +205,7 @@ def localize(title, font, ffmpeg, force):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('title', type=Path, help='the library folder of the game: <library>/decrypted/PCSG00351')
-    parser.add_argument('--font', type=Path, help=f'Glenth Regular (default: {DEFAULT_FONT})')
+    parser.add_argument('--font', type=Path, help=f'the English font, TrueType or OpenType (default: {DEFAULT_FONT})')
     parser.add_argument('--ffmpeg', type=Path, help='an FFmpeg program with libx264 (default: toolchain/ffmpeg-cli)')
     parser.add_argument('--force', action='store_true', help='replace an English overlay this script did not build')
     args = parser.parse_args()

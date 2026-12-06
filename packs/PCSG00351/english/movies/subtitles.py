@@ -5,7 +5,8 @@ from math import ceil
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-SIZE = 28
+LAYOUT_SIZE = 28   # with Glenth Regular; build_movies.py sets SIZE for the font in use (text/font_fit.py)
+SIZE = LAYOUT_SIZE
 FADE = 6
 
 

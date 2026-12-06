@@ -59,13 +59,15 @@ Have these ready first. They are the same for both ways of installing, and none 
 - Your game's licence file, `work.bin` or a `.rif`.
 - The Vita system software 3.74, `PSVUPDAT.PUP`, from
   [PlayStation's download page](https://www.playstation.com/en-us/support/hardware/psvita/system-software/).
-- For English, your own copy of the font
-  [Glenth Regular](https://elements.envato.com/glenth-classic-display-serif-font-9ZK6SWW) (`glenthregular.ttf`).
+
+The English font, Noto Sans ExtraCondensed Medium, comes with the download (releases after Beta 2;
+Beta 2 itself still asks for Glenth Regular).
 
 Then:
 
 1. Extract the whole ZIP to a folder you can write to, such as `C:\Games\Phantasy Star Nova`.
-2. Open **Setup Phantasy Star Nova.exe** and choose your game files, the licence, `PSVUPDAT.PUP` and the font.
+2. Open **Setup Phantasy Star Nova.exe** and choose your game files, the licence and `PSVUPDAT.PUP`. Leave the font
+   empty for the bundled one, or pick another (**Use Segoe UI**, or any `.ttf` or `.otf`).
 3. Click **Build and install** and leave the window open. Your PC builds the game, which takes about half an hour.
    If it is interrupted, open Setup again: finished stages are skipped.
 4. Click **Play**, or open **Phantasy Star Nova.exe** from then on.
@@ -115,9 +117,8 @@ Get these ready. Everything else is downloaded for you.
   `sce_sys\package\`.
 - [ ] **The Vita system software:** `PSVUPDAT.PUP` version 3.74, from
   [PlayStation's download page](https://www.playstation.com/en-us/support/hardware/psvita/system-software/).
-- [ ] **For English:** your own copy of the font
-  [Glenth Regular](https://elements.envato.com/glenth-classic-display-serif-font-9ZK6SWW) (`glenthregular.ttf`). It
-  is not free to share, so it can't be included. Without it you get the game in Japanese.
+- [ ] **For English:** nothing more. The font, Noto Sans ExtraCondensed Medium, is in the repository
+  (`packs\PCSG00351\english\fonts\`, SIL Open Font License). You can use another font instead (step 4).
 
 Other regions and versions don't work. A copy that already has a fan translation works: setup removes the fan
 translation and puts this English in its place, with a few limits (see [English](#english)).
@@ -180,12 +181,18 @@ Back in PowerShell, with the path of your `PSVUPDAT.PUP`:
 
 **It worked if** the last line starts with `firmware 3.74`.
 
-### 4. Add the English font
+### 4. The English font (optional)
 
-Copy your `glenthregular.ttf` into the project's `packs\PCSG00351\english\fonts\` folder. It stays on your PC: git
-never uploads fonts from there.
+The English is drawn with Noto Sans ExtraCondensed Medium, which comes with the project. Nothing to do here unless you
+want another font:
 
-Skip this step if you want the game in Japanese.
+- Any TrueType or OpenType font works. Each font gets its own size, and a menu line that would come out wider than the
+  original layout's is drawn smaller, so the text fits the game's boxes. To use one later, run
+  `vitarecomp localize PCSG00351 --font "C:\path\to\font.ttf"`.
+- To see first how a font fits, after step 5: `.\.venv\Scripts\python.exe packs\PCSG00351\english\check_font.py
+  "C:\path\to\font.ttf" dump\decrypted\PCSG00351`. It writes a report and preview pictures to a `font-check-…` folder.
+- If you have Glenth Regular, the font the English layout was first made with, copy `glenthregular.ttf` into
+  `packs\PCSG00351\english\fonts\`. It is then used instead of Noto. Git never uploads it.
 
 ### 5. Add your game
 
@@ -332,7 +339,7 @@ Japanese copy.
 | `pip` fails in step 1: on `numpy`, with `Building wheel for capstone … did not run successfully`, or with `'cmake' is not recognized` | Your Python is newer than 3.15, 32-bit or ARM64. Install Python 3.15 with the **Windows installer (64-bit)** if you don't have it, delete the `.venv` folder and run step 1 again from its `py -3.15` line. `py -0p` lists the Pythons you have: a 32-bit one shows `-32`. |
 | `Python not found` when starting the game | Create `.venv` as in step 1. |
 | The update is refused or asks for a licence | Add the base game first (step 5), with its `work.bin` or `.rif`. |
-| `English localization: … needs the Glenth Regular font` | Copy `glenthregular.ttf` into `packs\PCSG00351\english\fonts\` (step 4), then run `vitarecomp localize PCSG00351`. |
+| `English localization: The English font was not found` | Restore `NotoSans-ExtraCondensedMedium.ttf` in `packs\PCSG00351\english\fonts\` (`git checkout -- packs`), or pass another font with `--font` (step 4). |
 | `English localization: this copy carries a fan translation` | Expected with a fan-translated copy: the fan translation is removed and this English applied, with the limits the message lists. For the full result, add an unmodified copy (step 5). |
 | `… is not the original Japanese base game archive` | The base game itself is modified. Add an unmodified copy (step 5). |
 | The game is in Japanese after setup | Check the end of step 5's output for a line starting `English localization`, which says what stopped it. |
@@ -388,5 +395,6 @@ Built on [Project Nativ](https://github.com/TheLostPantheon/nativ). To support N
 [Ko-fi](https://ko-fi.com/kingtorro).
 
 The English text started from Arks-Layer's fan translation of *Phantasy Star Nova* and was revised and extended for
-this project. Glenth Regular is by OWPictures. The movie subtitles are encoded with
+this project. The English font is Noto Sans ExtraCondensed Medium by the Noto Project Authors (SIL Open Font License).
+Glenth Regular, by OWPictures, is the font the layout was first made with. The movie subtitles are encoded with
 [FFmpeg](https://ffmpeg.org/), using Gyan Doshi's Windows build.

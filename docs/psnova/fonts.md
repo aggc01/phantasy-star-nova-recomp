@@ -1,5 +1,9 @@
 # Phantasy Star Nova localization: fonts (2026-11-19)
 
+> 2026-12-06: the shipped English builders (`packs/PCSG00351/english`) now default to Noto Sans ExtraCondensed Medium and size
+> any font themselves; see [english-font-2026-12-06.md](english-font-2026-12-06.md). This page describes the older
+> development tools.
+
 All fonts of the English/Arabic localization are set in **`dev/psnova/fonts.json`** (paths relative to the project
 folder). Change a file or size there, then rebuild the part it belongs to.
 

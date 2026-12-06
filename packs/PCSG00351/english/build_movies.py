@@ -18,10 +18,11 @@ HERE = Path(__file__).resolve().parent
 RECIPES = HERE / 'movies'
 # (the repository's pipeline/cri; the Windows release passes its own on PYTHONPATH, and installed at a drive's top, as
 # C:\Phantasy Star Nova Recomp, this folder has no third parent: an IndexError ended Setup's movie step, 2026-12-04)
-sys.path[:0] = [str(RECIPES)] + ([str(HERE.parents[2] / 'pipeline/cri')] if len(HERE.parents) > 2 else [])
+sys.path[:0] = [str(RECIPES), str(HERE / 'text')] + ([str(HERE.parents[2] / 'pipeline/cri')] if len(HERE.parents) > 2 else [])
 
 import cleaner
 import cpk
+import font_fit
 import repack
 import subtitles
 
@@ -129,12 +130,13 @@ def build_notice(ffmpeg, font, source, output, recipe):
     # Use fixed relative names for drawtext so spaces, apostrophes, drive letters
     # and Unicode in the release and font paths do not need FFmpeg filter escaping.
     shutil.copyfile(font, source.parent / 'font.ttf')
+    factor = font_fit.scale(font)   # the notice's sizes were chosen for Glenth (font_fit.py)
     filters = []
     for index, row in enumerate(recipe['rows']):
         text = f'line{index}.txt'
         (source.parent / text).write_text(row['text'], encoding='utf-8')
         filters.append(
-            f'drawtext=fontfile=font.ttf:textfile={text}:text_shaping=1:fontsize={row["size"]}:'
+            f'drawtext=fontfile=font.ttf:textfile={text}:text_shaping=1:fontsize={font_fit.scaled(row["size"], factor)}:'
             f'fontcolor=white:x=(w-text_w)/2:y={row["center"]}-(ascent-descent)/2',
         )
     frames = recipe['frames']
@@ -219,7 +221,9 @@ def replace_movies(base, out, work, font, ffmpeg, fan=False):
     fan re-encoded is cleaned of both subtitle lines (build_fan_story); the warning notice, which a fan translation turns
     into its credits, is drawn from the recipe as always (only its sound comes from the clip)"""
     recipes = json.loads((RECIPES / 'english.json').read_text(encoding='utf-8'))
-    key_files = [Path(__file__), font, ffmpeg, *sorted(RECIPES.glob('*.py')), RECIPES / 'english.json']
+    key_files = [Path(__file__), font, ffmpeg, *sorted(RECIPES.glob('*.py')), RECIPES / 'english.json',
+                 *(HERE / 'text' / n for n in ('font_fit.py', 'font-metrics.json', 'messages.json'))]   # (the font's size)
+    subtitles.SIZE = font_fit.scaled(subtitles.LAYOUT_SIZE, font_fit.scale(font))
     key = ''.join(file_hash(path) for path in key_files) + (' fan' if fan else '')
     key = hashlib.sha256(key.encode('ascii')).hexdigest()
     work.mkdir(parents=True, exist_ok=True)

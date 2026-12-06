@@ -16,7 +16,7 @@ Verified for Beta 2 on the development PC (Windows 11, NVIDIA): a clean install 
 
 ## Before you share this folder
 
-1. **Remove the font.** Delete exactly one file: `localization\fonts\glenthregular.ttf`. Keep `localization\fonts\ATTRIBUTION.md`. It is the only copy of Glenth Regular in the release. Setup then asks players for their own copy (README step 1, the **Get Glenth font** button, and the message in the setup log). Nothing else needs to change, and setup still passes with a font the player chooses. The font's embedded notice reads `OWPIctures - All rights reserved`. No separate license came with it, so check your own license before you decide to keep it in a download.
+1. **Check the fonts.** `localization\fonts` must hold `NotoSans-ExtraCondensedMedium.ttf`, `OFL.txt` and `ATTRIBUTION.md`, and nothing else. The Noto font (SIL Open Font License) is the default English font and ships in the download from the release after Beta 2 on. Delete `glenthregular.ttf` if your folder has one: Glenth Regular is a paid font (embedded notice `OWPIctures - All rights reserved`) and must never be in a download. Players can still choose it, Segoe UI (the **Use Segoe UI** button reads it from their own Windows), or any other `.ttf`/`.otf` in the setup window; `localization\text\font_fit.py` gives each font its own size.
 2. Make sure there is **no `NovaData` folder** next to `setup.py`. It holds the builder's own game data, saves and settings. A clean release has none.
 3. Zip the folder so it extracts to a single folder. `engine\release\ffmpeg-6.1.1.tar.xz` and the other FFmpeg notices must stay in the download: the bundled FFmpeg executable is GPLv3.
 
@@ -123,7 +123,7 @@ The release number must only ever go up. The output is `C:\feed\stable\manifest.
    Both commands compile without warnings, and the output is the same size as the shipped files. The bytes differ because the PE header carries a build timestamp, so the shipped binaries are the ones that were tested. `play_nova.c` and `setup_launcher.c` changed for the support reports and updates (launch records, the export offer, the background check, the windowless export): recompile both after editing them.
 3. Run `powershell -ExecutionPolicy Bypass -File engine\release\prune_release.ps1`. It removes Python's docs, test suite, pip and build files, the Arm and i686 compiler targets, and the compiler's debugger and linter. This takes the folder from about 1.2 GB to about 760 MB. Run the clean-folder test **after** pruning.
 4. Never run `engine\python\python.exe` in the release folder without `-B`: it writes `.pyc` files. The prune script removes them.
-5. Remove the font (see above), then zip.
+5. Check the fonts folder (see above), then zip.
 
 To update the release: copy the new engine files over, rebuild the launchers if their sources changed, prune, and test again from a fresh folder. Players extract over the old folder and run setup. Changed engine or localization files rebuild automatically.
 
@@ -185,7 +185,7 @@ Full evidence is outside the release in `Nova Localization QA\` (`REVIEW.md`, `t
 
 ## Known limits
 
-- **Font license.** See the first section.
+- **Fonts.** The bundled Noto font is OFL (keep `OFL.txt` beside it). Glenth Regular must never ship. See the first section.
 - **Text source.** The English message text began as the fan rePatch wording and was revised afterwards (`localization\text\messages.json`). Check its redistribution status before you share it widely.
 - **Coverage.** Some menus, lines and screens still use the original Japanese. This is the state of the localization, not a defect of the installer.
 - **Seven story movies differ from the dev library's installed archive** in the position of the subtitle backing bar only. See "What was verified". The bar's size and position come from the renderer in `localization\movies\subtitles.py`.

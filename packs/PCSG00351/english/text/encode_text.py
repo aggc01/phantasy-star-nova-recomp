@@ -22,6 +22,11 @@ class Encoder:
         self.basic = [record[0] for record in Rmd(charset).recs]
         self.latin = ImageFont.truetype(font_path, self.size, layout_engine=ImageFont.Layout.BASIC)
         self.latin_base = settings['baseline']
+        # {message id: [Glenth's width of each line at 18 px]} for messages that are not re-wrapped (menus, help, names):
+        # reference_widths.py. A line drawn wider than Glenth's makes its message smaller (_fit_reference).
+        self.reference = settings.get('reference') or {}
+        self.reference_slack = 3
+        self.shrunk = {}           # {message id: (context or 'menu', size)} messages drawn below self.size (check_font.py)
 
     # Use the same runs for width measurement and rendering.
     def _latin_runs(self, items):
@@ -229,6 +234,8 @@ class Encoder:
                             lines[-1].append(item)
                     if all(self.english_width(line, caption) <= limit for line in lines):
                         items = wrapped
+                        if size < self.size:
+                            self.shrunk[msg_id] = (context, size)
                         break
                     size -= 1
                     if size < 8:
@@ -243,12 +250,39 @@ class Encoder:
                     if self.last_drawn > 128:
                         raise ValueError('caption exceeds the 128-glyph limit')
                     return data
+            elif str(msg_id) in self.reference:
+                self._fit_reference(msg_id, items, self.reference[str(msg_id)])
             return self._encode_items(msg_id, items, template)
         finally:
             if self.latin is not original:
                 self.latin = original
                 self._latin_geometry.cache_clear()
                 self._latin_available.cache_clear()
+
+    def _fit_reference(self, msg_id, items, widths):
+        """a message that is not re-wrapped (its boxes' widths are unknown): drawn smaller, in 0.5 px steps, until no line
+        is wider than its widest line was in Glenth Regular at 18 px (the layout checked in the game), give or take
+        reference_slack px or 8% (a box holds its longest line, so a short line that grew a little does not matter:
+        comparing line by line shrank 73 Noto messages for lines such as "skill." and "Ah..."). Glenth itself is never
+        changed. encode() restores the font afterwards."""
+        lines = [[]]
+        for item in items:
+            if item[0] == 'nl':
+                lines.append([])
+            else:
+                lines[-1].append(item)
+        if len(lines) != len(widths):
+            return                     # the text changed since the widths were recorded (reference_widths.py)
+        widest = max(widths)
+        limit = widest + max(self.reference_slack, widest * 0.08)
+        size = self.size
+        while size > 8 and any(self.english_width(line) > limit for line in lines):
+            size -= 0.5
+            self.latin = ImageFont.truetype(self.font_path, size, layout_engine=ImageFont.Layout.BASIC)
+            self._latin_geometry.cache_clear()
+            self._latin_available.cache_clear()
+        if size < self.size:
+            self.shrunk[msg_id] = ('menu', size)
 
     def _encode_items(self, msg_id, items, template):
         drawn = self._latin_words(items)
