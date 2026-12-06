@@ -107,4 +107,18 @@ filtering. It was compared at 2x and 4x on the Select Class screen.
 **Result:** letter edges become hard and the text reads crisper from a distance, but curves show steps: it is the
 960 × 544 glyph enlarged, a pixel-art look rather than smoother text. Worth an option for people who like that look, not
 a default. The real fix for soft text is a 2x or 4x glyph atlas (`encode_text.py` `english_atlas_scale`, present and set
-to 1), which the earlier replay test showed sharpening the lettering. The filter code is not committed.
+to 1), which the earlier replay test showed sharpening the lettering. The setting is in the code (default `smooth`);
+nothing in Setup or the in-game menu offers it yet. An in-game row would sit on the Display page next to `hud_layout`
+and take effect at once.
+
+## Commits and what is not done
+
+- `d306a29` the font work (Noto shipped, `font_fit.py`, menu clamp, `check_font.py`, Setup and localize, docs);
+  `816be9d` the `ui_filter` setting. Branch `claude/wonderful-bardeen-d92105`, not pushed.
+- Not run: a full Setup install from start to finish with the new font, and a movie build with Noto (subtitle and
+  notice fit were measured with the builder's own fitting code, not encoded). Menus were seen in the game on the
+  Character Creation screens only; dialogue boxes were not reached in a game run.
+- The published Beta 2 download still asks for Glenth. The next release (number 4) must ship
+  `localization\fonts\NotoSans-ExtraCondensedMedium.ttf` and `OFL.txt`, and never `glenthregular.ttf`.
+- `make_reference_widths.py` must be run again, with Glenth, whenever `text/messages.json` changes; messages whose line
+  count no longer matches the recorded widths are not clamped.
