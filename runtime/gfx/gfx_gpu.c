@@ -2754,6 +2754,11 @@ static int same_region_read(const GfxTexture *tex) {
 static volatile uint32_t presented_ring[4], presented_n;
 static int scene_hud;               /* this scene's target has been presented: its 2D draws are the HUD */
 static int hud_mode_cur = 2;        /* 0 stretch, 1 16:9, 2 edges: settings "hud_layout", read at each present */
+/* settings "ui_filter" (RECOMP_UI_FILTER): smooth (the game's own sampling) | sharp. sharp: the 2D draws of the displayed
+ * buffer (the HUD, menus, message text: every vertex w = 1, as RECOMP_HUD_DRAWS=2d) magnify their textures point-sampled,
+ * so a 21-px glyph or a 16-px icon drawn at the render scale keeps hard pixel edges instead of the linear blur of a 960 x 544
+ * texture stretched 2-6 times. 3D draws and textures the game rendered itself (targets, views) keep linear filtering. */
+static int ui_sharp_cur, ui_sharp_draw;
 static uint32_t n_hud_draws; static uint64_t t_hud;
 static void hud_note_present(uint32_t base) {
 	for (int i = 0; i < 4; i++) if (presented_ring[i] == base) goto mode;
@@ -2761,6 +2766,9 @@ static void hud_note_present(uint32_t base) {
 mode:;
 	char b[16]; settings_str("hud_layout", "edges", b, sizeof b);
 	hud_mode_cur = !strcmp(b, "stretch") ? 0 : !strcmp(b, "16:9") ? 1 : 2;
+	const char *uf = getenv("RECOMP_UI_FILTER"); char f[16];
+	if (!uf) { settings_str("ui_filter", "smooth", f, sizeof f); uf = f; }
+	ui_sharp_cur = !strcmp(uf, "sharp") || !strcmp(uf, "nearest");
 }
 void gfx_gpu_hud_note_present(uint32_t base) { hud_note_present(base); }   /* gfxreplay: a one-frame capture presents after its scenes, so they are noted up front */
 static int hud_scene(uint32_t addr) { for (int i = 0; i < 4; i++) if (addr && presented_ring[i] == addr) return 1; return 0; }
@@ -4309,7 +4317,9 @@ static void bind_unit(const GfxTexture *tex, int unit, SDL_GPUTextureSamplerBind
 		if (!tg && st) *srgb_enc |= 1u << unit;
 	}
 	if (trace_sync() && tex) fprintf(stderr, "gpu trace: draw %u %s %#x slot %d unit %d tex %#x fmt %#x %ux%u u%#x -> %s%s\n", n_gpu_draws, stage, prog, slot, unit, tex->data, tex->format, tex->width, tex->height, tex->u_mode, src_target ? "target" : te && te->view_src ? "view" : te ? "texture" : "dummy", te && !te->view_src && tex_wide(tex->format) ? " (wide)" : "");
-	b->sampler = te ? tex_sampler(te, tex->min_filter, tex->mag_filter, tex->u_mode & 15, tex->v_mode & 15, (int)GFX_TEX_MIP_LINEAR(tex->format))
+	int magf = tex ? tex->mag_filter : 0;
+	if (ui_sharp_draw && te && !src_target && !te->view_src) magf = 0;   /* (ui_filter sharp, above) */
+	b->sampler = te ? tex_sampler(te, tex->min_filter, magf, tex->u_mode & 15, tex->v_mode & 15, (int)GFX_TEX_MIP_LINEAR(tex->format))
 	                : tex_sampler(&textures[0], tex ? tex->min_filter : 0, tex ? tex->mag_filter : 0, tex ? (tex->u_mode & 15) : 2, tex ? (tex->v_mode & 15) : 2, tex ? (int)GFX_TEX_MIP_LINEAR(tex->format) : 0);
 }
 /* ---------------------------------------------------------------- the draw batch
@@ -6265,6 +6275,8 @@ void gfx_gpu_draw(const GfxDraw *d) {
 	uint32_t srgb_dec = 0, srgb_enc = 0;   /* UsseDrawUniforms.tex_srgb: units the shader decodes / re-encodes (usse_spirv.c srgb_fixup) */
 	memset(unit_sx, 0, sizeof unit_sx); memset(unit_sy, 0, sizeof unit_sy);
 	uint32_t scaled_units = 0;             /* tex_srgb word 2: units bound to a texture at the render scale (a view, the target itself) -- snap_fetch */
+	ui_sharp_draw = 0;
+	if (ui_sharp_cur && scene_hud && pipe->nsmp && rscale > 1) { float cb[6]; ui_sharp_draw = gfx_draw_clip_bounds(d, 16, cb) && cb[4] > 0.999f && cb[5] < 1.001f; }
 	if (pipe->nsmp || pipe->fetch) {
 		for (int i = 0; i < pipe->nsmp; i++) {
 			int unit = pipe->smp_units[i];
