@@ -16,6 +16,7 @@
 #include "gfx_capture.h"
 #include "metrics.h"
 #include "platform.h"
+#include "settings.h"
 
 static uint64_t now_us(void) { return plat_now_us(); }   /* metrics.c: each entry point's own wall-clock cost */
 
@@ -136,11 +137,37 @@ static const GfxTarget *transient_depth(const GfxTarget *t, GfxTarget *out) {
 	out->ds_background_depth = 1.0f; out->ds_background_stencil = 0; out->ds_force_load = out->ds_force_store = 0;
 	return out;
 }
+/* ---- the game's bloom, off (settings "bloom" 0; the F10 Display page's "Bloom" row). RECOMP_BLOOM_TARGETS="<w>x<h>[,...]"
+ * (a game's RUN_ENV) names the colour targets its glow is built in: Phantasy Star Nova draws a bright pass at 240x136 and a
+ * blur at 120x68, and its final composite (fragment program 0x110fbee0) reads both with the scene and applies its tone
+ * curve. With the setting off, every draw into those targets is blended ZERO/ZERO: it writes black over what it covers, so
+ * the targets hold nothing and the composite adds nothing, while the composite itself (and its curve) runs as before.
+ * The draws still run, so the change is a blend state and nothing else: no draw skipped, no target freed, no pass moved.
+ * Read at each scene: a change applies at the next frame. Captures record the game's own draws (gfxcap_draw comes first). */
+static struct { uint32_t w, h; } bloom_t[8]; static int nbloom_t = -1;
+static void bloom_targets_init(void) {
+	if (nbloom_t >= 0) return;
+	nbloom_t = 0; const char *e = getenv("RECOMP_BLOOM_TARGETS");
+	while (e && *e && nbloom_t < 8) {
+		unsigned w, h; int used = 0;
+		if (sscanf(e, "%ux%u%n", &w, &h, &used) == 2 && used > 0) { bloom_t[nbloom_t].w = w; bloom_t[nbloom_t].h = h; nbloom_t++; }
+		else break;
+		e += used; if (*e == ',') e++;
+	}
+}
+int gfx_bloom_supported(void) { bloom_targets_init(); return nbloom_t > 0; }   /* the overlay's "Bloom" row shows only for such a game */
+static int scene_bloom_off;   /* this scene draws into a bloom target and the setting is off (draw_now) */
+static int bloom_off_scene(const GfxTarget *t) {
+	bloom_targets_init();
+	if (!nbloom_t || !t->data) return 0;
+	int hit = 0; for (int k = 0; k < nbloom_t; k++) if (bloom_t[k].w == t->width && bloom_t[k].h == t->height) hit = 1;
+	return hit && settings_int("bloom", 1) == 0;
+}
 static void draws_flush(void);
 void gfx_begin_scene(const GfxTarget *t) {
 	int m = metrics_on(); uint64_t t0 = m ? now_us() : 0;
 	GfxTarget dims, tdepth;
-	LOCKED(draws_flush(); gfxcap_scene(t); gfxcov_scene(t); t = scene_dims(t, &dims); t = transient_depth(t, &tdepth); scene_target = *t; if (gpu_backend()) gfx_gpu_begin_scene(t); else gfx_soft_begin_scene(t));
+	LOCKED(draws_flush(); gfxcap_scene(t); gfxcov_scene(t); t = scene_dims(t, &dims); t = transient_depth(t, &tdepth); scene_target = *t; scene_bloom_off = bloom_off_scene(t); if (gpu_backend()) gfx_gpu_begin_scene(t); else gfx_soft_begin_scene(t));
 	if (m) { metrics_add_render(now_us() - t0); metrics_add_scene(); }
 }
 static uint64_t presented;   /* frames presented so far (point_draw_seen's log line) */
@@ -165,7 +192,14 @@ static void draw_now(const GfxDraw *d) {   /* (under the lock) */
 			fprintf(stderr, "\n");
 		}
 	}
-	rc_on_draw(d); gfxcap_draw(d); gfxcov_draw(d); d = backend_draw(d, &tmp); if (gpu_backend()) gfx_gpu_draw(d); else gfx_soft_draw(d);
+	rc_on_draw(d); gfxcap_draw(d); gfxcov_draw(d); d = backend_draw(d, &tmp);
+	if (scene_bloom_off) {   /* (the bloom, off: black over whatever this draw covers -- SceGxmBlendFunc ADD, both factors ZERO, every channel) */
+		if (d != &tmp) { tmp = *d; d = &tmp; }
+		tmp.blend.present = 1; tmp.blend.mask = 0xf;
+		tmp.blend.color_func = tmp.blend.alpha_func = 1;
+		tmp.blend.color_src = tmp.blend.color_dst = tmp.blend.alpha_src = tmp.blend.alpha_dst = 0;
+	}
+	if (gpu_backend()) gfx_gpu_draw(d); else gfx_soft_draw(d);
 }
 /* RECOMP_DEFER_DRAWS=1: a scene's draws are held until the scene ends (or anything that needs its picture: a read of guest
  * memory a target may hold, a present, the next scene) and drawn then, reading their vertices, indices, uniforms and

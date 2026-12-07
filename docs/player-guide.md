@@ -110,6 +110,7 @@ appears only once.
 
 - **F10**, or the PS button: the in-game menu, with display, controls, frame rate and field of view. The game
   pauses while it's open.
+  In Phantasy Star Nova, Display > Bloom turns the game's glow off; the picture is then a little darker.
 - **F1**: the frame-rate overlay.
 - **F2**: cycle the render scale (sharper picture, more GPU work).
 - **F5**: mark a moment for a bug report (see below).

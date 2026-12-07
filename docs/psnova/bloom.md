@@ -1,0 +1,77 @@
+# Bloom, and the switch that turns it off (2026-12-06)
+
+You asked for a way to play Nova without its glow. F10 > Display > **Bloom** turns it off. The settings.ini key is
+`bloom` (1 on, the default; 0 off). It is shared by every game, but the row only shows for a game whose pack names its
+bloom targets (`RECOMP_BLOOM_TARGETS`), and today that is only Nova.
+
+## How Nova draws its glow
+
+Seen in the AMD reporter's capture (`dump/support/amd-radeon-2026-11-28/capture/frame_2793.vfc`, the Rietheia
+dialogue) and in route runs from a new game to the arena. Every 3D frame does the same five scenes after the 960x544
+scene target (0x1e760080):
+
+| Scene | Target | Draws | Fragment program | Reads |
+|---|---|---|---|---|
+| bright pass | 240x136 (0x1e960040) | 1 full-screen quad | 0x110f40d0 | the 960x544 scene |
+| down | 120x68 (0x1d7e5290) | 1 | 0x110f36a0 | the 240x136 target |
+| blur | 240x136 | 4 | 0x110f4e10 | the 120x68 target |
+| blur | 120x68 | 1 | 0x110f4e10 | the 240x136 target |
+| composite | the 960x544 frame that is shown | 1, then the 2D UI | 0x110fbee0 | scene (unit 0), 240x136 (unit 1), 120x68 (unit 4) |
+
+None of these draws blends (`blend 0`): each writes its quad over the whole target. The composite also applies the
+game's fixed tone curve (its constants are in [cutscene-colours.md](cutscene-colours.md)), so skipping it would change
+every colour, not just remove the glow. No other scene in the capture or the runs draws to a 240x136 or 120x68 target.
+The title screen and the loading screen have no bloom chain, so they don't change.
+
+These are the same two targets `RECOMP_TARGET_NATIVE` keeps at 1x (they blur by being small; scaled up, the glow
+turned into hard copies of outlines, 2026-11-27).
+
+## What the switch does
+
+`runtime/gfx/gfx_dispatch.c`: at each scene, if the target's size is one `RECOMP_BLOOM_TARGETS` names and `bloom` is 0,
+every draw of that scene is blended ADD with both factors ZERO, all four channels. Each draw writes black over what it
+covers, so both targets hold nothing and the composite adds nothing. Its tone curve still runs.
+
+- Both backends (GPU and software) go through that code, as does gfxreplay.
+- Nothing is skipped, freed or moved: the draws, the downloads and the composite all run as before. Only the blend
+  state changes, so it costs nothing. The first frame after a change builds the new pipelines, which can cost one
+  small hitch.
+- A capture records the game's own draws (`gfxcap_draw` comes first), so captures don't depend on the setting.
+- The setting is read at each scene, so a change shows at the next frame.
+- The pack sets `RECOMP_BLOOM_TARGETS=240x136,120x68` in RUN_ENV. A headless run (`RECOMP_HEADLESS`) does not read
+  the program's built-in RUN_ENV, so a scripted run has to pass it itself (a route's `[env]` table).
+- Support reports carry `bloom` (`dev/psnova/release/setup_reports.py`).
+
+## What it looks like
+
+With bloom off, the picture is darker overall, not only around lights: Nova's bloom adds a soft copy of the bright
+parts to the whole frame. On average the frame is 15 to 29 of 255 darker (character creation 14-15, the arena 16, the
+Rietheia scene 28-29), and white walls and skin lose their halo. Nothing turns black or changes colour.
+
+## Checks (2026-12-06, RTX, Windows)
+
+- **On is unchanged.** gfxreplay of the AMD capture at 2x, GPU, `RECOMP_REPLAY_KEEP_TARGETS=1`: the program before the
+  change and after it (no settings file, and `bloom = 1`) wrote byte-identical frames. With bloom on, the new code only
+  adds a size check at each scene.
+- **Off works.** A route from a new game to the training arena (`dev/psnova/inputs/to-arena.txt`, fixed clock,
+  headless, 2x), once with `bloom = 1` and once with `bloom = 0`, shots at frames 1600 (title), 11200 (Edit Character
+  menu), 13200 (the "will be saved" dialog), 17600 (Rietheia in the base), 22000 (NOW LOADING) and 22400 (the arena
+  with the HUD and Fildia's message). The title is identical. Creation, the story scene and the arena lose the glow;
+  the 2D UI is unchanged.
+  - At 13200 the off shot lacks the "SELECT Camera Reset" hint. That hint is 2D UI drawn into the frame, not into a
+    bloom target, so this is likely a timing difference between the two runs (fixed-clock runs still differ a little).
+    Not proven.
+- **Replay with bloom off:** `RECOMP_SETTINGS=<file with bloom = 0>` (gfxreplay now reads a settings file, see
+  [../debugging.md](../debugging.md)): the Rietheia frame loses its glow, and no pixel is brighter than with bloom on.
+- **Not checked:** the F10 row on screen (the code was compiled and runs, but no one has clicked it yet), AMD and
+  Linux, widescreen, 60 fps. A widened screen keeps the same guest target sizes, so the size match should still hold.
+
+## Repeating the checks
+
+1. Build gfxreplay on Windows: `bash dev/build_replay_win.sh build/replay/gfxreplay.exe`.
+2. From any folder: `RECOMP_GFX=gpu RECOMP_REPLAY_KEEP_TARGETS=1 RECOMP_RENDER_SCALE=2 RECOMP_SRGB=1
+   RECOMP_GPU_DEPTH_CLIP=1 RECOMP_TARGET_NATIVE=240x136,120x68 RECOMP_BLOOM_TARGETS=240x136,120x68
+   RECOMP_SETTINGS=off.ini build/replay/gfxreplay.exe <capture.vfc> off.ppm`, where off.ini holds `bloom = 0`.
+   Without `RECOMP_SETTINGS` you get bloom on.
+3. For live shots, use a route ([../../dev/psnova/route.py](../../dev/psnova/route.py)) with `bloom = 0` in its
+   `[settings]` and `RECOMP_BLOOM_TARGETS = "240x136,120x68"` in its `[env]`.

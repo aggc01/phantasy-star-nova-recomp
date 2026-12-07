@@ -85,6 +85,7 @@ int gfx_gpu_hud_supported(void);   /* the game names its HUD draws (RECOMP_HUD_D
 int gfx_gpu_ssao_supported(void);   /* the game names its main 3D scene (RECOMP_SSAO): the ambient occlusion rows apply */
 int gfx_gpu_fsr_supported(void);   /* the game's pack verified FSR 3.1 (RECOMP_FSR_SUPPORTED): the anti-aliasing row offers it */
 int gfx_gpu_target_scale_supported(void);   /* the game names buffers it draws below the screen's resolution (RECOMP_TARGET_SCALE) */
+int gfx_bloom_supported(void);   /* gfx_dispatch.c: the game names its bloom targets (RECOMP_BLOOM_TARGETS): the Bloom row applies */
 int gfx_gpu_shader_prep(int *done, int *total, double *eta_s); void gfx_gpu_shader_prep_skip(void);   /* the shader prep card's state (build_prep) */
 int display_pstv_looked(void);   /* display.c: the game asked for a PS TV's pad (the controller layout row applies) */
 /* window.c: the swapchain's size in pixels (0 x 0 before the first frame); wider aspect support */
@@ -390,6 +391,10 @@ static void page_display(void) {
 	if (gfx_gpu_target_scale_supported()) {
 		ui::row("Full-resolution world", "The game draws its 3D world below the screen's resolution; on, at the full resolution. Sharper, at a GPU cost.");
 		{ bool on = settings_int("full_res_world", 1) != 0; if (ui::toggle("frw", &on)) { settings_set_int("full_res_world", on ? 1 : 0); settings_save(); } }
+	}
+	if (gfx_bloom_supported()) {
+		ui::row("Bloom", "The glow around lights and bright surfaces. Off: no glow, the rest of the picture as it was.");
+		{ bool on = settings_int("bloom", 1) != 0; if (ui::toggle("bloom", &on)) { settings_set_int("bloom", on ? 1 : 0); settings_save(); } }
 	}
 	if (gfx_gpu_ssao_supported()) {
 		ui::row("Ambient occlusion", "Soft shadows where surfaces meet: corners, crevices, under objects.");

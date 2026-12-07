@@ -87,6 +87,7 @@ Captures let you take a frame apart in seconds, without running the game.
 | `RECOMP_REPLAY_DUMP=1` | Print the scenes and draws as text, without rendering. |
 | `RECOMP_REPLAY_DRAWS=k` | Stop after draw k and write the target as it stands. |
 | `RECOMP_REPLAY_KEEP_TARGETS=1` | Never restore a surface the replay has already drawn. Later passes then read this replay's own output: the way to see a fix's effect downstream, and to read a GPU capture's G-buffer, whose memory copy is stale. |
+| `RECOMP_SETTINGS=<file>` | A settings.ini for the replay to read, as the game reads its own: `bloom = 0` replays the frame with the bloom off. With none, every setting is at its default. |
 | `RECOMP_REPLAY_WIDEN=k` | Replay as if the screen were k times wider, to test the wide-aspect paths. |
 | `RECOMP_GFX_STATS=1` | Each draw's outcome: culled, clipped, failed stencil or depth, or written. |
 | `RECOMP_DEBUG_DRAW=k` | One draw's uniforms and its shader inputs and outputs over a grid of pixels. `=all` with `RECOMP_DEBUG_PIXEL=x,y` lists every draw that touches that pixel: its history through the frame. |

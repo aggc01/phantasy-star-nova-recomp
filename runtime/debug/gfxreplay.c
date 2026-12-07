@@ -41,6 +41,7 @@
 #include "gfx.h"
 #include "usse.h"
 #include "platform.h"
+#include "settings.h"
 
 /* Version 1 stored the 16-byte texture prefix in both
  * arrays. Older records can also end before the later draw fields. */
@@ -114,6 +115,7 @@ int main(int argc, char **argv) {
 	if (argc < 2) { fprintf(stderr, "usage: gfxreplay <capture.vfc> [out.ppm]\n"); return 1; }
 	setenv("RECOMP_SHADER_CACHE", "0", 0);   /* gfx_gpu.c's MSL cache is opt-in here (RECOMP_SHADER_CACHE=dir): a replay run from any directory leaves no shader_cache/ behind, and RECOMP_GPU_STATS times real translations */
 	const char *outp = argc > 2 ? argv[2] : "replay.ppm";
+	if (getenv("RECOMP_SETTINGS")) settings_load(getenv("RECOMP_SETTINGS"));   /* a settings file the renderer reads as the game would (bloom = 0: the bloom off); none by default */
 	recomp_mem = plat_reserve(1ull << 32);
 	if (!recomp_mem) { fprintf(stderr, "can't reserve the 4 GiB guest address space\n"); return 1; }
 	FILE *f = fopen(argv[1], "rb");
