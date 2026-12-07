@@ -3,34 +3,26 @@
   "channel": "stable",
   "components": {
     "engine": {
-      "content_sha256": "502cc202b6cc07ab65616b69245eaea27fa1288a7e9597552cf74abce4e267f8",
-      "files": 272,
-      "payload": "engine-502cc202b6cc07ab.zip",
+      "content_sha256": "4126211094ec5a52d3f49bd49da2ea1bb4f9bd617e4aa1cb907a5be4fd0e11e9",
+      "files": 276,
+      "payload": "engine-4126211094ec5a52.zip",
       "rebuild": "full",
-      "sha256": "7bd4e8150b49ca9d995a006038187213fb78ba668cbd43eebd569be2e137f5ba",
-      "size": 3352285
-    },
-    "movies": {
-      "content_sha256": "9b09ee8a24e043f4a1d02add85acaa25f740319982cf9a7f9e0841b2e5094345",
-      "files": 5,
-      "payload": "movies-9b09ee8a24e043f4.zip",
-      "rebuild": "english-movies",
-      "sha256": "de72ddfc5dbeff5d949babf41ddfbc995ca609a313a34e656b12a3753256c5ba",
-      "size": 23910
+      "sha256": "1754b3d4b4f9678b683e8969f8083c6b0e61f11692e9bdba56af9de68615dd6f",
+      "size": 3377414
     },
     "text": {
-      "content_sha256": "8aa7670b0f8208c8f8c228bacdf1f4d909624ffc9352f541c76179a7ec04025b",
-      "files": 20,
-      "payload": "text-8aa7670b0f8208c8.zip",
+      "content_sha256": "74efa1cfb03075235be4112e4701c87b11d05452173ba79f7689bcfbb14587e3",
+      "files": 22,
+      "payload": "text-74efa1cfb0307523.zip",
       "rebuild": "english-text",
-      "sha256": "611f4b2512971a1df2fa91f6741912eed5c224cf92c71d59a12fb291896b2904",
-      "size": 965819
+      "sha256": "62c7b9a2497cda97fe5e0134f6f387b61c95adc87e2777f594a96baedb01eaf3",
+      "size": 1043251
     }
   },
   "min_updater": 1,
-  "notes": "First public release with automatic updates.",
-  "published": "2026-11-30T19:52:50Z",
-  "release": 2,
+  "notes": "Beta 3: Bloom switch, Western confirm/back with Xbox button icons, keys 1-0 for item slots, import a PS Vita save (all in F10). Fixes for alt-tab and AMD on Linux. The game is rebuilt (about 20-30 minutes).",
+  "published": "2026-12-07T12:04:44Z",
+  "release": 4,
   "schema": 1,
-  "version": "0.1.0-beta.2"
+  "version": "0.1.0-beta.3"
 }
