@@ -30,6 +30,8 @@ def metrics():
 
 @lru_cache(maxsize=1)
 def sample_lines():
+    if not (HERE / 'messages.json').is_file():   # the copy in movies/ (sync_movie_fit.py) carries only the sample
+        return tuple(json.loads((HERE / 'font-sample.json').read_text(encoding='utf-8')))
     messages = json.loads((HERE / 'messages.json').read_text(encoding='utf-8'))
     lines = []
     for text, context in messages.values():

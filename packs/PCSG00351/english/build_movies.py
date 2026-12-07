@@ -22,10 +22,38 @@ sys.path[:0] = [str(RECIPES), str(HERE / 'text')] + ([str(HERE.parents[2] / 'pip
 
 import cleaner
 import cpk
-import font_fit
 import repack
 import subtitles
 
+try:
+    import font_fit   # movies/'s own copy (sync_movie_fit.py): an update ships movies/ without text/ beside it
+except Exception as error:   # (see font_scale)
+    font_fit, FONT_FIT_ERROR = None, error
+
+
+def rough_scale(font, sample='The quick brown fox jumps over the lazy dog. WHAT? 0123456789, Ark Gate: Lv.20 (Quest)'):
+    """font_fit.scale() estimated from one line: Glenth Regular draws it 610 px wide at 18 px (within 2% of font_fit for
+    Segoe UI, Tahoma, Arial and Times; a little large for Noto Sans ExtraCondensed, whose limit is its tall letters)"""
+    from PIL import ImageFont
+    width = ImageFont.truetype(str(font), 18, layout_engine=ImageFont.Layout.BASIC).getlength(sample)
+    return min(1.0, int(18 * 610.0 / width * 2) / 2 / 18) if width else 1.0
+
+
+def font_scale(font):
+    """the subtitle size factor for this font. The failsafe: a missing or broken font_fit (an update ended in
+    "No module named 'font_fit'", 2026-12-07) falls back to rough_scale rather than ending the movie step"""
+    try:
+        if font_fit is None:
+            raise FONT_FIT_ERROR
+        return font_fit.scale(font)
+    except Exception as error:
+        print(f'warning: font_fit unavailable ({error!r}); sizing the subtitles from a rough estimate', flush=True)
+        return rough_scale(font)
+
+
+def scaled(value, factor):
+    """font_fit.scaled, kept here so the failsafe needs nothing from font_fit"""
+    return value if factor == 1 else max(6, int(value * factor))
 
 def file_hash(path):
     with path.open('rb') as stream:
@@ -130,13 +158,13 @@ def build_notice(ffmpeg, font, source, output, recipe):
     # Use fixed relative names for drawtext so spaces, apostrophes, drive letters
     # and Unicode in the release and font paths do not need FFmpeg filter escaping.
     shutil.copyfile(font, source.parent / 'font.ttf')
-    factor = font_fit.scale(font)   # the notice's sizes were chosen for Glenth (font_fit.py)
+    factor = font_scale(font)   # the notice's sizes were chosen for Glenth (font_fit.py)
     filters = []
     for index, row in enumerate(recipe['rows']):
         text = f'line{index}.txt'
         (source.parent / text).write_text(row['text'], encoding='utf-8')
         filters.append(
-            f'drawtext=fontfile=font.ttf:textfile={text}:text_shaping=1:fontsize={font_fit.scaled(row["size"], factor)}:'
+            f'drawtext=fontfile=font.ttf:textfile={text}:text_shaping=1:fontsize={scaled(row["size"], factor)}:'
             f'fontcolor=white:x=(w-text_w)/2:y={row["center"]}-(ascent-descent)/2',
         )
     frames = recipe['frames']
@@ -222,8 +250,9 @@ def replace_movies(base, out, work, font, ffmpeg, fan=False):
     into its credits, is drawn from the recipe as always (only its sound comes from the clip)"""
     recipes = json.loads((RECIPES / 'english.json').read_text(encoding='utf-8'))
     key_files = [Path(__file__), font, ffmpeg, *sorted(RECIPES.glob('*.py')), RECIPES / 'english.json',
-                 *(HERE / 'text' / n for n in ('font_fit.py', 'font-metrics.json', 'messages.json'))]   # (the font's size)
-    subtitles.SIZE = font_fit.scaled(subtitles.LAYOUT_SIZE, font_fit.scale(font))
+                 *(path for path in (RECIPES / n for n in ('font_fit.py', 'font-metrics.json', 'font-sample.json'))
+                   if path.is_file())]   # (the font's size; missing ones only under the failsafe above)
+    subtitles.SIZE = scaled(subtitles.LAYOUT_SIZE, font_scale(font))
     key = ''.join(file_hash(path) for path in key_files) + (' fan' if fan else '')
     key = hashlib.sha256(key.encode('ascii')).hexdigest()
     work.mkdir(parents=True, exist_ok=True)

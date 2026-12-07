@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 import time
 import zipfile
@@ -70,6 +71,10 @@ def publish(args):
     (out_dir / "payloads").mkdir(parents=True, exist_ok=True)
     notes = args.notes if args.notes is not None else Path(args.notes_file).read_text(encoding="utf-8")
     kinds = [k for k in args.components.split(",") if k]
+    if "movies" in kinds:   # movies/ must carry its own font_fit.py: it is unpacked without text/ beside it
+        sync = localization_root / "sync_movie_fit.py"
+        if not sync.is_file() or subprocess.run([sys.executable, "-B", str(sync), "--check"]).returncode:
+            raise SystemExit("movies/ is out of step with text/: run sync_movie_fit.py in the localization folder")
     manifest = {"schema": 1, "app": U.APP_ID, "channel": args.channel, "release": args.release, "version": args.version,
                 "published": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "min_updater": args.min_updater,
                 "notes": notes.strip(), "components": {k: build_payload(k, roots[k], out_dir / "payloads") for k in kinds}}
