@@ -1702,6 +1702,7 @@ static void moe_apply(int8_t inc[4][17], const UOp *op) {
 }
 /* the branches the structured walk translates: predicated forward ones, nested inside each other (see the walk). A
  * program with any other (a loop's branch back, an unconditional jump, ranges that overlap) takes the dispatcher. */
+#define DISPATCH_MAX_STEPS 4096u   /* the dispatcher's limit on blocks run a vertex or pixel (see its tail) */
 static int branches_structured(const UOp *code, int n) {
 	int ends[8], nbr = 0;
 	for (int i = 0; i < n; i++) {
@@ -2389,13 +2390,14 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
 			}
 		}
 		struct { int end; uint32_t merge; } brstack[8]; int nbr = 0;
-		uint32_t d_pc = 0, d_header = 0, d_body = 0, d_swm = 0, d_cont = 0, d_merge = 0, *d_lab = 0; int d_open = 0;
+		uint32_t d_pc = 0, d_steps = 0, d_header = 0, d_body = 0, d_swm = 0, d_cont = 0, d_merge = 0, *d_lab = 0; int d_open = 0;
 		if (dispatch) {   /* the dispatcher's head: next = 0; loop { switch (next) { case k: block k; ... } } while (next < nblk) */
 			d_pc = global_var(s, t_ptr(s, SpvStoragePrivate, t_uint(s)), SpvStoragePrivate, 0);
 			d_lab = malloc((size_t)nblk * sizeof *d_lab);
 			for (int k = 0; k < nblk; k++) d_lab[k] = nid(s);
 			d_header = nid(s); d_body = nid(s); d_swm = nid(s); d_cont = nid(s); d_merge = nid(s);
-			store(s, d_pc, c_uint(s, 0));
+			d_steps = global_var(s, t_ptr(s, SpvStoragePrivate, t_uint(s)), SpvStoragePrivate, 0);
+			store(s, d_pc, c_uint(s, 0)); store(s, d_steps, c_uint(s, 0));
 			INS(&s->func, SpvOpBranch, d_header);
 			INS(&s->func, SpvOpLabel, d_header);
 			INS(&s->func, SpvOpLoopMerge, d_merge, d_cont, 0 /*None*/);
@@ -2504,7 +2506,14 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
 			INS(&s->func, SpvOpLabel, d_swm);
 			INS(&s->func, SpvOpBranch, d_cont);
 			INS(&s->func, SpvOpLabel, d_cont);
-			uint32_t more = result2(s, &s->func, SpvOpULessThan, t_bool(s), load(s, t_uint(s), d_pc), c_uint(s, (uint32_t)nblk));
+			/* at most DISPATCH_MAX_STEPS blocks a vertex or pixel: a loop whose exit never comes (a counter or predicate this
+			 * GPU's compiler sees differently) then ends with whatever the registers hold instead of hanging the GPU until the
+			 * driver resets it -- an RX 6700 XT on Linux (RADV) hung its gfx ring when the first character models drew */
+			uint32_t steps = uop2(s, SpvOpIAdd, load(s, t_uint(s), d_steps), c_uint(s, 1));
+			store(s, d_steps, steps);
+			uint32_t more = result2(s, &s->func, SpvOpLogicalAnd, t_bool(s),
+				result2(s, &s->func, SpvOpULessThan, t_bool(s), load(s, t_uint(s), d_pc), c_uint(s, (uint32_t)nblk)),
+				result2(s, &s->func, SpvOpULessThan, t_bool(s), steps, c_uint(s, DISPATCH_MAX_STEPS)));
 			INS(&s->func, SpvOpBranchConditional, more, d_header, d_merge);
 			INS(&s->func, SpvOpLabel, d_merge);
 		}
