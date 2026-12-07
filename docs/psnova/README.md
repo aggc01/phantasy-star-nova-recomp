@@ -3,6 +3,8 @@
 The one state file for this game. Correct it in place when a finding changes; give every claim its strength:
 **proven** (repeated, or seen by me), **single run**, or **untested**.
 
+The work plan after Beta 2 (bugs, requests, each objective's status): [roadmap.md](roadmap.md).
+
 The journey behind it (what was tried, the dead ends, the techniques and the traps): [journal-2026-11-18.md](journal-2026-11-18.md).
 Read that before debugging anything here.
 

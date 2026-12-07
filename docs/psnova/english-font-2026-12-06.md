@@ -114,7 +114,7 @@ and take effect at once.
 ## Commits and what is not done
 
 - `d306a29` the font work (Noto shipped, `font_fit.py`, menu clamp, `check_font.py`, Setup and localize, docs);
-  `816be9d` the `ui_filter` setting. Branch `claude/wonderful-bardeen-d92105`, not pushed.
+  `816be9d` the `ui_filter` setting. Both on `psnova` since 2026-12-07.
 - Not run: a full Setup install from start to finish with the new font, and a movie build with Noto (subtitle and
   notice fit were measured with the builder's own fitting code, not encoded). Menus were seen in the game on the
   Character Creation screens only; dialogue boxes were not reached in a game run.
