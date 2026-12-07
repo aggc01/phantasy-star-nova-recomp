@@ -51,6 +51,7 @@
 #include "ime.h"
 #include "nova_save_display.h"
 #include "save_backups.h"   /* the Saves page's file work (save_backups.c) */
+#include "save_import.h"    /* and its Vita save import (save_import.c) */
 #include "ui_theme.h"
 #define STBI_NO_STDIO
 #include "third_party/stb/stb_image.h"   /* (its implementation: runtime/media/jpeg.c) */
@@ -109,6 +110,7 @@ void settings_save(void);
 
 static ImGuiContext *g_ctx;
 static bool g_has_window;      /* overlay_init was given a real SDL_Window: the platform backend is live */
+static SDL_Window *g_window;   /* (the Saves page's file dialogs open over it) */
 static std::atomic<bool> g_ime_available;   /* visible to the guest thread */
 extern "C" int overlay_ime_available(void) { return g_ime_available; }
 static SDL_GPUDevice *g_save_gpu;
@@ -202,7 +204,7 @@ int overlay_init(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTextureFormat
 	ui::load_system_font(io);   /* an explicit face: without one, ImGui 1.92's own automatic choice (vector vs. bitmap)
 		depends on a DPI scale the headless path never sets, and picks a degenerate (zero-size) one */
 	ui::apply(15.0f, 1.0f);     /* the launcher's look (ui_theme.h), a point smaller: the menu sits over a 960x544 game */
-	g_has_window = window != nullptr;
+	g_has_window = window != nullptr; g_window = window;
 	if (g_has_window && !ImGui_ImplSDL3_InitForSDLGPU(window)) { ImGui::DestroyContext(g_ctx); g_ctx = nullptr; return 0; }
 	ImGui_ImplSDLGPU3_InitInfo info = {};
 	info.Device = device; info.ColorTargetFormat = color_fmt; info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
@@ -227,7 +229,7 @@ void overlay_shutdown(void) {
 	ImGui_ImplSDLGPU3_Shutdown();
 	if (g_has_window) ImGui_ImplSDL3_Shutdown();
 	ImGui::DestroyContext(g_ctx);
-	g_ctx = nullptr; g_has_window = false; g_open = false; g_want_quit = false; g_want_capture = false; g_paused = false;
+	g_ctx = nullptr; g_has_window = false; g_window = nullptr; g_open = false; g_want_quit = false; g_want_capture = false; g_paused = false;
 }
 
 int overlay_is_open(void) { return g_ctx && g_open; }
@@ -675,6 +677,71 @@ static void save_words(const SaveBackup &b) {   /* the game's own words for a sa
 	if (b.year) { size_t k = std::strlen(t); std::snprintf(t + k, sizeof t - k, "%ssaved %04d-%02d-%02d %02d:%02d", k ? "  ·  " : "", b.year, b.month, b.day, b.hour, b.minute); }
 	if (t[0]) { ImGui::PushStyleColor(ImGuiCol_Text, ui::muted); ImGui::TextWrapped("%s", t); ImGui::PopStyleColor(); }
 }
+/* ---- Import a Vita save (save_import.c has the why): a save exported decrypted on the Vita (VitaShell's Open decrypted,
+ * Vita Save Manager, Apollo), as its folder or a ZIP. Chosen with the system's file dialog (or a pasted path), checked
+ * at once, then imported after a confirmation: the current save is backed up first. SDL calls the dialog's callback on
+ * its own thread, so the path is handed over under a mutex and picked up by the next frame. */
+static std::mutex g_imp_lock;
+static char g_imp_picked[1024]; static bool g_imp_new;   /* (under g_imp_lock) */
+static char g_imp_path[1024], g_imp_msg[512];
+static int g_imp_state;          /* 0 nothing chosen, 1 checked and importable, -1 checked and refused */
+static bool g_imp_ask;
+static SaveImportInfo g_imp_info;
+static void SDLCALL imp_dialog_done(void *, const char *const *files, int) {
+	if (!files || !files[0]) return;   /* (canceled, or an error) */
+	std::lock_guard<std::mutex> g(g_imp_lock);
+	std::snprintf(g_imp_picked, sizeof g_imp_picked, "%s", files[0]); g_imp_new = true;
+}
+static void imp_check(void) {
+	g_imp_state = save_import_check(g_imp_path, &g_imp_info, g_imp_msg, sizeof g_imp_msg) == 0 ? 1 : -1;
+}
+static void import_section(void) {
+	const float em = ImGui::GetFontSize();
+	{ std::lock_guard<std::mutex> g(g_imp_lock); if (g_imp_new) { g_imp_new = false; std::snprintf(g_imp_path, sizeof g_imp_path, "%s", g_imp_picked); imp_check(); } }
+	section_label("Import a PS Vita save");
+	ui::muted_wrapped("Bring your Phantasy Star Nova save over from a PS Vita. On the Vita, export the save decrypted (VitaShell: go to "
+	                  "ux0:user/00/savedata, select PCSG00351, Triangle, Open decrypted, then copy the folder to the PC; or a decrypted "
+	                  "backup from Vita Save Manager or Apollo Save Tool). Choose that folder or a ZIP of it here.");
+	if (ui::rows_begin("saveimport")) {
+		ui::row("Exported save");
+		if (ImGui::Button("Choose folder...")) SDL_ShowOpenFolderDialog(imp_dialog_done, nullptr, g_window, nullptr, false);
+		ImGui::SameLine();
+		if (ImGui::Button("Choose ZIP...")) { static const SDL_DialogFileFilter zip[] = {{"ZIP files", "zip"}}; SDL_ShowOpenFileDialog(imp_dialog_done, nullptr, g_window, zip, 1, nullptr, false); }
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::InputTextWithHint("##imppath", "or paste the folder's path", g_imp_path, sizeof g_imp_path, ImGuiInputTextFlags_EnterReturnsTrue)) imp_check();
+		if (ImGui::IsItemDeactivatedAfterEdit()) imp_check();
+		if (g_imp_state) {
+			ImGui::PushStyleColor(ImGuiCol_Text, g_imp_state > 0 ? ui::accent : ui::error); ImGui::TextWrapped("%s", g_imp_msg); ImGui::PopStyleColor();
+			if (g_imp_state > 0) {
+				const bool en = nova_title() && nova_save_english();
+				for (int i = 0; i < 3; i++) if ((g_imp_info.slots >> i) & 1) {
+					const auto sub = nova_save_subtitle(g_imp_info.subtitle[i], en);
+					ImGui::BulletText("Slot %d: %s", i + 1, !sub.empty() ? sub.c_str() : "(no description)");
+				}
+				if (ui::primary_button("Import")) g_imp_ask = true;
+			}
+		}
+		ui::rows_end();
+	}
+	if (g_imp_ask && g_imp_state > 0) {
+		if (!ImGui::IsPopupOpen("##impask")) ImGui::OpenPopup("##impask");
+		ImGui::SetNextWindowSize(ImVec2(em * 26, 0));
+		if (ImGui::BeginPopupModal("##impask", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
+			ui::heading("Import this Vita save?", em * 1.15f);
+			ui::muted_wrapped("It replaces the game's save now, which is backed up first (you can restore it from the list below). "
+			                  "Then quit and start the game again, and load it with Continue.");
+			ImGui::Dummy(ImVec2(0, em * 0.3f));
+			if (ui::primary_button("Import")) {
+				const int rc = save_import_vita(g_imp_path, g_bk_msg, sizeof g_bk_msg);
+				g_bk_err = rc != 0; g_imp_state = 0; g_imp_path[0] = 0;
+				g_imp_ask = false; ImGui::CloseCurrentPopup(); backups_rescan();
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) { g_imp_ask = false; ImGui::CloseCurrentPopup(); }
+			ImGui::EndPopup();
+		}
+	} else g_imp_ask = false;
+}
 static void page_saves(void) {
 	const float em = ImGui::GetFontSize();
 	{ static int last = -10; const int f = ImGui::GetFrameCount(); if (f != last + 1) g_nbk = -1; last = f; }   /* not drawn last frame (the page or the menu just opened): scan again */
@@ -695,6 +762,7 @@ static void page_saves(void) {
 		ImGui::EndDisabled();
 		ui::rows_end();
 	}
+	import_section();
 	section_label("Backups");
 	if (g_nbk == 0) ImGui::TextDisabled("None yet");
 	else if (ImGui::BeginTable("backups", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {

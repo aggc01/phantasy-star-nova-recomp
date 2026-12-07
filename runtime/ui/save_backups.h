@@ -19,6 +19,7 @@ typedef struct {
 int save_backups_current(SaveBackup *out);   /* the save the game has now (fs/savedata0): 1, or 0 when it has none */
 int save_backups_list(SaveBackup *out, int max);   /* the backups, newest first; how many */
 int save_backups_create(const char *label, char *msg, size_t n);   /* back up the current save (label: optional); 0 ok, -1 failed; msg says what happened */
+int save_backups_create_as(const char *label, char *made, size_t made_n, char *msg, size_t n);   /* the same; made: the new backup's name */
 int save_backups_restore(const char *name, char *msg, size_t n);   /* put backup `name` in place of the current save, which is backed up first */
 int save_backups_delete(const char *name, char *msg, size_t n);
 void save_backups_dir(char *buf, size_t n);   /* where the backups are kept */

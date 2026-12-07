@@ -168,6 +168,7 @@ static int backup_as(const char *label, char *made, size_t made_n, char *msg, si
 	return 0;
 }
 int save_backups_create(const char *label, char *msg, size_t n) { return backup_as(label, 0, 0, msg, n); }
+int save_backups_create_as(const char *label, char *made, size_t made_n, char *msg, size_t n) { return backup_as(label, made, made_n, msg, n); }
 int save_backups_restore(const char *name, char *msg, size_t n) {
 	if (!name_ok(name)) { snprintf(msg, n, "Not a backup name: %s", name ? name : "(none)"); return -1; }
 	char root[1024], src[2048], dst[1024]; save_backups_dir(root, sizeof root); snprintf(src, sizeof src, "%s/%s", root, name); save_dir(dst, sizeof dst);
