@@ -1,0 +1,35 @@
+# The English localization
+
+The English localization covers menus, dialogue, names, UI art and movie subtitles, with some lines still in
+Japanese. It lives in [`packs/PCSG00351/english/`](../../packs/PCSG00351/english/localize.py) as recipes: the English text,
+instructions for redrawing each UI image, and subtitle timings, each tied to the SHA-256 of the original file it
+applies to. No game file is in the repository. On your PC, Setup (or, in a source build, `vitarecomp localize PCSG00351`):
+
+1. checks that your game and update archives are the unmodified Japanese originals;
+2. writes the English messages and redrawn UI images into a copy of the update's archive;
+3. removes the Japanese subtitles burned into the story movies, frame by frame, and draws English subtitles in their
+   place;
+4. puts both archives in `dump\decrypted\PCSG00351\lang\en` and makes English the starting language.
+
+Your original archives stay untouched. **F10 → Game → Language** switches between English and the original Japanese
+at any time. A later run only rebuilds what changed.
+
+If your copy already carries a fan translation (such as Arks-Layer's English patch, often found merged into a
+"v1.05 English" copy), the build removes it and builds this English in its place:
+
+- the update's archive is rebuilt from the untouched base game, so none of the fan's text is left;
+- the story movies, which the fan translation re-encoded with its English under the Japanese line, have both lines
+  erased before the English subtitles are drawn;
+- the opening warning screen, which the fan translation turns into its credits, is drawn again in English.
+
+A fan copy no longer holds everything the original had. One UI texture is gone, so some screens can show noise.
+Eight lines that this English leaves untranslated show the base game's older Japanese wording. The story movies
+start from the fan's lower-quality re-encode. The build says so when it runs. For the full result, use an unmodified
+Japanese copy.
+
+## The font
+
+The English is drawn with Noto Sans ExtraCondensed Medium (SIL Open Font License), which comes with the release and
+the repository. You can pick another in Setup (**Use Segoe UI**, or any `.ttf` or `.otf`): each font gets its own
+size, and a line that would be wider than the original layout is drawn smaller so it fits. Details:
+[english-font-2026-12-06.md](english-font-2026-12-06.md).
