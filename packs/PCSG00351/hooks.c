@@ -33,6 +33,88 @@ void recomp_hook_psn_pad_update(Cpu *c) {
 }
 
 /*
+ * Confirm with Cross (settings.ini confirm_button = cross; the F10 Controls page, Nova only). Nova is a Japanese game:
+ * its menus and prompts confirm with Circle and go back with Cross, and it ignores the Vita's enter-button setting.
+ * Every button the game reacts to is an action, with a list of buttons (a map from the action's number). Two paths ask
+ * about one: fn_8196b440 (r1 = the number, r2 = held 1 / pressed 2 / repeated 4; 224 call sites) and fn_8196b874 (the
+ * actions listeners registered: the title menu's); both end in fn_8196b232 with r1 = the action's button list. The
+ * menus' Confirm is action 0x16 (Circle) and their Back 0x17 (Cross); the title, the main menu, Yes/No prompts and
+ * dialogs all use these two (RECOMP_PSN_ACT_TRACE=1 lists each action asked for, 2026-12-06). Gameplay has actions of
+ * its own, from Button Settings: 1 move, 3 Attack 1 (Square), 4 Attack 2 (Triangle), 5 Jump (Cross), 6 and 0xf Dodge
+ * (Circle), 9 and 0xa the weapon palette, 7 and 0xb L and R.
+ * psn_action (fn_8196b440's entry) notes when 0x16 or 0x17 is asked for; psn_buttons_check (fn_8196b232's entry) then
+ * learns that action's list from the call (lr 0x8196b5dd, inside fn_8196b440), and with the option on gives every
+ * check of one list the other: Cross confirms and Circle goes back in every menu, and no gameplay action moves.
+ */
+static int psn_confirm_cross(void) {
+	static int v = -1; static uint64_t at = ~0ull;
+	const uint64_t f = display_frames();
+	if (f != at) { at = f; char s[16]; v = !strcmp(settings_str("confirm_button", "circle", s, sizeof s), "cross"); }
+	return v;
+}
+static void psn_act_trace(Cpu *c);
+static __thread uint32_t psn_asked;          /* this thread's fn_8196b440 is asking about 0x16 / 0x17 (0: another) */
+static uint32_t psn_confirm_list[2];         /* the button lists of 0x16 (Confirm) and 0x17 (Back) */
+static volatile uint64_t psn_play_frame;   /* the last frame Attack 1's buttons were checked (psn_slot_pos) */
+static uint32_t psn_attack_list;            /* Attack 1's (action 3's) button list */
+static volatile uint64_t psn_menu_frame;    /* the last frame the menus' Confirm or Back buttons were checked */
+void recomp_hook_psn_action(Cpu *c) {
+	psn_asked = c->r[1] == 0x16 || c->r[1] == 0x17 || c->r[1] == 3 ? c->r[1] : 0;
+	psn_act_trace(c);
+}
+void recomp_hook_psn_buttons_check(Cpu *c) {
+	if (psn_asked == 3 && c->r[14] == 0x8196b5ddu) psn_attack_list = c->r[1];
+	if (c->r[1] == psn_attack_list && psn_attack_list) psn_play_frame = display_frames();
+	if (c->r[1] && (c->r[1] == psn_confirm_list[0] || c->r[1] == psn_confirm_list[1])) psn_menu_frame = display_frames();
+	if (psn_asked && psn_asked != 3 && c->r[14] == 0x8196b5ddu) {
+		uint32_t *l = &psn_confirm_list[psn_asked - 0x16];
+		if (*l != c->r[1]) { *l = c->r[1]; fprintf(stderr, "    psn confirm: action %#x's buttons at %#x (frame %llu)\n", psn_asked, *l, (unsigned long long)display_frames()); }
+	}
+	psn_asked = 0;
+	{	/* RECOMP_PSN_LIST_COUNT=1: each second, how often each button list was checked, and from where (the two paths' lr) */
+		static int on = -1; if (on < 0) on = getenv("RECOMP_PSN_LIST_COUNT") != 0;
+		static uint32_t key[32]; static unsigned cnt[32]; static int n; static uint64_t sec;
+		if (on) { const uint64_t f = display_frames() / 60;
+			if (f != sec) { char b[1200]; int k = 0; for (int i = 0; i < n && k < 1100; i++) k += snprintf(b + k, sizeof b - k, " %x/%x:%u", key[i] >> 8 << 8 >> 8, key[i] & 0xff, cnt[i]);
+				b[k] = 0; fprintf(stderr, "    psn lists second %llu (confirm %#x back %#x attack %#x):%s\n", (unsigned long long)sec, psn_confirm_list[0], psn_confirm_list[1], psn_attack_list, b); n = 0; sec = f; }
+			const uint32_t kk = (c->r[1] & 0xffffff) << 8 | (c->r[14] & 0xff); int i;
+			for (i = 0; i < n && key[i] != kk; i++) {}
+			if (i == n && n < 32) { key[n] = kk; cnt[n++] = 0; }
+			if (i < n) cnt[i]++; } }
+	const uint32_t a = psn_confirm_list[0], b = psn_confirm_list[1];
+	if (!a || !b || (c->r[1] != a && c->r[1] != b) || !psn_confirm_cross()) return;
+	c->r[1] = c->r[1] == a ? b : a;
+}
+
+/*
+ * Keys for the item slots (the F10 Controls page's Item slot 1-10, keys 1-9 and 0 by default; window.c window_slot_pos).
+ * Nova uses an item or a skill when you touch its icon on the Subpalette (its tutorials: "Touch an icon to use the item
+ * or skill assigned to it"): five slots down the right edge, five along the bottom, three Subpalettes switched with
+ * buttons. Each key taps its slot: 1-5 the right column top to bottom (the first holds the Monomate the game starts you
+ * with), 6-0 the bottom row left to right. The slots were measured on the HUD at 960x544 (right column x 929, y 190 245
+ * 300 357 412; bottom row y 512, x 598 653 708 763 818); taps are in the panel's points (twice that).
+ * A tap is taken only while you play: Attack 1's buttons (action 3's list, learned in psn_buttons_check) are checked every
+ * frame the field is up, and the menus' Confirm and Back buttons are checked every frame a menu or prompt is up and never
+ * in the field (RECOMP_PSN_LIST_COUNT=1, 2026-12-07). A key pressed outside play does nothing.
+ */
+extern int (*window_slot_pos)(int slot, int *x, int *y);
+static int psn_in_play(void) { const uint64_t f = display_frames(); return f - psn_play_frame <= 4 && f - psn_menu_frame > 4; }
+static int psn_slot_pos(int slot, int *x, int *y) {
+	static const short sx[10] = {1858, 1858, 1858, 1858, 1858, 1196, 1306, 1416, 1526, 1636};
+	static const short sy[10] = {380, 490, 600, 714, 824, 1024, 1024, 1024, 1024, 1024};
+	if (slot < 0 || slot > 9) return 0;
+	*x = sx[slot]; *y = sy[slot];
+	return psn_in_play();
+}
+/* in play or not (psn_slot_pos's test), each second: the slot keys' trace */
+static void psn_slot_frame(void) {
+	window_slot_pos = psn_slot_pos;
+	static int tr = -1; if (tr < 0) tr = getenv("RECOMP_PSN_SLOT_TRACE") != 0;
+	const uint64_t f = display_frames();
+	if (tr && f % 60 == 0) fprintf(stderr, "    psn slot: frame %llu %s\n", (unsigned long long)f, psn_in_play() ? "in play" : "not in play");
+}
+
+/*
  * 60 fps (2026-11-19; docs/psnova/60fps-sites.md, docs/psnova/frame-rate.md). The engine is built for 60: its vsync
  * object T = *0x82474314 is constructed with T+0xcc = 60 (fn_81a242bc), and the frame limiter fn_81a24692 waits
  * uidiv(60, T+0xcc) vblanks. One boot-time function, fn_8178c3e4, sets this game to 30 (`movs r1,#0x1e; str.w r1,
@@ -43,8 +125,11 @@ void recomp_hook_psn_pad_update(Cpu *c) {
  * the setting every frame, so the F10 menu (or RECOMP_FRAME_RATE / RECOMP_FRAME_RATE_FROM) applies at once. At 30, until
  * a switch, it writes nothing: the game's own code runs untouched.
  */
+void psn_icons_frame(void);   /* buttons.c */
 void recomp_hook_psn_frame_rate(Cpu *c) {
 	(void)c;
+	psn_icons_frame();
+	psn_slot_frame();
 	static int last = 30;
 	const int want = display_frame_rate_60() ? 60 : 30;
 	{	/* RECOMP_PSN_FPS_TRACE=1: every 300th frame, what the game's clock measured for the frame before (T+0x8c vblanks, T+0xb0 seconds) */
@@ -128,4 +213,24 @@ void recomp_ihook_psn_rtl_align(Cpu *c, int reg) {
 	if (reg != 2 || c->r[2] != 0) return;
 	int s = psn_rtl_slot(c->r[5] + 0xa4, 0);
 	if (s >= 0 && psn_rtl_val[s]) c->r[2] = 2;
+}
+
+/* RECOMP_PSN_ACT_TRACE=1: each action the game asks about (once per action and call site): its number, the caller, how
+ * (1 held, 2 pressed, 4 repeated) and its buttons (the button list's numbers: 3 and 4 the sticks, 5-8 the D-pad, 9 Circle,
+ * 10 Cross, 11 Square, 12 Triangle, 13 L, 14 R; table 0x823b9034 gives each its pad bit) */
+static void psn_act_trace(Cpu *c) {
+	{	/* RECOMP_PSN_ACT_COUNT=1: how often each action 0..0x3f was asked about in each second */
+		static int on = -1; if (on < 0) on = getenv("RECOMP_PSN_ACT_COUNT") != 0;
+		static unsigned cnt[64]; static uint64_t sec;
+		if (on) { const uint64_t f = display_frames() / 60; if (f != sec) { char b[600]; int k = 0;
+			for (int i = 0; i < 64; i++) if (cnt[i]) k += snprintf(b + k, sizeof b - k, " %x:%u", i, cnt[i]);
+			b[k] = 0; fprintf(stderr, "    psn actions second %llu:%s\n", (unsigned long long)sec, b); memset(cnt, 0, sizeof cnt); sec = f; }
+			if (c->r[1] < 64) cnt[c->r[1]]++; } }
+	static int on = -1; if (on < 0) on = getenv("RECOMP_PSN_ACT_TRACE") != 0;
+	if (!on) return;
+	static uint32_t seen[512]; static int ns;
+	const uint32_t id = c->r[1], lr = c->r[14], key = id ^ lr * 31;
+	for (int i = 0; i < ns; i++) if (seen[i] == key) return;
+	if (ns < 512) seen[ns++] = key;
+	fprintf(stderr, "    psn action %#x: how %u, from %#x (frame %llu)\n", id, c->r[2], lr, (unsigned long long)display_frames());
 }

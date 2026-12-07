@@ -595,6 +595,20 @@ static void page_controls(void) {
 		ui::row("L and R buttons", "The shoulder pair that is the game's L and R (aim and fire in a shooter). The other pair holds the touch cursor, or is L2 and R2 in a PS TV layout.");
 		{ static const char *const names[2] = {"Triggers (L2 / R2)##sb", "Bumpers (L1 / R1)##sb"}; char cur[16]; int v = !strcmp(settings_str("shoulder_buttons", "triggers", cur, sizeof cur), "bumpers");
 		  if (ui::segmented(names, 2, &v)) { settings_set_str("shoulder_buttons", v ? "bumpers" : "triggers"); settings_save(); } }
+		if (game_option("confirm_button")) {   /* (a Japanese game's menus confirm with Circle: the hooks trade its confirm and back actions) */
+			ui::row("Confirm button", "The button that confirms in the game's menus and prompts; the other goes back. Gameplay keeps the buttons the game's own Button Settings give it.");
+			static const char *const ids[2] = {"circle", "cross"}, *const names[2] = {"Circle / B (the game's own)##cb", "Cross / A##cb"};
+			char cur[16]; settings_str("confirm_button", "circle", cur, sizeof cur);
+			int v = !strcmp(cur, "cross");
+			if (ui::segmented(names, 2, &v)) { settings_set_str("confirm_button", ids[v]); settings_save(); }
+		}
+		if (game_option("button_icons")) {
+			ui::row("Button pictures", "The buttons the game shows. Automatic: Xbox letters with an Xbox controller, PlayStation shapes otherwise.");
+			static const char *const ids[3] = {"auto", "ps", "xbox"}, *const names[3] = {"Automatic##bi", "PlayStation##bi", "Xbox##bi"};
+			char cur[8]; settings_str("button_icons", "auto", cur, sizeof cur);
+			int v = 0; for (int i = 0; i < 3; i++) if (!strcmp(cur, ids[i])) v = i;
+			if (ui::segmented(names, 3, &v)) { settings_set_str("button_icons", ids[v]); settings_save(); }
+		}
 		ui::row("Touch cursor speed", "Hold the shoulder pair that isn't L and R, and move a stick: the cursor is a finger on the touch screen (Cross, L or R presses). Move both sticks for two fingers.");
 		ImGui::SetNextItemWidth(-FLT_MIN); if (ImGui::SliderFloat("##tcs", &P.tcs, 0.25f, 3.0f, "%.2f×")) set_tcs(P.tcs);
 		ui::rows_end();
@@ -1147,6 +1161,21 @@ static int toast_tokens(const char *body, ImFont *font, float fs, float cap_pad,
 	}
 	return n;
 }
+/* the item slot keys' names over a game's slots (window_slot_label: the keyboard in use, the game in play), a small key cap at
+ * each slot's top left corner, sized to the picture (Phantasy Star Nova's Subpalette: its slots are 46 points of 544 high) */
+extern "C" int window_slot_label(int slot, float *x, float *y, const char **name);
+static void build_slot_labels(float hgt) {
+	ImDrawList *dl = ImGui::GetForegroundDrawList(); ImFont *font = ImGui::GetFont();
+	for (int i = 0; i < 10; i++) {
+		float x, y; const char *name;
+		if (!window_slot_label(i, &x, &y, &name)) continue;
+		const float u = hgt / 544.0f, fs = fmaxf(ImGui::GetFontSize(), 9.0f * u), off = 19.0f * u;
+		const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, name), p0(x - off, y - off), pad(fs * 0.3f, fs * 0.1f);
+		dl->AddRectFilled(p0, ImVec2(p0.x + ts.x + pad.x * 2, p0.y + ts.y + pad.y * 2), IM_COL32(12, 16, 24, 210), fs * 0.25f);
+		dl->AddRect(p0, ImVec2(p0.x + ts.x + pad.x * 2, p0.y + ts.y + pad.y * 2), IM_COL32(150, 200, 230, 220), fs * 0.25f);
+		dl->AddText(font, fs, ImVec2(p0.x + pad.x, p0.y + pad.y), IM_COL32(240, 240, 240, 255), name);
+	}
+}
 static void build_toasts(float w, float hgt, double t) {
 	(void)hgt;
 	ImFont *font = ImGui::GetFont(); const float fs = ImGui::GetFontSize() * (w >= 1000 ? 2.0f : 1.0f);   /* (the bitmap font: integer multiples stay crisp) */
@@ -1698,6 +1727,7 @@ static void build_closed(void) {
 	if (g_paused && !g_intro) build_pause_banner(w, hgt);
 	toasts_take(t);
 	if (g_ntoasts) build_toasts(w, hgt, t);
+	build_slot_labels(hgt);
 }
 
 /* shared by overlay_frame, overlay_marks and overlay_render_forced: builds one ImGui frame and renders

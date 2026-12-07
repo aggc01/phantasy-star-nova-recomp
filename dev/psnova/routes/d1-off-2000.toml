@@ -1,0 +1,17 @@
+# D1 test: confirm_button = cross. Load slot 1 with Cross presses (Circle would go back), then Start opens the main menu.
+description = "confirm with Cross: load slot 1 with Cross, open the main menu"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 2300
+shots = [2000, 2500, 3000]
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "1050-1070:8", "1550-1570:8",
+  "1720-1735:2000",
+]
+
+[settings]
+frame_rate = 60
+confirm_button = "circle"

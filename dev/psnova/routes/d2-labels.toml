@@ -1,0 +1,24 @@
+# D2 test: the item slot keys. Load slot 1, key 1 in the field (the Monomate), Start opens the menu, key 1 there (nothing),
+# Cross closes it, key 6 in the field.
+description = "D2: item slot keys in the field and in the menu"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 9000
+
+shots = [5000, 6000]
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "1050-1070:8", "1550-1570:8",
+  "1900-1912:2000", "2100-2112:2000", "2300-2312:2000",
+  "5600-5610:8",
+]
+
+[settings]
+frame_rate = 60
+confirm_button = "circle"
+
+[env]
+RECOMP_KEY_SCRIPT = "2800:down:1;2804:up:1"
+RECOMP_PSN_SLOT_TRACE = "1"

@@ -1278,7 +1278,11 @@ static void tring_end(SDL_GPUCommandBuffer *cmd, uint32_t lo, uint32_t hi) {   /
 	if (ntring_use == NTRING_USE) { SDL_WaitForGPUFences(gpu(), true, &tring_use[0].f, 1); SDL_ReleaseGPUFence(gpu(), tring_use[0].f); memmove(tring_use, tring_use + 1, sizeof tring_use[0] * (size_t)--ntring_use); }
 	tring_use[ntring_use++] = (TringUse){ f, lo, hi, tring_lap };
 }
+/* a game's look at each texture just before it goes up (its address, SceGxmTextureFormat, size): it may change the game's copy
+ * first, which is what then goes up -- Phantasy Star Nova's button pictures (packs/PCSG00351/buttons.c) */
+void (*gfx_upload_hook)(uint32_t data, uint32_t format, int width, int height);
 static void upload_texture(TexEntry *e, const GfxTexture *t) {
+	if (gfx_upload_hook) gfx_upload_hook(t->data, t->format, t->width, t->height);
 	int cube = ((t->u_mode >> 4) & 3) == 3, levels = cube ? gfx_texture_cube_levels(t) : gfx_texture_levels(t), layers = cube ? 6 : 1;
 	const int had_levels = e->levels;   /* the mip count e->tex was made with (0: a new entry) */
 	e->chash = hash_bytes(G(t->data), e->span); e->levels = levels;   /* what the GPU texture holds (~10 us for 256 KB) */

@@ -1,0 +1,19 @@
+# D1 test: confirm_button = cross. Load slot 1 with Cross (Circle would go back), then the main menu: Cross opens, Circle backs out.
+description = "confirm with Cross: load slot 1 with Cross, the main menu"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 4700
+shots = [2000, 3600, 4600]
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "1050-1070:8", "1550-1570:8",
+  "1900-1912:4000", "2100-2112:4000", "2300-2312:4000",
+   "3400-3410:8", "3500-3506:20", "3560-3566:20", "3620-3626:20", "3680-3686:20", "3800-3810:4000", "3950-3960:4000", "4100-4110:4000",
+]
+
+[settings]
+frame_rate = 60
+confirm_button = "cross"
+button_icons = "xbox"

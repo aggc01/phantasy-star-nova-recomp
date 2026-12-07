@@ -15,3 +15,6 @@ An isolated Windows build exercised the production event and dialog paths with i
 The normal launcher now runs the controller build as `dump/decrypted/PCSG00351/recomp/game_host.exe`. Its SHA-256 is `70e42086f022dcb4305507c6ced8dbcd864d4bdc48b5fd8e0ed3e228012d68a8`. Nova's local `settings.ini` selects Auto, allowing either input device to take over. The executable and settings from before this change are backed up under `dump/codex-controller-20261123/`.
 
 In the loaded base scene, D-pad Up opened the weapon palette. Start opened Nova's main menu. System → Save opened Nova's own Yes/No prompt with Yes selected. B / Circle confirmed it and Nova wrote 569,108 bytes to the copied slot 1. This was a fixed-slot save, which logs the write directly. The initial test looked for a completion message, so I checked the actual write, file size, and hashes separately and corrected the test's completion check. The copied progress and slot metadata changed as expected. The live save hashes matched the pre-test snapshot.
+
+Later (2026-12-07): Cross as the confirm button, Xbox button pictures and keys for the item slots, in
+[controls-confirm-icons-items-2026-12-07.md](controls-confirm-icons-items-2026-12-07.md).

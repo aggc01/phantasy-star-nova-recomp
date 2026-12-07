@@ -140,7 +140,18 @@ static KbBind kb_binds[] = {
 	{"bind_start", "Start", "Return", START}, {"bind_select", "Select", "Tab", SELECT},
 	{"bind_up", "D-pad up", "Up", UP}, {"bind_down", "D-pad down", "Down", DOWN},
 	{"bind_left", "D-pad left", "Left", LEFT}, {"bind_right", "D-pad right", "Right", RIGHT},
+	/* the item slots of a game that places them (window_slot_pos): a key taps its slot on the touch screen */
+	{"bind_slot1", "Item slot 1", "1", 0}, {"bind_slot2", "Item slot 2", "2", 0}, {"bind_slot3", "Item slot 3", "3", 0},
+	{"bind_slot4", "Item slot 4", "4", 0}, {"bind_slot5", "Item slot 5", "5", 0}, {"bind_slot6", "Item slot 6", "6", 0},
+	{"bind_slot7", "Item slot 7", "7", 0}, {"bind_slot8", "Item slot 8", "8", 0}, {"bind_slot9", "Item slot 9", "9", 0},
+	{"bind_slot10", "Item slot 10", "0", 0},
 };
+enum { KB_SLOTS = 10 };
+/* A game's item slots on its touch screen (Phantasy Star Nova's Subpalette, packs/PCSG00351/hooks.c): slot 0..9's centre in
+ * panel points (1920 x 1088), 1 if the slot can be tapped now (the game's HUD is up), else 0. NULL: the game has none, and
+ * the Controls page doesn't list the slot keys. */
+int (*window_slot_pos)(int slot, int *x, int *y);
+static volatile int slot_tap_x, slot_tap_y; static volatile uint64_t slot_tap_until;   /* a slot key's tap: down until then (ns) */
 enum { KB_N = (int)(sizeof kb_binds / sizeof kb_binds[0]) };
 static void tilt_section_update(void) {
 	uint64_t t = __atomic_load_n(&tilt_tick_ns, __ATOMIC_RELAXED);
@@ -163,7 +174,7 @@ static void kb_reload(void) {   /* the bindings from settings (at start, and whe
 	}
 	char sb[16]; shoulders_swapped = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
 }
-int window_kb_count(void) { return KB_N; }
+int window_kb_count(void) { return KB_N - (window_slot_pos ? 0 : KB_SLOTS); }   /* (the slot keys last: listed for a game with slots) */
 const char *window_kb_label(int i) { return i >= 0 && i < KB_N ? kb_binds[i].label : ""; }
 const char *window_kb_key_name(int i) { return i >= 0 && i < KB_N ? SDL_GetKeyName(kb_binds[i].kc) : ""; }
 void window_kb_bind(int i, SDL_Keycode k) {   /* the menu's Rebind: that action now on that key (a key another action had is taken from it) */
@@ -307,6 +318,16 @@ static void touch_to_point(int tx, int ty, float *x, float *y) {
 	present_rect((float)w, (float)h, 960.f, 544.f, &sx, &sy, &sw, &sh, &dx, &dy, &dw, &dh);
 	*x = dx + (tx * 0.5f - sx) / sw * dw; *y = dy + (ty * 0.5f - sy) / sh * dh;
 }
+/* an item slot's key, for the overlay to draw over the slot (window points) with the key's name: only while the keyboard is
+ * in use and the game takes a tap there now (window_slot_pos) -- not in its menus or story scenes. 0: nothing to draw */
+int window_slot_label(int slot, float *x, float *y, const char **name) {
+	int tx, ty;
+	if (!window_slot_pos || !kbm_on || slot < 0 || slot >= KB_SLOTS) return 0;
+	const SDL_Keycode k = kb_binds[KB_N - KB_SLOTS + slot].kc;
+	if (k == SDLK_UNKNOWN || !window_slot_pos(slot, &tx, &ty)) return 0;
+	touch_to_point(tx, ty, x, y); *name = SDL_GetKeyName(k);
+	return 1;
+}
 
 /* ---- the Controls page (read-only): the GAME's controls -- the mappings kb_binds (the defaults; rebindable)/pad_bit (below) and
  * mouse_to_touch (above) actually implement, kept here as one small table so the overlay can show them
@@ -384,6 +405,7 @@ int window_touch_contacts(int port, int *keys, int *xs, int *ys, int max) {
 	if (cur_down && cur_mode == port + 1) ADD(2, cur_x[port], cur_y[port]);
 	if (cur_down && cur2_on && cur_mode == port + 1) ADD(3, cur2_x[port], cur2_y[port]);   /* (the second cursor: key 3) */
 	if (port == 0 && flick_down) ADD(4, flick_x, flick_y);   /* (a right-stick flick's swipe: key 4) */
+	if (port == 0 && SDL_GetTicksNS() < slot_tap_until) ADD(7, slot_tap_x, slot_tap_y);   /* (an item slot key's tap: key 7) */
 	if (port == 0 && twist_down) { ADD(5, twist_x[0], twist_y[0]); ADD(6, twist_x[1], twist_y[1]); }   /* (a twist's two fingers: keys 5, 6) */
 	for (int i = 0; i < TP_FINGERS; i++) if (tp_down[i] && tp_port[i] == port) ADD(10 + i, tp_x[i], tp_y[i]);
 	for (int i = 0; i < ST_FINGERS; i++) if (st_down[i] && st_port[i] == port) ADD(20 + i, st_x[i], st_y[i]);   /* (a touchscreen's fingers: keys 20+) */
@@ -425,6 +447,22 @@ static void finger_script(void) {
 		ev.tfinger.touchID = SCRIPT_TOUCH_ID; ev.tfinger.fingerID = (SDL_FingerID)id + 1; ev.tfinger.x = x; ev.tfinger.y = y; ev.tfinger.pressure = 1;
 		SDL_PushEvent(&ev);
 		fprintf(stderr, "    finger script: frame %llu: %s finger %u at %.3f,%.3f\n", (unsigned long long)display_frames(), kind, id, x, y);
+		p = strchr(p, ';'); if (p) p++;
+	}
+}
+/* RECOMP_KEY_SCRIPT="frame:down|up:key;..." (SDL's key names: 1, Space, Return): those key events pushed into SDL's queue at
+ * those frames, as finger_script's touches -- a bound key's test in a scripted run (the item slot keys) */
+static void key_script(void) {
+	static const char *p = (const char *)1; if (p == (const char *)1) p = getenv("RECOMP_KEY_SCRIPT");
+	extern uint64_t display_frames(void);
+	while (p && *p) {
+		unsigned long long f; char kind[8], name[32];
+		if (sscanf(p, "%llu:%7[a-z]:%31[^;]", &f, kind, name) < 3) { p = 0; break; }
+		if (display_frames() < f) break;
+		SDL_Event ev; SDL_zero(ev);
+		ev.type = !strcmp(kind, "up") ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN; ev.key.key = SDL_GetKeyFromName(name); ev.key.down = ev.type == SDL_EVENT_KEY_DOWN;
+		SDL_PushEvent(&ev);
+		fprintf(stderr, "    key script: frame %llu: %s %s\n", (unsigned long long)display_frames(), kind, name);
 		p = strchr(p, ';'); if (p) p++;
 	}
 }
@@ -861,6 +899,10 @@ static void pad_second(SDL_Gamepad *pad, int k, int dn) {
 }
 /* display.c's layout card is offered only with a controller there: SDL's own list too, before the loop has seen its event */
 static int pad_connected;   /* (the window loop's gamepad, for other threads) */
+/* the gamepad's family, for a game's own button pictures (Phantasy Star Nova: packs/PCSG00351/buttons.c): -1 no controller,
+ * 0 a PlayStation pad or another, 1 an Xbox pad, 2 a Nintendo one */
+static int pad_family = -1;
+int window_pad_family(void) { return __atomic_load_n(&pad_family, __ATOMIC_RELAXED); }
 int window_gamepad_connected(void) { return __atomic_load_n(&pad_connected, __ATOMIC_RELAXED) || (active && SDL_HasGamepad()); }
 /* keyboard or mouse tried to play the game in the PS TV layout, a controller's only: the notice why, once a run */
 static int kbm_pstv_said;
@@ -888,6 +930,10 @@ static SDL_Gamepad *pad_open(SDL_JoystickID preferred) {
 	}
 	overlay_set_gamepad(pad);
 	__atomic_store_n(&pad_connected, pad != NULL, __ATOMIC_RELAXED);
+	{	const SDL_GamepadType t = pad ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_UNKNOWN;
+		const int fam = !pad ? -1 : t == SDL_GAMEPAD_TYPE_XBOX360 || t == SDL_GAMEPAD_TYPE_XBOXONE ? 1
+		              : t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO || t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR ? 2 : 0;
+		__atomic_store_n(&pad_family, fam, __ATOMIC_RELAXED); }
 	if (!pad) return NULL;
 
 	int gyro = SDL_GamepadHasSensor(pad, SDL_SENSOR_GYRO) && SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, true);
@@ -1005,7 +1051,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 	pthread_create(&t, &at, game_main, &g);
 	for (;;) {
 		SDL_Event e;
-		finger_script();
+		finger_script(); key_script();
 		while (SDL_PollEvent(&e)) {
 			/* _exit, not SDL_Quit()+exit(): the game thread is still running and may be mid-call
 			 * into SDL (audio_output, window_present) or guest code; tearing down SDL subsystems
@@ -1100,6 +1146,12 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F2) { extern void gfx_gpu_render_scale_cycle(void); gfx_gpu_render_scale_cycle(); }   /* the GPU backend's internal resolution, 1x -> 2x -> ... -> 6x, from the next frame */
 			if ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_KEY_UP) {   /* the bound keys (kb_binds) */
 				int i = kb_find(e.key.key), dn = e.type == SDL_EVENT_KEY_DOWN;
+				if (i >= KB_N - KB_SLOTS && dn && window_slot_pos) {   /* an item slot key: a 100 ms tap on the slot, when the game can take one */
+					int x, y;
+					const int s = i - (KB_N - KB_SLOTS);
+					if (window_slot_pos(s, &x, &y)) { slot_tap_x = x; slot_tap_y = y; slot_tap_until = SDL_GetTicksNS() + 100000000ull; }
+					fprintf(stderr, "    item slot %d: %s\n", s + 1, SDL_GetTicksNS() < slot_tap_until ? "tapped" : "not now (the game isn't in play)");
+				}
 				if (i >= 0) {
 					kb_binds[i].held = dn;
 					if (kb_binds[i].bit && !display_pstv_active()) { if (dn) buttons |= kb_binds[i].bit; else buttons &= ~kb_binds[i].bit; }   /* (the PS TV layout: a controller's only, kbm_used) */

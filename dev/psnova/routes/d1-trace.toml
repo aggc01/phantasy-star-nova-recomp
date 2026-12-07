@@ -1,0 +1,19 @@
+# D1 research: the game's own layout (Circle confirms). Load slot 1, open and close the main menu, press each face button in the field.
+description = "D1 trace: load with Circle, menu, face buttons in the field"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 3400
+shots = [2000, 2400, 3400]
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "1050-1070:8", "1550-1570:8",
+  "1720-1735:2000",
+  "2300-2310:8", "2450-2460:4000",
+  "2700-2710:8000", "2850-2860:2000", "3000-3010:1000", "3150-3160:4000",
+]
+
+[settings]
+frame_rate = 60
+confirm_button = "circle"
