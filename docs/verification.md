@@ -19,10 +19,6 @@ minutes. Run it after every change to the runtime or the recompiler, and don't e
   separately (below).
 - **Noise.** Unit 13's frame sometimes drifts by about 1.6% even with no change. Before accepting a new reference after
   a failure, rerun the test two or three times: identical reruns mean the old reference stands.
-- **On another machine.** `dev/remote.sh <host> check <titles>` runs the gate there once that checkout is at the same
-  commit, and reports the PASS and FAIL lines as they land.
-
-Killzone isn't in the gate yet, so test it separately after host changes.
 
 ## Checking the translated code
 

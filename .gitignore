@@ -29,6 +29,8 @@ dev/psn-logs/
 # ... and pictures of the game (screenshots, atlases rendered from its files): the game's own imagery stays local
 docs/psnova/*.png
 dev/psnova/rmd/samples/
+# Phantasy Star Nova: cpk_report.py's per-path tables (regenerated, not kept)
+dev/psnova/inventory/
 # local rollback copies made before risky edits (kept on disk, never committed)
 pipeline/vitarecomp.py.before-tee-fix
 runtime/gfx/gfx_dispatch.c.before-deferdraws

@@ -10,14 +10,11 @@ body:
   - type: dropdown
     id: game
     attributes:
-      label: Game
+      label: Where it happens
       options:
-        - "Killzone: Mercenary"
-        - "Uncharted: Golden Abyss"
-        - Unit 13
-        - Shovel Knight
-        - The launcher, no game
-        - Another game
+        - In the game
+        - In the Setup or an update
+        - Somewhere else
     validations:
       required: true
   - type: input

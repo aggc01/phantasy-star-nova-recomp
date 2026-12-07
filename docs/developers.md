@@ -79,17 +79,6 @@ Two scripts support this:
 - `dev/build-all.sh [title ...]` brings a machine's play builds up to date. On a clean `main` it pulls first. It builds
   the launcher, then every game in the library that has a pack, regenerating a game's code first whenever
   `recompiler/` or its `pack.toml` changed. It skips any game that's running.
-- `dev/remote.sh <host> <command> <title>` runs a vitarecomp command on another machine. It refuses unless that
-  checkout is clean and at the same commit as this one; `REMOTE_RSYNC=1` copies this checkout's files over it instead,
-  discarding its changes.
-
-Settings that belong to your own machines go in `dev/local.env`. Git ignores it, and the scripts read it when it's
-there:
-
-```sh
-NATIV_REMOTE=mybox        # online_lan.sh's second machine, an ssh host
-NATIV_REMOTE_DIR=nativ    # the checkout there, under its home (default project-nativ)
-```
 
 A pack's new hooks only take effect in regenerated code, which is why `build-all.sh` regenerates when a pack changes.
 

@@ -1,5 +1,8 @@
 # Online play
 
+This page comes from Nativ and describes its online code as written for Killzone: Mercenary and Unit 13. Those two
+game packs, and the online test scripts that need them, are not in this repository; they are in Nativ's.
+
 The games keep their own online code. Sony's networking libraries run recompiled and unchanged, and Nativ provides the
 network they expect: the matchmaking servers, the address lookups and the paths between players that PSN used to
 provide. Sony's own servers are never contacted (`net_blocked` in `runtime/net/net.c`).

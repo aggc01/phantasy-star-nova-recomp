@@ -379,7 +379,7 @@ recompiler and runtime in depth.
 The recompiler, runtime, pipeline and decryption come from Project Nativ
 ([TheLostPantheon/nativ](https://github.com/TheLostPantheon/nativ)). This fork changes them where *Phantasy Star Nova*
 needs it, and adds the game pack, the localization tools and the Windows release. Nativ's other game packs (Killzone:
-Mercenary, Unit 13, Shovel Knight) are still in `packs/` but are not maintained or tested here.
+Mercenary, Unit 13, Shovel Knight) are not part of this repository; they are in Nativ's.
 
 ## Licence
 

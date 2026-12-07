@@ -39,7 +39,7 @@ instead of every second one. It's experimental and per game, because games assum
 - **Unit 13** holds about 60 fps in its levels. Its places that treat 1/30 s as one frame get the real frame time
   through instruction hooks while 60 is on.
 - **Killzone** runs only the player at 60. Its other systems, written for 30 Hz and 15 Hz steps, keep them
-  (`packs/PCSA00107/hooks.c`).
+  (`packs/PCSA00107/hooks.c` in Nativ's repository).
 
 `RECOMP_FRAME_RATE_FROM=n` switches to 60 at frame n, so a recorded session can reach a level at 30 and measure at
 60. At 30 fps, and in the gate, every game runs its own code untouched.
