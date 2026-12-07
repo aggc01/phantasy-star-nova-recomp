@@ -1,6 +1,6 @@
 # Phantasy Star Nova Recomp for Windows
 
-**0.1.0 Beta 2**
+**0.1.0 Beta 3**
 
 Play the Japanese PS Vita release of *Phantasy Star Nova* on a Windows PC from your own game files. You extract this release, run one setup program, and point it at your copy of the game. Setup builds the game on your PC, applies the English localization and the graphics and performance enhancements, and creates **Phantasy Star Nova.exe**.
 
