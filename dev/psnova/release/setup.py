@@ -570,6 +570,41 @@ def prepare_install(args, report, attempt):
         raise SetupError("Select the Japanese Phantasy Star Nova game: its base-game PKG, or one ZIP that holds the "
                          "base game and the update.")
     remember_inputs(args)
+    unzipped = DATA / "unzipped-game"   # a ZIP of extracted folders, unpacked for this one setup run
+    if unzipped.exists():
+        report("Removing game folders an earlier setup unpacked from a ZIP")
+        G.remove_tree(unzipped)
+    try:
+        return prepare_from_folders_or_packages(args, report, attempt, unzipped)
+    finally:
+        if unzipped.exists():
+            G.remove_tree(unzipped)
+
+
+def unpack_game_zip(args, report, attempt, unzipped):
+    """A ZIP that holds extracted folders (app\\PCSG00351 and patch\\PCSG00351) rather than PKG files is unpacked to
+    NovaData and then used like a chosen folder. Returns args unchanged for any other selection."""
+    game = args.game.resolve()
+    if game.is_dir() or not game.is_file() or setup_sources.classify(game, setup_sources.GAME_FIELD) != "zip":
+        return args
+    layout = setup_sources.folder_zip(game)
+    if layout is None:
+        return args
+    attempt.private(game.name, paths=[str(game), str(unzipped)])
+    # (room for the unpacked copy and a margin; the build's own 14 GB check comes later, with the copy in place)
+    need = layout["size"] + 1024**3
+    if free_bytes(ROOT) < need:
+        raise SetupError(f"{game} holds extracted game folders, not PKG files. Setup unpacks them before it builds, and "
+                         f"needs {setup_sources.human(need)} of available space on the release drive for that. Free some "
+                         "space, or extract the ZIP yourself and choose the extracted folder that holds app and patch in "
+                         "the Game PKG or ZIP field.")
+    report(f"The ZIP holds extracted game folders, not PKG files: unpacking them ({setup_sources.human(layout['size'])})")
+    folder = setup_sources.unpack_folder_zip(game, layout, unzipped, report)
+    return argparse.Namespace(**{**vars(args), "game": folder})
+
+
+def prepare_from_folders_or_packages(args, report, attempt, unzipped):
+    args = unpack_game_zip(args, report, attempt, unzipped)
     sources = setup_sources.resolve(args.game, args.update, getattr(args, "license", None))
     attempt.private(*[p.path.name for p in (sources.base, sources.update)], *[p.member for p in (sources.base, sources.update)],
                     paths=[str(p.path) for p in (sources.base, sources.update)])

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
+import os
 from pathlib import Path
 import re
 import shutil
@@ -191,7 +192,7 @@ def zip_found(path: Path, field_name: str) -> list:
     results = []
     with archive:
         for index, member in enumerate(archive.infolist()):
-            if member.is_dir() or member.file_size < 4:
+            if member.is_dir() or member.file_size < 4 or is_dump_header(member.filename):
                 continue
             package = Package("", "zip", path, member.filename, index, member.file_size, field=field_name)
             where = f"{path} ({member.filename})"
@@ -217,6 +218,108 @@ def zip_found(path: Path, field_name: str) -> list:
             except DAMAGED as error:
                 results.append(damaged(package, where, error))
     return results
+
+
+def is_dump_header(name: str) -> bool:
+    """An extracted dump's sce_sys/package/head.bin: the first bytes of the PKG it came from, so it starts with the PKG
+    magic, but it is never a whole PKG."""
+    unix = "/" + name.replace("\\", "/").lower()
+    return unix.endswith("/sce_sys/package/head.bin")
+
+
+# ---- a ZIP of extracted folders (app\PCSG00351 and patch\PCSG00351 zipped as they are)
+
+def zip_folder_roots(archive: zipfile.ZipFile) -> list:
+    """The game folders inside a ZIP (each folder that holds sce_sys/param.sfo), as ZIP paths ending in "/", Nova's own
+    (named PCSG00351) when there are any. An empty list for a ZIP of PKG files."""
+    roots = []
+    for name in archive.namelist():
+        unix = name.replace("\\", "/")
+        if ("/" + unix.lower()).endswith("/sce_sys/param.sfo"):
+            root = unix[:-len("sce_sys/param.sfo")]
+            if "addcont" not in root.lower().split("/"):   # add-on (DLC) folders: the game never needs them here
+                roots.append(root)
+    nova = [root for root in roots if root.rstrip("/").rsplit("/", 1)[-1].upper() == TITLE]
+    return sorted(set(nova or roots))
+
+
+def zip_holds_pkg(archive: zipfile.ZipFile) -> bool:
+    """Whether a ZIP holds a PKG file (by name or by its first bytes), a dump's head.bin aside."""
+    for member in archive.infolist():
+        if member.is_dir() or member.file_size < 4 or is_dump_header(member.filename):
+            continue
+        if member.filename.lower().endswith(".pkg"):
+            return True
+        try:
+            with archive.open(member) as stream:
+                if stream.read(4) == PKG_MAGIC:
+                    return True
+        except (RuntimeError, NotImplementedError, *DAMAGED):
+            continue
+    return False
+
+
+def folder_zip(path: Path) -> dict | None:
+    """For a ZIP that holds extracted game folders and no PKG: {"roots", "members", "size"}, what setup unpacks to use
+    it like a chosen folder. None for any other file. Raises SetupError for a ZIP that cannot be read."""
+    try:
+        archive = zipfile.ZipFile(path)
+    except zipfile.BadZipFile as error:
+        raise SetupError(f"{GAME_FIELD}: {path} is not a readable ZIP file ({error}). Download or copy it again.") from error
+    except OSError as error:
+        raise SetupError(f"{GAME_FIELD}: {path} cannot be read ({error}).") from error
+    with archive:
+        roots = zip_folder_roots(archive)
+        if not roots or zip_holds_pkg(archive):
+            return None
+        members = [m for m in archive.infolist() if not m.is_dir()
+                   and any(m.filename.replace("\\", "/").startswith(root) for root in roots)]
+        return {"roots": roots, "members": [m.filename for m in members], "size": sum(m.file_size for m in members)}
+
+
+def folder_zip_error(path: Path) -> SetupError:
+    return SetupError(f"{path} holds extracted game folders (app\\{TITLE} and patch\\{TITLE}), not PKG files, and setup "
+                      "could not unpack them. Extract the ZIP yourself, then choose the extracted folder that holds app and "
+                      "patch in the Game PKG or ZIP field.")
+
+
+def safe_member_path(destination: Path, name: str) -> Path:
+    """Where a ZIP member goes under destination. Raises SetupError for a name that would leave it (absolute, a drive,
+    or ..)."""
+    parts = [part for part in name.replace("\\", "/").split("/") if part not in ("", ".")]
+    if not parts or name.startswith(("/", "\\")) or ":" in name or ".." in parts:
+        raise SetupError(f"The ZIP has a file name setup will not unpack: {name}")
+    return destination.joinpath(*parts)
+
+
+def unpack_folder_zip(path: Path, layout: dict, destination: Path, report) -> Path:
+    """Unpack a folder ZIP's game folders under destination and return the folder to use as the Game folder: the one
+    that holds them all (app and patch side by side, or the single game folder). Raises SetupError."""
+    destination.mkdir(parents=True, exist_ok=True)
+    total, done, mark = layout["size"], 0, -1
+    wanted = set(layout["members"])
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for member in archive.infolist():
+                if member.filename not in wanted:
+                    continue
+                target = safe_member_path(destination, member.filename)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(member) as source, target.open("wb") as output:
+                    while chunk := source.read(READ):
+                        output.write(chunk)
+                        done += len(chunk)
+                        if total and report and done * 10 // total > mark and done < total:
+                            mark = done * 10 // total
+                            report(f"Unpacking the game folders from the ZIP: {mark * 10}%")
+    except SetupError:
+        raise
+    except (RuntimeError, NotImplementedError, OSError, *DAMAGED) as error:
+        raise SetupError(f"{folder_zip_error(path)}\n\nCause: {error}") from error
+    # (a root of "" is a ZIP made from inside the game folder: its sce_sys sits at the top)
+    folders = [safe_member_path(destination, root) if root.strip("/") else destination for root in layout["roots"]]
+    # app\PCSG00351 and patch\PCSG00351 meet in the folder above them: the game folder setup has always accepted
+    return Path(os.path.commonpath([str(folder) for folder in folders]))
 
 
 # ---- extracted folders (the layout setup has always accepted)
@@ -399,6 +502,10 @@ def resolve(game, update, license_path) -> Sources:
                 founds.append(pkg_file_found(path, field_name))
             elif kind == "zip":
                 members = zip_found(path, field_name)
+                if not any(found.ok or found.package.member.lower().endswith(".pkg") for found in members):
+                    with zipfile.ZipFile(path) as archive:
+                        if zip_folder_roots(archive):
+                            raise folder_zip_error(path)
                 if not members:
                     raise SetupError(f"{field_name}: {path} contains no PKG files. Choose a ZIP that holds the game's "
                                      "base PKG and update PKG.")
