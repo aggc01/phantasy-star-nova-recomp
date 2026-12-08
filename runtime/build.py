@@ -240,6 +240,8 @@ def main(argv):
         if tmp: os.replace(argv[-1], o)
         say(f"  {cc} {os.path.basename(s)}")
         return None
+    if work: say(f"  compiling {len(work)} file(s), {jobs} at once (JOBS={ENV.get('JOBS')} set)" if ENV.get("JOBS") else
+                 f"  compiling {len(work)} file(s), {jobs} at once ({memory_gb()} GB free / {per} GB each, {os.cpu_count()} CPUs; JOBS=n to change)")
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex: failed = [f for f in ex.map(compile_one, work) if f]
     if failed: die("build: " + ", ".join(os.path.basename(f) for f in failed) + " did not compile")
     if old_stamp != stamp or not os.path.isfile(stamp_path):   # (what the objects now in OBJ were compiled from)

@@ -51,13 +51,32 @@ class Unsupported(Exception):
 
 
 class Fn:
+    # insns: the decoded instructions, or a decoder (a callable that returns them). A decoder runs each time a pass needs
+    # the instructions, and nothing is kept. Holding every function's decode at once (Capstone objects with their details,
+    # 7.7 million for Phantasy Star Nova) took the recompile to 23 GB. build() keeps them only while it translates.
     def __init__(self, entry, insns, entries, arm=False):
-        self.entry, self.insns, self.entries, self.arm = entry, insns, entries, arm
+        self.entry, self.entries, self.arm = entry, entries, arm
+        self.src = insns if callable(insns) else None
+        self._insns = None if self.src else insns
         self.pc_off = 8 if arm else 4     # a PC read sees the instruction's address + 8 (ARM) or + 4 (Thumb)
         self.tbit = 0 if arm else 1       # what a call's return address carries
-        self.addrs = {i.address for i in insns}
+        ins = self.insns
+        self.addrs = {i.address for i in ins}
+        self.n_insns = len(ins)
         self.lines, self.unimpl = [], []
-        self.ordered = ORDERED_LOADS[0] and any(i.mnemonic in SYNC_MN for i in insns)
+        self.ordered = ORDERED_LOADS[0] and any(i.mnemonic in SYNC_MN for i in ins)
+
+    @property
+    def insns(self):
+        return self._insns if self._insns is not None else self.src()
+
+    @insns.setter
+    def insns(self, v):
+        self._insns, self.src = v, None
+
+    def source(self):
+        """what another Fn entered inside this one decodes from: the same decoder, or the same list"""
+        return self.src or self._insns
 
     def reg(self, rid):
         n = md.reg_name(rid)
@@ -1256,6 +1275,8 @@ class Fn:
 
     # ------------------------------------------------------------------ whole function
     def build(self):
+        if self._insns is None:   # (a decoder: decoded once for the whole translation, dropped by the caller after)
+            self._insns = self.src()
         lines = [f"void fn_{self.entry:08x}(Cpu *c) {{"]
         lines.append(f"\tENTER(c, 0x{self.entry:x}u);")
         hook = HOOKS.get(self.entry)
@@ -1388,7 +1409,7 @@ def main():
                 spans.append([spans[-1][1] + 1, lo - 1])   # the hole
             spans.append([lo, hi])
         fspans[entry] = spans
-        fns.append(Fn(entry, decode(spans, False), eset))
+        fns.append(Fn(entry, (lambda sp=spans: decode(sp, False)), eset))
     # ARM-mode functions: a Thumb "blx #imm" always switches to ARM, so its targets are ARM; from
     # ARM code, "bl" stays ARM and "blx #imm" goes back to Thumb (propagated to a fixed point); a
     # function only reached through pointers is ARM when its Thumb decode holds instructions no Vita
@@ -1415,7 +1436,7 @@ def main():
         e = todo.pop()
         if e in arm or e not in by_entry:
             continue
-        f = Fn(e, decode(fspans[e], True), eset, arm=True)
+        f = Fn(e, (lambda sp=fspans[e]: decode(sp, True)), eset, arm=True)
         # an ARM decode with no instruction at the entry itself can't be the function's: Thumb bytes read as ARM
         # (Phantasy Star Nova: entries that share a Thumb switch's tail, whose spans start below the entry with a
         # literal pool the junk test above takes for coprocessor code) -- keep it Thumb, which has the entry
@@ -1436,11 +1457,12 @@ def main():
     # itself to the end of its span, plus the spans above it, so it compiles; what a jump there would run, were one made
     redecoded = []
     for k, f in enumerate(fns):
-        if f.insns and f.entry not in f.addrs and f.entry in fspans:
+        if f.n_insns and f.entry not in f.addrs and f.entry in fspans:
             sp = next(((lo, hi) for lo, hi in fspans[f.entry] if lo <= f.entry <= hi), None)
             if sp is None:
                 continue
-            nf = Fn(f.entry, decode([(f.entry, sp[1])] + [(lo, hi) for lo, hi in fspans[f.entry] if lo > sp[1]], f.arm), eset, arm=f.arm)
+            nsp = [(f.entry, sp[1])] + [(lo, hi) for lo, hi in fspans[f.entry] if lo > sp[1]]
+            nf = Fn(f.entry, (lambda nsp=nsp, am=f.arm: decode(nsp, am)), eset, arm=f.arm)
             if f.entry in nf.addrs:
                 fns[k] = by_entry[f.entry] = nf
                 redecoded.append(f.entry)
@@ -1449,7 +1471,7 @@ def main():
     # code reached only through a pointer (a callback the module installs for itself) can sit inside
     # what Ghidra made one function: any Thumb code pointer in the image's words that lands on an
     # instruction of a function, not at its entry, gets its own entry (that function, entered there)
-    starts = {i.address: f for f in fns for i in f.insns}
+    starts = {a: f for f in fns for a in f.addrs}
     arm_starts = {a for a, f in starts.items() if f.arm}
     alt = set()
     # a word that is itself a decoded ARM instruction holds no pointer, however it looks: an ARM
@@ -1466,7 +1488,7 @@ def main():
                 alt.add(a)
     for a in sorted(alt):
         eset.add(a)
-        fns.append(Fn(a, starts[a].insns, eset, arm=starts[a].arm))
+        fns.append(Fn(a, starts[a].source(), eset, arm=starts[a].arm))
     # small functions only reached through a pointer (a virtual method in a .rodata vtable) can sit
     # in a gap no Ghidra body covers: a Thumb pointer into such a gap gets a function decoded from
     # there to the next body, when that decodes cleanly to a return
@@ -1499,7 +1521,7 @@ def main():
         print(f"{ngap} functions in gaps between Ghidra's bodies (reached through pointers)")
     for a in sorted(set(HOOKS) - {f.entry for f in fns}):   # a typo, or an address that moved: say so now, not after a run shows nothing changed
         print(f"warning: --hooks {a:#x}:{HOOKS[a]} is not a function entry; that hook will never run")
-    insn_addrs = {i.address for f in fns for i in f.insns}
+    insn_addrs = {a for f in fns for a in f.addrs}
     for a in sorted(set(IHOOKS) - insn_addrs):
         print(f"warning: --insn-hooks {a:#x}:{IHOOKS[a]} is not an instruction of any function; that hook will never run")
     decls = [f"extern void recomp_hook_{n}(Cpu *c);" for n in sorted(set(HOOKS.values()))]
@@ -1508,28 +1530,38 @@ def main():
     # --split N: a game is ~100x a firmware library; N part files (plus this one, with the tables)
     # compile in parallel and keep each translation unit a size compilers handle well
     nsplit = int(sys.argv[sys.argv.index("--split") + 1]) if "--split" in sys.argv else 0
-    parts = [[] for _ in range(nsplit)]
     if nsplit:
         base = sys.argv[2][:-2] if sys.argv[2].endswith(".c") else sys.argv[2]
         write_if_changed(base + ".h", "\n".join(out + decls) + "\n")
         out = [f'#include "{os.path.basename(base)}.h"']
     else:
         out += decls
-    per = (sum(len(f.insns) for f in fns) // max(nsplit, 1)) + 1
-    k = acc = 0
+    per = (sum(f.n_insns for f in fns) // max(nsplit, 1)) + 1
+    # Each part file is written as soon as it is full, so only one part's lines are held at a time. Holding all of them
+    # (about 1 GB of C for a game, as millions of small strings) took over 20 GB and ran players' PCs out of memory.
+    def write_part(n, lines):
+        write_if_changed(f"{base}_part{n}.c", "\n".join([f'#include "{os.path.basename(base)}.h"'] + lines) + "\n")
+    part, k, acc = [], 0, 0
     for f in fns:
         body = f.build()
-        total += len(f.insns)
+        n_insns = f.n_insns
+        f.insns = ()   # this function's decode is not needed once built
+        f.addrs = None
+        total += n_insns
         bad += f.unimpl
         if nsplit:
-            parts[k] += body
-            acc += len(f.insns)
+            part += body
+            acc += n_insns
             if acc >= per and k < nsplit - 1:
-                k, acc = k + 1, 0
+                write_part(k, part)
+                part, k, acc = [], k + 1, 0
         else:
             out += body
-    for n, part in enumerate(parts):
-        write_if_changed(f"{base}_part{n}.c", "\n".join([f'#include "{os.path.basename(base)}.h"'] + part) + "\n")
+    if nsplit:
+        write_part(k, part)
+        for n in range(k + 1, nsplit):   # parts the functions ran out before (written as before: only the include)
+            write_part(n, [])
+    del part
     # --module NAME: a module loaded with the main program (a .suprx): its tables are suffixed and
     # register themselves with the host (main.c's module registry) before main() runs
     mod = sys.argv[sys.argv.index("--module") + 1] if "--module" in sys.argv else None

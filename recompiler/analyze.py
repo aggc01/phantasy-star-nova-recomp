@@ -286,9 +286,16 @@ class Analyser:
         self.cache = {}
         self.noreturn = set()   # import stubs that never return
 
+    # the decoded-instruction cache is emptied at this size: each entry is a capstone instruction with its details (a few
+    # hundred bytes and up), and an unbounded cache took a 49 MB program's analysis past 62 GB and crashed a 48 GB PC
+    # (2026-12-08). Emptying it changes nothing but speed: entries are decoded again from the same bytes
+    CACHE_MAX = 2_000_000
+
     def insn(self, a, arm):
         k = (a, arm)
         if k not in self.cache:
+            if len(self.cache) >= self.CACHE_MAX:
+                self.cache.clear()
             o = a - self.lo
             if not (0 <= o < len(self.code) - 1):
                 self.cache[k] = None
