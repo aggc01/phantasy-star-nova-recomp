@@ -176,13 +176,46 @@ def free_bytes(path):
     return shutil.disk_usage(path).free
 
 
+INPUT_KEYS = ("game", "update", "license", "firmware", "font")
+# (the update and the license belong to the game they were chosen with; the firmware and the font stand alone)
+GAME_INPUTS = ("game", "update", "license")
+
+
 def remember_inputs(args):
-    """Keep what the player selected, so the setup window can reopen it after a stop or a failure. Only a font the
-    player chose is remembered: the font bundled in the release is found again by its own path."""
-    chosen = {key: str(getattr(args, key).resolve()) if getattr(args, key, None) else ""
-              for key in ("game", "update", "license", "firmware", "font")}
+    """Keep what you selected in NovaData\\setup-inputs.json when a setup starts, so the setup window (and a later setup
+    from the command line) offers it again: after a stop, a failure or for a new release. Only a font you chose is
+    remembered: the font bundled in the release is found again by its own path. A support report never reads this file."""
+    chosen = {key: str(getattr(args, key).resolve()) if getattr(args, key, None) else "" for key in INPUT_KEYS}
     DATA.mkdir(exist_ok=True)
     atomic_text(DATA / "setup-inputs.json", json.dumps(chosen, indent=2) + "\n")
+
+
+def remembered_inputs(data=None):
+    """{key: path text} from the last setup that started; keys with no path are left out. A damaged file is no memory."""
+    record = json_file((data or DATA) / "setup-inputs.json")
+    if not isinstance(record, dict):
+        return {}
+    return {key: record[key].strip() for key in INPUT_KEYS if isinstance(record.get(key), str) and record[key].strip()}
+
+
+def fill_remembered(args, say, data=None):
+    """Command line: use a remembered path only for an option that was not given, and only when it still exists. The
+    update and the license are taken only along with their own game (no --game, or the same --game). Returns args with
+    the filled paths (the caller's object is not changed)."""
+    memory = remembered_inputs(data)
+    filled = dict(vars(args))
+    given_game = getattr(args, "game", None)
+    same_game = given_game is None or (memory.get("game") and resolved_text(given_game).lower() == memory["game"].lower())
+    for key in INPUT_KEYS:
+        if getattr(args, key, None) or key not in memory or (key in GAME_INPUTS and not same_game):
+            continue
+        path = Path(memory[key])
+        if path.exists():
+            filled[key] = path
+            say(f"Using the {key} from your last setup: {path}")
+        else:
+            say(f"The {key} from your last setup is no longer there, so it is not used: {path}")
+    return argparse.Namespace(**filled)
 
 
 def library_outputs(library):
@@ -846,6 +879,7 @@ class Backend:
     check_updates = staticmethod(check_updates)
     update_status = staticmethod(update_status)
     export_report = staticmethod(export_report)
+    remembered_inputs = staticmethod(remembered_inputs)
 
 
 def main():
@@ -858,6 +892,8 @@ def main():
     parser.add_argument("--firmware", type=Path, help="Sony's Vita system software 3.74 file (PSVUPDAT.PUP)")
     parser.add_argument("--font", type=Path, help="the English font, TrueType or OpenType (default: the Noto Sans "
                         "ExtraCondensed Medium in localization\\fonts)")
+    parser.add_argument("--ignore-remembered", action="store_true", help="use only the paths given here, not the ones "
+                        "remembered from the last setup (by default a remembered path fills an option you leave out)")
     parser.add_argument("--export-report", action="store_true", help="write a support report ZIP under NovaData\\Reports")
     parser.add_argument("--check-updates", action="store_true", help="ask the update feed (at most once a day unless --force)")
     parser.add_argument("--force", action="store_true", help="with --check-updates: ask now")
@@ -897,7 +933,7 @@ def main():
         elif args.rollback:
             roll_back(say)
         else:
-            install(args, say)
+            install(args if args.ignore_remembered else fill_remembered(args, say), say)
     except (SetupError, OSError, RuntimeError) as error:
         print(f"Setup could not finish.\n{error}", file=sys.stderr)
         if not args.export_report:

@@ -46,7 +46,7 @@ The English font comes with the release: **Noto Sans ExtraCondensed Medium** (SI
 | A base-game PKG and an update PKG | the base-game PKG | the update PKG | your `work.bin` or `.rif`, unless the base PKG has one inside |
 | One ZIP with both PKGs | the ZIP | leave empty | the same |
 
-Setup tells the packages apart by reading their headers, not their names, so a PKG chosen in the wrong field is still found. It needs exactly one *Phantasy Star Nova* base game 1.00 and one update 1.05: a second matching package, a different game, or a different version is reported by file name. Your files are only read. A PKG inside a ZIP is unpacked to `NovaData\scratch` while it is imported and deleted right after, so the drive needs room for that (the 14 GB above covers it). Whatever you select is remembered in `NovaData\setup-inputs.json`, so after a stop the window opens with the same files chosen.
+Setup tells the packages apart by reading their headers, not their names, so a PKG chosen in the wrong field is still found. It needs exactly one *Phantasy Star Nova* base game 1.00 and one update 1.05: a second matching package, a different game, or a different version is reported by file name. Your files are only read. A PKG inside a ZIP is unpacked to `NovaData\scratch` while it is imported and deleted right after, so the drive needs room for that (the 14 GB above covers it). Whatever you select is remembered in `NovaData\setup-inputs.json` when setup starts, so after a stop, or after you extract a new release over the old folder, the window opens with the same files chosen. A remembered file that has moved stays in its field with a red "Not found" note: browse to it again or clear the field. A support report never includes these paths.
 
 **Command line.** Setup also runs from a command prompt, which shows the same messages:
 
@@ -55,7 +55,7 @@ Setup tells the packages apart by reading their headers, not their names, so a P
 "Setup Phantasy Star Nova.exe" --game "D:\Nova\Nova both packages.zip" --license "D:\Nova\work.bin" --firmware "D:\Nova\PSVUPDAT.PUP"
 ```
 
-Add `--font "C:\path\to\font.ttf"` for another English font. Extracted game folders (`--game` with `app\PCSG00351` and `patch\PCSG00351` inside, or a `--game` folder and an `--update` folder) still work from the command line, and a PKG can be mixed with a folder.
+Add `--font "C:\path\to\font.ttf"` for another English font. An option you leave out is taken from your last setup when that file is still there (the update and license only together with the same game); add `--ignore-remembered` to use only what you type. Extracted game folders (`--game` with `app\PCSG00351` and `patch\PCSG00351` inside, or a `--game` folder and an `--update` folder) still work from the command line, and a PKG can be mixed with a folder.
 
 Windows or your antivirus may ask about the program you just built, because it was made on your PC and is not signed. Allow it. If the game does not start because a file went missing or was quarantined, restore or allow the file and run setup again. Setup rebuilds anything that is gone.
 

@@ -270,7 +270,12 @@ def export_report(root: Path, now: float | None = None) -> Path:
     data, player = root / "NovaData", root / "NovaData" / "Player"
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
     attempt = read_json(data / ATTEMPT)
-    redact = Redactor(root, (attempt or {}).get("private_names", []), (attempt or {}).get("private_paths", []))
+    # setup-inputs.json (the paths Setup remembers for next time) is never put in a report; its paths and file names are
+    # still redacted like the selected files, in case a log line names one
+    remembered = read_json(data / "setup-inputs.json")
+    remembered = [v.strip() for v in remembered.values() if isinstance(v, str) and v.strip()] if isinstance(remembered, dict) else []
+    redact = Redactor(root, [*(attempt or {}).get("private_names", []), *(Path(v).name for v in remembered)],
+                      [*(attempt or {}).get("private_paths", []), *remembered])
     launch, previous_launch = read_json(player / "launch.json"), read_json(player / "launch.prev.json")
     session, previous_session = read_text(player / "session.log"), read_text(player / "session.prev.log")
     current, previous = read_generation(data / "current.txt"), read_generation(data / "previous.txt")

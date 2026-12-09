@@ -42,6 +42,33 @@ def report_dialog(path, error=None):
     window.destroy()
 
 
+def remembered_paths(backend, data):
+    """{field: path} remembered from the last setup that started (NovaData\\setup-inputs.json)."""
+    try:
+        return backend.remembered_inputs()
+    except AttributeError:   # (a backend without the helper: read the file directly)
+        try:
+            record = json.loads((Path(data) / "setup-inputs.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {k: v.strip() for k, v in record.items() if isinstance(v, str) and v.strip()} if isinstance(record, dict) else {}
+
+
+def missing_note(text, remembered):
+    """The note under a path field whose file or folder is not there, or "" when it is (or the field is empty)."""
+    text = text.strip().strip('"')
+    if not text:
+        return ""
+    try:
+        if Path(text).exists():
+            return ""
+    except OSError:
+        pass
+    if remembered:
+        return "Not found: this path is from your last setup. Browse to the file again, or clear the field."
+    return "Not found: check the path or use Browse."
+
+
 def update_summary(status):
     """(headline, details) for the Updates panel from setup.update_status()."""
     state = status["state"]
@@ -78,20 +105,33 @@ def show(backend):
               "base-game PKG and the update PKG,\nor one ZIP that contains both. English installs automatically.").grid(
         row=1, columnspan=3, sticky="w", pady=(4, 14))
 
-    try:
-        previous = json.loads((data / "setup-inputs.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        previous = {}
+    previous = remembered_paths(backend, data)
     fields = {}
     controls = []
 
     def path_row(row, key, label, filetypes=None):
-        remembered = previous.get(key, "")
-        value = tk.StringVar(value=remembered if remembered and Path(remembered).exists() else "")
+        # A path from your last setup is filled in again. If it is no longer there it stays visible with a note, so a
+        # moved or deleted file is never dropped or used without you seeing it.
+        value = tk.StringVar(value=previous.get(key, ""))
         fields[key] = value
-        ttk.Label(panel, text=label).grid(row=row, column=0, sticky="w", pady=4, padx=(0, 12))
-        entry = ttk.Entry(panel, textvariable=value)
-        entry.grid(row=row, column=1, sticky="ew")
+        ttk.Label(panel, text=label).grid(row=row, column=0, sticky="nw", pady=4, padx=(0, 12))
+        cell = ttk.Frame(panel)
+        cell.grid(row=row, column=1, sticky="ew", pady=4)
+        cell.columnconfigure(0, weight=1)
+        entry = ttk.Entry(cell, textvariable=value)
+        entry.grid(row=0, column=0, sticky="ew")
+        warning = tk.Label(cell, fg="#b00020", anchor="w", justify="left", font=("Segoe UI", 9))
+
+        def show_warning(*_):
+            text = missing_note(value.get(), value.get().strip() == previous.get(key, ""))
+            if text:
+                warning.configure(text=text)
+                warning.grid(row=1, column=0, sticky="w")
+            else:
+                warning.grid_remove()
+
+        value.trace_add("write", show_warning)
+        show_warning()
 
         def browse():
             if filetypes:
@@ -102,7 +142,7 @@ def show(backend):
                 value.set(choice)
 
         button = ttk.Button(panel, text="Browse…", command=browse)
-        button.grid(row=row, column=2, padx=(8, 0))
+        button.grid(row=row, column=2, padx=(8, 0), sticky="n", pady=4)
         controls.extend((entry, button))
 
     path_row(2, "game", "Game PKG or ZIP", [("Game package or ZIP", "*.pkg *.zip"), ("All files", "*.*")])
