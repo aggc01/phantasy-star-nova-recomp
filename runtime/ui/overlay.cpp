@@ -53,6 +53,7 @@
 #include "save_backups.h"   /* the Saves page's file work (save_backups.c) */
 #include "save_import.h"    /* and its Vita save import (save_import.c) */
 #include "ui_theme.h"
+#include "presets.h"   /* the Display page's Graphics preset row (runtime/gfx/presets.c) */
 #define STBI_NO_STDIO
 #include "third_party/stb/stb_image.h"   /* (its implementation: runtime/media/jpeg.c) */
 #include "prompts_png.h"                 /* third_party/kenney-prompts/prompts.png as bytes (runtime/build.py writes it) */
@@ -363,6 +364,13 @@ static void slider_row(const char *id, float *v, float lo, float hi, const char 
 }
 static void page_display(void) {
 	if (!ui::rows_begin("display")) return;
+	ui::row("Graphics preset", "Sets resolution, anti-aliasing, sharpening, texture filtering and shadow edges together. Low is the PS Vita's own picture. Change any of them by hand and it shows Custom. Bloom and Brightness stay as you set them.");
+	{	static char labels[GFX_PRESET_N + 1][40]; const char *names[GFX_PRESET_N + 1];
+		for (int p = 0; p <= GFX_PRESET_N; p++) { std::snprintf(labels[p], sizeof labels[0], "%s##gp", gfx_preset_name(p < GFX_PRESET_N ? p : GFX_PRESET_CUSTOM)); names[p] = labels[p]; }
+		const int cur = gfx_preset_current(); int v = cur < 0 ? GFX_PRESET_N : cur;
+		if (ui::segmented(names, GFX_PRESET_N + 1, &v) && v < GFX_PRESET_N) gfx_preset_apply(v);   /* (Custom is a state, not a choice) */
+		ImGui::TextDisabled("%s", gfx_preset_note(cur));
+	}
 	ui::row("Resolution", "The game drawn at a multiple of the Vita's 960 × 544. Higher is sharper; 4× and up want a fast GPU.");
 	{	int rs = gfx_gpu_render_scale_wanted(), mx = gfx_gpu_render_scale_max(), v = rs - 1;   /* (a pick shows at once: it applies at the game's next scene) */
 		static char names[8][16]; const char *labels[8];
