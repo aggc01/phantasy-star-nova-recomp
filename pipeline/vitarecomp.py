@@ -694,7 +694,9 @@ def cmd_build(g, mode):
     # the game's own host code (runtime/build.py RECOMP_PACK_SOURCES): every .c in its pack -- hooks.c, a stand-in for its
     # long-gone game server (Killzone's server.c)
     srcs = sorted(glob.glob(os.path.join(glob.escape(os.path.join(PACKS, g.PACK)), "*.c")))
-    e = env_with({"RECOMP_RUN_ENV": run_env, "RECOMP_GAME_ADDRS": g.GAME_ADDRS, "RECOMP_PACK_SOURCES": os.pathsep.join(srcs),
+    # RECOMP_UI_FONT: the pack's UI_FONT (a .ttf in the pack), the in-game menu's face (runtime/build.py embeds it); the environment's wins
+    uf = ENV.get("RECOMP_UI_FONT") or (os.path.join(PACKS, g.PACK, g.c["UI_FONT"]) if g.c.get("UI_FONT") else "")
+    e = env_with({"RECOMP_RUN_ENV": run_env, "RECOMP_GAME_ADDRS": g.GAME_ADDRS, "RECOMP_PACK_SOURCES": os.pathsep.join(srcs), "RECOMP_UI_FONT": uf,
                   "RECOMP_BUILD_VERSION": build_version()})
     base = os.path.join(g.OUT, g.BASE)
     out, extra = {"verify": (base + "_verify", {"VERIFY": "1"}), "profile": (base + "_prof", {"PROFILE": "1"})}.get(mode, (os.path.join(g.OUT, g.EXE.removesuffix(".exe")), {}))

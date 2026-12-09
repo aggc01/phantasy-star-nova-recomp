@@ -224,10 +224,20 @@ def main(argv):
         with open(f"{PROMPTS_H}.{os.getpid()}", "w") as f:
             f.write("static const unsigned char prompts_png[] = {\n" + ",\n".join(",".join(map(str, data[i:i + 40])) for i in range(0, len(data), 40)) + "\n};\n")
         os.replace(f"{PROMPTS_H}.{os.getpid()}", PROMPTS_H)
+    # the game's own UI font for the in-game menu (RECOMP_UI_FONT, vitarecomp: the pack's UI_FONT), as bytes overlay.cpp includes;
+    # none (or a missing file): an empty array, and the menu keeps the system's face. Rewritten only when it changes
+    UI_FONT_H = os.path.join(IMGUIOBJ, "ui_font_ttf.h"); uf = ENV.get("RECOMP_UI_FONT") or ""
+    data = open(uf, "rb").read() if uf and os.path.isfile(uf) else b""
+    text = ("static const unsigned char ui_font_ttf[] = {\n" + ",\n".join(",".join(map(str, data[i:i + 40])) for i in range(0, len(data), 40)) + "\n};\n") if data else \
+        "static const unsigned char ui_font_ttf[1] = {0};\n"
+    text += f"static const unsigned ui_font_ttf_len = {len(data)};\n"
+    if not os.path.isfile(UI_FONT_H) or open(UI_FONT_H).read() != text:
+        with open(f"{UI_FONT_H}.{os.getpid()}", "w") as f: f.write(text)
+        os.replace(f"{UI_FONT_H}.{os.getpid()}", UI_FONT_H)
     CXXFLAGS += ["-I", IMGUIOBJ]
     for s in imgui_srcs:
         o = os.path.join(IMGUIOBJ, os.path.splitext(os.path.basename(s))[0] + ".o")
-        overlay_deps = (PROMPTS_H, os.path.join(RT, "core", "ime.h"), os.path.join(RT, "ui", "nova_save_display.h"))
+        overlay_deps = (PROMPTS_H, UI_FONT_H, os.path.join(RT, "ui", "game_look.h"), os.path.join(RT, "ui", "ui_theme.h"), os.path.join(RT, "core", "ime.h"), os.path.join(RT, "ui", "nova_save_display.h"))
         if not os.path.isfile(o) or newer(s, o) or newer(__file__, o) or newer(os.path.join(RT, "ui", "overlay.h"), o) or (s.endswith("overlay.cpp") and any(newer(dep, o) for dep in overlay_deps)):
             work.append(([CXX, "-c"] + CXXFLAGS + [s, "-o", f"{o}.{os.getpid()}"], s, o, CXX, True))
 

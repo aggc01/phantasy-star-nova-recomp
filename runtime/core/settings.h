@@ -36,6 +36,7 @@
  *                             the truth: the menu shows the preset they match, else Custom; presets.h)
  *   graphics_autopick presets.c pending | done   the first-start auto-pick (presets.h): absent with no render_scale and no
  *                             graphics_preset, it guesses, measures the GPU in play and picks a preset once
+ *   graphics_gpu_ms, graphics_gpu_scale  presets.c  the auto-pick's measurement (GPU busy ms a frame at that scale): the menu's GPU line
  *   full_res_world gfx_gpu.c  0 | 1 (default 1)          the buffers a game draws below the screen's resolution at the full one (RECOMP_TARGET_SCALE; read at each scene)
  *   ssao          ssao.c      0 | 1 (default 1)          ambient occlusion on the main 3D scene, for a game that names it (RECOMP_SSAO; RECOMP_SSAO_ON wins)
  *   ssao_strength ssao.c      0..2 (default 1.0)         how dark (read every frame)

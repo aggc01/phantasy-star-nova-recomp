@@ -53,7 +53,9 @@
 #include "save_backups.h"   /* the Saves page's file work (save_backups.c) */
 #include "save_import.h"    /* and its Vita save import (save_import.c) */
 #include "ui_theme.h"
-#include "presets.h"   /* the Display page's Graphics preset row (runtime/gfx/presets.c) */
+#include "presets.h"
+#include "game_look.h"   /* the F10 menu's own look: the game's frames and colours */
+#include "ui_font_ttf.h"   /* the game's UI font as bytes (runtime/build.py; empty: the system's face) */   /* the Display page's Graphics preset row (runtime/gfx/presets.c) */
 #define STBI_NO_STDIO
 #include "third_party/stb/stb_image.h"   /* (its implementation: runtime/media/jpeg.c) */
 #include "prompts_png.h"                 /* third_party/kenney-prompts/prompts.png as bytes (runtime/build.py writes it) */
@@ -194,6 +196,19 @@ static std::atomic<bool> g_quit_card;             /* the quit card is (overlay_q
 static std::atomic<int> g_layout_ask, g_layout_answer;   /* the layout card: asked, and its answer (1 touch, 2 PS TV) */
 static bool g_layout_card, g_layout_remember;
 
+/* the game's UI font (ui_font_ttf.h, embedded by runtime/build.py) for the F10 menu, with the system's face and a Japanese one
+ * merged in for the glyphs it lacks (x, arrows, Arabic, kana); none embedded: null, the menu keeps the system's face */
+static ImFont *g_menu_font;
+static ImFont *menu_font_load(ImGuiIO &io) {
+	if (!ui_font_ttf_len) return nullptr;
+	ImFontConfig cfg; cfg.FontDataOwnedByAtlas = false;   /* (a static array: the atlas must not free it) */
+	ImFont *f = io.Fonts->AddFontFromMemoryTTF((void *)ui_font_ttf, (int)ui_font_ttf_len, 0.0f, &cfg);
+	if (!f) return nullptr;
+	static const char *const faces[] = {"C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\msgothic.ttc", "/System/Library/Fonts/SFNS.ttf",
+		"/usr/share/fonts/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0};
+	for (int i = 0; faces[i]; i++) { struct stat st; if (stat(faces[i], &st) == 0) { ImFontConfig m; m.MergeMode = true; io.Fonts->AddFontFromFileTTF(faces[i], 0.0f, &m); } }
+	return f;
+}
 int overlay_init(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTextureFormat color_fmt) {
 	if (!device) return 0;
 	if (g_ctx) return 1;   /* window.c calls this once at start-up; a repeat (shouldn't happen) is harmless */
@@ -206,6 +221,8 @@ int overlay_init(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTextureFormat
 	ui::load_system_font(io);   /* an explicit face: without one, ImGui 1.92's own automatic choice (vector vs. bitmap)
 		depends on a DPI scale the headless path never sets, and picks a degenerate (zero-size) one */
 	ui::apply(15.0f, 1.0f);     /* the launcher's look (ui_theme.h), a point smaller: the menu sits over a 960x544 game */
+	g_menu_font = menu_font_load(io);   /* the F10 menu's face: the game's own (null: the system's) */
+	gl::cur_look() = nova_title() ? &gl::nova_look() : &gl::neutral_look();
 	g_has_window = window != nullptr; g_window = window;
 	if (g_has_window && !ImGui_ImplSDL3_InitForSDLGPU(window)) { ImGui::DestroyContext(g_ctx); g_ctx = nullptr; return 0; }
 	ImGui_ImplSDLGPU3_InitInfo info = {};
@@ -363,110 +380,167 @@ static void slider_row(const char *id, float *v, float lo, float hi, const char 
 	ImGui::SliderFloat(id, v, lo, hi, fmt, fl);
 }
 static void page_display(void) {
-	if (!ui::rows_begin("display")) return;
-	ui::row("Graphics preset", "Sets resolution, anti-aliasing, sharpening, texture filtering and shadow edges together. Low is the PS Vita's own picture. Change any of them by hand and it shows Custom. Bloom and Brightness stay as you set them.");
-	{	static char labels[GFX_PRESET_N + 1][40]; const char *names[GFX_PRESET_N + 1];
-		for (int p = 0; p <= GFX_PRESET_N; p++) { std::snprintf(labels[p], sizeof labels[0], "%s##gp", gfx_preset_name(p < GFX_PRESET_N ? p : GFX_PRESET_CUSTOM)); names[p] = labels[p]; }
-		const int cur = gfx_preset_current(); int v = cur < 0 ? GFX_PRESET_N : cur;
-		if (ui::segmented(names, GFX_PRESET_N + 1, &v) && v < GFX_PRESET_N) gfx_preset_apply(v);   /* (Custom is a state, not a choice) */
-		ImGui::TextDisabled("%s", gfx_preset_note(cur));
-	}
-	ui::row("Resolution", "The game drawn at a multiple of the Vita's 960 × 544. Higher is sharper; 4× and up want a fast GPU.");
-	{	int rs = gfx_gpu_render_scale_wanted(), mx = gfx_gpu_render_scale_max(), v = rs - 1;   /* (a pick shows at once: it applies at the game's next scene) */
-		static char names[8][16]; const char *labels[8];
-		for (int n = 1; n <= mx && n <= 8; n++) { std::snprintf(names[n - 1], sizeof names[0], "%d×##rs", n); labels[n - 1] = names[n - 1]; }
-		if (ui::segmented(labels, mx < 8 ? mx : 8, &v)) gfx_gpu_render_scale_request(v + 1);
-		char b[48]; scale_label(b, sizeof b, rs);
-		ImGui::TextDisabled("%s", b + 5);
-		int mw = scale_for_window();
-		if (mw && mw != rs) { ImGui::SameLine(); char l[40]; std::snprintf(l, sizeof l, "Match the window (%d×)", mw); if (ImGui::TextLink(l)) gfx_gpu_render_scale_request(mw); }
-	}
-	ui::row("Picture fit", "How the picture fills the window.");
-	{ int am = window_get_aspect(); if (ui::segmented(g_aspect_names, 3, &am)) window_set_aspect(am); }
-	ui::row("Widescreen", window_aspect_supported() ? "Shows more of the game at the sides." : "This game has no widescreen support yet.");
+	if (!gl::rows_begin("display")) return;
+	gl::row("Fullscreen", "The game fills the screen. Off: a window you can move and size.");
+	{ bool fs = window_get_fullscreen() != 0; if (gl::toggle("fs", &fs)) window_set_fullscreen(fs ? 1 : 0); }
+	prefs_load();
+	gl::row("Frame rate", "60 doubles the game's own 30, and doubles the work. Parts of a game timed in fixed 1/30 s steps can run fast.", "2\xc3\x97 work at 60");
+	{ static const char *const names[2] = {"30##fr", "60##fr"}; int v = P.fr >= 60; if (gl::choice(names, 2, &v)) set_frame_rate(v ? 60 : 30); }
+	gl::row("Picture fit", "How the picture fills the window: kept at its shape with bars (Fit), stretched to the window, or filling it with the edges cut (Fill).");
+	{ int am = window_get_aspect(); if (gl::choice(g_aspect_names, 3, &am)) window_set_aspect(am); }
+	gl::row("Widescreen", window_aspect_supported() ? "Shows more of the game at the sides." : "This game has no widescreen support yet.");
 	{	static const char *const ids[4] = {"native", "21:9", "32:9", "window"}, *const names[4] = {"Off##ar", "21:9##ar", "32:9##ar", "Window##ar"};
 		char cur[16]; settings_str("aspect_ratio", "native", cur, sizeof cur);
 		int v = 0; for (int i = 0; i < 4; i++) if (!strcmp(cur, ids[i])) v = i;
 		ImGui::BeginDisabled(!window_aspect_supported());
-		if (ui::segmented(names, 4, &v)) { settings_set_str("aspect_ratio", ids[v]); settings_save(); }
+		if (gl::choice(names, 4, &v)) { settings_set_str("aspect_ratio", ids[v]); settings_save(); }
 		ImGui::EndDisabled();
 	}
 	if (gfx_gpu_hud_supported()) {
-		ui::row("HUD", "With widescreen on: the HUD at its own shape, at the screen's edges or in a 16:9 frame in the middle; or stretched to the width.");
+		gl::row("HUD", "With widescreen on: the HUD at its own shape, at the screen's edges or in a 16:9 frame in the middle; or stretched to the width.");
 		static const char *const ids[3] = {"edges", "16:9", "stretch"}, *const names[3] = {"Edges##hud", "16:9##hud", "Stretched##hud"};
 		char cur[16]; settings_str("hud_layout", "edges", cur, sizeof cur);
 		int v = 0; for (int i = 0; i < 3; i++) if (!strcmp(cur, ids[i])) v = i;
 		ImGui::BeginDisabled(!window_aspect_supported() || window_aspect_widen() < 1.01f);
-		if (ui::segmented(names, 3, &v)) { settings_set_str("hud_layout", ids[v]); settings_save(); }
+		if (gl::choice(names, 3, &v)) { settings_set_str("hud_layout", ids[v]); settings_save(); }
 		ImGui::EndDisabled();
 	}
-	if (gfx_gpu_target_scale_supported()) {
-		ui::row("Full-resolution world", "The game draws its 3D world below the screen's resolution; on, at the full resolution. Sharper, at a GPU cost.");
-		{ bool on = settings_int("full_res_world", 1) != 0; if (ui::toggle("frw", &on)) { settings_set_int("full_res_world", on ? 1 : 0); settings_save(); } }
+	gl::rows_end();
+}
+/* the GPU line under the presets: this PC's last measurement (the auto-pick's, presets.c), projected to the scale now picked */
+static void gpu_gauge(void) {
+	const int fr = P.fr >= 60 ? 60 : 30; const double budget = 1000.0 / fr;
+	const double ms = gfx_preset_gpu_ms(gfx_gpu_render_scale_wanted());
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	const float h = ImGui::GetFrameHeight(), w = ImGui::GetContentRegionAvail().x; ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + w, a.y + h);
+	gl::frame(dl, a, b, gl::col(ImVec4(0.13f, 0.20f, 0.22f, 0.92f)), 0, gl::col(gl::L().rim_lit), gl::col(gl::L().rim_lit));
+	const float fs = ImGui::GetFontSize(), pad = fs * 0.6f;
+	dl->AddText(nullptr, fs * 0.8f, ImVec2(a.x + pad, a.y + (h - fs * 0.8f) * 0.5f), gl::col(gl::L().gauge), "GPU");
+	char num[64];
+	if (ms > 0) std::snprintf(num, sizeof num, "%.1f / %.1f ms a frame", ms, budget); else std::snprintf(num, sizeof num, "not measured yet");
+	const ImVec2 ns = ImGui::CalcTextSize(num);
+	dl->AddText(ImVec2(b.x - pad - ns.x, a.y + (h - ns.y) * 0.5f), gl::col(gl::L().text), num);
+	const float gx0 = a.x + pad + fs * 2.6f, gx1 = b.x - pad * 2 - ns.x, gy = (a.y + b.y) * 0.5f, gh = fs * 0.22f;
+	if (gx1 > gx0 + fs) {
+		dl->AddRectFilled(ImVec2(gx0, gy - gh), ImVec2(gx1, gy + gh), gl::col(gl::L().gauge_bg));
+		dl->AddRect(ImVec2(gx0, gy - gh), ImVec2(gx1, gy + gh), gl::col(gl::L().rim));
+		if (ms > 0) { const float t = (float)(ms / budget > 1 ? 1 : ms / budget);
+			const ImVec4 c = ms > budget * 0.85 ? gl::L().red : ms > budget * 0.6 ? gl::L().select : gl::L().gauge;
+			dl->AddRectFilled(ImVec2(gx0, gy - gh), ImVec2(gx0 + (gx1 - gx0) * t, gy + gh), gl::col(c)); }
+		const float tick = gx0 + (gx1 - gx0) * 0.6f; dl->AddLine(ImVec2(tick, gy - gh * 2.2f), ImVec2(tick, gy + gh * 2.2f), gl::col(gl::L().muted));
 	}
-	if (gfx_bloom_supported() && gfx_bloom_composite_supported()) {   /* (the game's composite is known: a strength, and a brightness through its own curve) */
-		ui::row("Bloom", "The glow around lights and bright surfaces. It also lights the whole picture, so less bloom is darker: raise Brightness to make up for it.");
-		{	float st = (float)gfx_bloom_strength() * 100.0f;
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::SliderFloat("##bloomst", &st, 0.0f, 100.0f, st <= 0.0f ? "Off" : "%.0f%%")) { settings_set_float("bloom_strength", st / 100.0f); settings_set_int("bloom", st > 0.0f); settings_save(); }
+	ImGui::Dummy(ImVec2(w, h));
+}
+static void page_graphics(void) {
+	prefs_load();
+	/* the presets, cut like the game's tabs: Low ... Very high, then Custom (a state, not a choice) */
+	{	const int cur = gfx_preset_current(); const float gap = ImGui::GetFontSize() * 0.3f, w = (ImGui::GetContentRegionAvail().x - gap * GFX_PRESET_N) / (GFX_PRESET_N + 1), h = ImGui::GetFontSize() * 2.9f;
+		ImDrawList *dl = ImGui::GetWindowDrawList();
+		for (int p = 0; p <= GFX_PRESET_N; p++) {
+			const int id = p < GFX_PRESET_N ? p : GFX_PRESET_CUSTOM; const bool on = cur == id;
+			if (p) ImGui::SameLine(0, gap);
+			ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + w, a.y + h);
+			ImGui::PushID(p);
+			const bool clicked = ImGui::InvisibleButton("##preset", ImVec2(w, h)) && id >= 0;
+			const bool foc = ImGui::IsItemFocused() && GImGui->NavCursorVisible, hov = ImGui::IsItemHovered();
+			ImGui::PopID();
+			gl::frame(dl, a, b, gl::col(on ? gl::L().select_fill : hov ? gl::L().box : gl::L().fill), h * 0.2f, on || foc ? gl::col(gl::L().select) : 0);
+			if (on || foc) dl->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), gl::col(gl::L().select, foc ? 1.0f : 0.6f), 0, 0, foc ? 2.0f : 1.0f);
+			const float fs = ImGui::GetFontSize(); const ImU32 tc = gl::col(id < 0 && !on ? gl::L().muted : on ? gl::L().select : gl::L().text);
+			dl->AddText(ImVec2(a.x + fs * 0.5f, a.y + fs * 0.35f), tc, gfx_preset_name(id));
+			dl->PushClipRect(a, b, true);
+			dl->AddText(nullptr, fs * 0.8f, ImVec2(a.x + fs * 0.5f, a.y + fs * 1.55f), gl::col(gl::L().muted), gfx_preset_note(id));
+			dl->PopClipRect();
+			if (clicked) gfx_preset_apply(id);
+			if (hov || foc) gl::desc_offer(id >= 0 ? gfx_preset_name(id) : "Custom", id < 0 ? "Your own mix: any setting below changed by hand. Pick a preset to set them all again." :
+				id == GFX_PRESET_LOW ? "The PS Vita's own picture: 960 \xc3\x97 544, no anti-aliasing, sharpening or texture filtering, the game's own hard shadow edges. Lightest on the GPU." :
+				id == GFX_PRESET_MEDIUM ? "2\xc3\x97 the Vita's resolution (1920 \xc3\x97 1088) with the light effects: for laptops and older graphics cards." :
+				id == GFX_PRESET_HIGH ? "4\xc3\x97 the Vita's resolution (3840 \xc3\x97 2176, 4K) with every effect: most PCs." :
+				"6\xc3\x97 the Vita's resolution (5760 \xc3\x97 3264), softer shadows: fast graphics cards; on a 1440p or 4K screen.", "", foc);
 		}
-		ui::row("Brightness", "Lights the 3D picture through the game's own colour curve: shadows and mid-tones come up, white stays white, menus and the HUD don't change. About 150% matches the default with bloom off.");
-		{	float b = (float)gfx_brightness() * 100.0f;
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::SliderFloat("##bright", &b, 50.0f, 200.0f, "%.0f%%")) { settings_set_float("brightness", b / 100.0f); settings_save(); }
-		}
-	} else if (gfx_bloom_supported()) {
-		ui::row("Bloom", "The glow around lights and bright surfaces. Off: no glow, the rest of the picture as it was.");
-		{ bool on = gfx_bloom_strength() > 0.0; if (ui::toggle("bloom", &on)) { settings_set_int("bloom", on ? 1 : 0); settings_set_float("bloom_strength", on ? 1.0 : 0.0); settings_save(); } }
+	}
+	ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.15f));
+	gpu_gauge();
+	gl::group("In the preset");
+	if (!gl::rows_begin("graphics")) return;
+	gl::row("Resolution", "The game drawn at a multiple of the Vita's 960 \xc3\x97 544. Above your screen's size the extra is averaged down: fewer jagged edges, more GPU work. By far the biggest cost.", "high cost");
+	{	int rs = gfx_gpu_render_scale_wanted(), mx = gfx_gpu_render_scale_max(), v = rs - 1;   /* (a pick shows at once: it applies at the game's next scene) */
+		static char names[8][40]; const char *labels[8];
+		for (int n = 1; n <= mx && n <= 8; n++) { std::snprintf(names[n - 1], sizeof names[0], "%d\xc3\x97   %d \xc3\x97 %d##rs", n, 960 * n, 544 * n); labels[n - 1] = names[n - 1]; }
+		if (gl::choice(labels, mx < 8 ? mx : 8, &v)) gfx_gpu_render_scale_request(v + 1);
+	}
+	if (gfx_gpu_target_scale_supported()) {
+		gl::row("Full-resolution world", "The game draws its 3D world below the screen's resolution; on, at the full resolution. Sharper, at a GPU cost.", "medium cost");
+		{ bool on = settings_int("full_res_world", 1) != 0; if (gl::toggle("frw", &on)) { settings_set_int("full_res_world", on ? 1 : 0); settings_save(); } }
+	}
+	if (gfx_gpu_fsr_supported()) {   /* (this game's FSR is verified: the anti-aliasing is a choice) */
+		gl::row("Anti-aliasing", "Smooths jagged edges. FXAA: a light pass on the finished frame. FSR 3.1 (experimental): AMD's temporal anti-aliasing on the 3D world, steadier and cleaner, at a GPU cost; some surfaces may still shimmer (F4 compares it live).", "free / medium");
+		static const char *const names[3] = {"Off##aam", "FXAA##aam", "FSR 3.1##aam"};
+		int v = settings_int("fsr", 0) ? 2 : settings_int("post_aa", 1) ? 1 : 0;
+		if (gl::choice(names, 3, &v)) { settings_set_int("fsr", v == 2); settings_set_int("post_aa", v == 1); settings_save(); }
+	} else {
+		gl::row("Anti-aliasing", "Smooths jagged edges: a light pass (FXAA) over the finished picture. At 4\xc3\x97 and up the resolution already does most of this.", "free");
+		{ bool aa = settings_int("post_aa", 1) != 0; if (gl::toggle("aa", &aa)) { settings_set_int("post_aa", aa ? 1 : 0); settings_save(); } }
+	}
+	gl::row("Sharpening", "Brings back detail lost to scaling and anti-aliasing. Mostly taste: too much and edges ring and thin lines flicker.", "small");
+	{	float sh = (float)settings_float("sharpen", 0.35) * 100.0f;
+		if (gl::slider("##sharp", &sh, 0.0f, 100.0f, sh <= 0.0f ? "Off" : "%.0f%%")) { settings_set_float("sharpen", sh / 100.0f); settings_save(); }
+	}
+	gl::row("Texture filtering", "Floors and walls seen at a slant stay sharp in the distance (anisotropic filtering).", "small");
+	{	static const int an[5] = {1, 2, 4, 8, 16}; static const char *const names[5] = {"Off##af", "2\xc3\x97##af", "4\xc3\x97##af", "8\xc3\x97##af", "16\xc3\x97##af"};
+		int cur = settings_int("anisotropy", 16), v = 4; for (int i = 0; i < 5; i++) if (an[i] == cur) v = i;
+		if (gl::choice(names, 5, &v)) { settings_set_int("anisotropy", an[v]); settings_save(); }
+	}
+	gl::row("Shadow edges", "Original: the Vita's own hard, stair-stepped shadow edges. Soft and Softer average more samples of the shadow map.", "small");
+	{	static const char *const names[3] = {"Original##sf", "Soft##sf", "Softer##sf"}; int v = settings_int("shadow_filter", 1);
+		if (gl::choice(names, 3, &v)) { settings_set_int("shadow_filter", v); settings_save(); }
 	}
 	if (gfx_gpu_ssao_supported()) {
-		ui::row("Ambient occlusion", "Soft shadows where surfaces meet: corners, crevices, under objects.");
-		{ bool on = settings_int("ssao", 1) != 0; if (ui::toggle("ssao", &on)) { settings_set_int("ssao", on ? 1 : 0); settings_save(); } }
-		ui::row("Occlusion strength");
+		gl::row("Ambient occlusion", "Soft shadows where surfaces meet: corners, crevices, under objects.", "medium cost");
+		{ bool on = settings_int("ssao", 1) != 0; if (gl::toggle("ssao", &on)) { settings_set_int("ssao", on ? 1 : 0); settings_save(); } }
+		gl::row("Occlusion strength", "How dark the occlusion is.");
 		{	float st = (float)settings_float("ssao_strength", 1.0) * 100.0f;
 			ImGui::BeginDisabled(settings_int("ssao", 1) == 0);
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::SliderFloat("##ssaost", &st, 0.0f, 200.0f, "%.0f%%")) { settings_set_float("ssao_strength", st / 100.0f); settings_save(); }
+			if (gl::slider("##ssaost", &st, 0.0f, 200.0f, "%.0f%%")) { settings_set_float("ssao_strength", st / 100.0f); settings_save(); }
 			ImGui::EndDisabled();
 		}
 	}
-	ui::row("Fullscreen");
-	{ bool fs = window_get_fullscreen() != 0; if (ui::toggle("fs", &fs)) window_set_fullscreen(fs ? 1 : 0); }
-	if (gfx_gpu_fsr_supported()) {   /* (this game's FSR is verified: the anti-aliasing is a choice) */
-		ui::row("Anti-aliasing", "Smooths jagged edges. FXAA: a light pass on the finished frame. FSR 3.1 (experimental): AMD's temporal anti-aliasing on the 3D world, steadier and cleaner, at a GPU cost; some surfaces may still shimmer (F4 compares it live).");
-		static const char *const names[3] = {"Off##aam", "FXAA##aam", "FSR 3.1 (experimental)##aam"};
-		int v = settings_int("fsr", 0) ? 2 : settings_int("post_aa", 1) ? 1 : 0;
-		if (ui::segmented(names, 3, &v)) { settings_set_int("fsr", v == 2); settings_set_int("post_aa", v == 1); settings_save(); }
-	} else {
-		ui::row("Anti-aliasing", "Smooths jagged edges (FXAA).");
-		{ bool aa = settings_int("post_aa", 1) != 0; if (ui::toggle("aa", &aa)) { settings_set_int("post_aa", aa ? 1 : 0); settings_save(); } }
+	gl::rows_end();
+	if (gfx_bloom_supported()) gl::group("Picture", "not in presets: taste, not cost");
+	if (gfx_bloom_supported() && gl::rows_begin("picture")) {
+		if (gfx_bloom_composite_supported()) {   /* (the game's composite is known: a strength, and a brightness through its own curve) */
+			gl::row("Bloom", "The glow around lights and bright surfaces. It also lights the whole picture, so less bloom is darker: raise Brightness to make up for it.", "free");
+			{	float st = (float)gfx_bloom_strength() * 100.0f;
+				if (gl::slider("##bloomst", &st, 0.0f, 100.0f, st <= 0.0f ? "Off" : "%.0f%%")) { settings_set_float("bloom_strength", st / 100.0f); settings_set_int("bloom", st > 0.0f); settings_save(); }
+			}
+			gl::row("Brightness", "Lights the 3D picture through the game's own colour curve: shadows and mid-tones come up, white stays white, menus and the HUD don't change. About 150% matches the default with bloom off.", "free");
+			{	float b = (float)gfx_brightness() * 100.0f;
+				if (gl::slider("##bright", &b, 50.0f, 200.0f, "%.0f%%")) { settings_set_float("brightness", b / 100.0f); settings_save(); }
+			}
+		} else {
+			gl::row("Bloom", "The glow around lights and bright surfaces. Off: no glow, the rest of the picture as it was.", "free");
+			{ bool on = gfx_bloom_strength() > 0.0; if (gl::toggle("bloom", &on)) { settings_set_int("bloom", on ? 1 : 0); settings_set_float("bloom_strength", on ? 1.0 : 0.0); settings_save(); } }
+		}
+		gl::rows_end();
 	}
-	ui::row("Sharpening", "Brings back detail lost to scaling and anti-aliasing.");
-	{	float sh = (float)settings_float("sharpen", 0.35) * 100.0f;
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::SliderFloat("##sharp", &sh, 0.0f, 100.0f, sh <= 0.0f ? "Off" : "%.0f%%")) { settings_set_float("sharpen", sh / 100.0f); settings_save(); }
-	}
-	ui::row("Texture filtering", "Keeps textures crisp when seen at an angle.");
-	{	static const int an[5] = {1, 2, 4, 8, 16}; static const char *const names[5] = {"Off##af", "2×##af", "4×##af", "8×##af", "16×##af"};
-		int cur = settings_int("anisotropy", 16), v = 4; for (int i = 0; i < 5; i++) if (an[i] == cur) v = i;
-		if (ui::segmented(names, 5, &v)) { settings_set_int("anisotropy", an[v]); settings_save(); }
-	}
-	ui::row("Shadow edges", "How soft the edges of shadows are.");
-	{	static const char *const names[3] = {"Original##sf", "Soft##sf", "Softer##sf"}; int v = settings_int("shadow_filter", 1);
-		if (ui::segmented(names, 3, &v)) { settings_set_int("shadow_filter", v); settings_save(); }
-	}
-	ui::rows_end();
+}
+static void page_audio(void) {
+	prefs_load();
+	if (!gl::rows_begin("audio")) return;
+	gl::row("Volume", "Everything the game plays.");
+	{ float pct = P.vol * 100.0f; if (gl::slider("##vol", &pct, 0.0f, 100.0f, "%.0f%%")) set_volume(pct / 100.0f); }
+	gl::rows_end();
 }
 static void page_performance(void) {
-	if (!ui::rows_begin("perf")) return;
-	ui::row("On-screen stats", "Frame rate and timings drawn over the game. F1 cycles them.");
-	{ static const char *const names[3] = {"Off##osd", "FPS##osd", "Full##osd"}; int lvl = metrics_osd_level(); if (ui::segmented(names, 3, &lvl)) set_osd(lvl); }
-	ui::row("Graphics for this PC", "Measures the GPU for 5 s of play (in a 3D scene: a field, the base) and picks the graphics preset that keeps 60 fps with room to spare, as on the first start.");
+	if (!gl::rows_begin("perf")) return;
+	gl::row("On-screen stats", "Frame rate and timings drawn over the game. F1 cycles them.");
+	{ static const char *const names[3] = {"Off##osd", "FPS##osd", "Full##osd"}; int lvl = metrics_osd_level(); if (gl::choice(names, 3, &lvl)) set_osd(lvl); }
+	gl::row("Graphics for this PC", "Measures the GPU for 5 s of play (in a 3D scene: a field, the base) and picks the graphics preset that keeps 60 fps with room to spare, as on the first start.");
 	if (gfx_preset_autopick_busy()) ImGui::TextDisabled("Measuring when the game is back in a 3D scene…");
 	else if (ImGui::Button("Test this PC again")) { gfx_preset_autopick_again(); overlay_close(); }
-	ui::row("Frame rate now");
+	gl::row("Frame rate now");
 	{ char b[32]; std::snprintf(b, sizeof b, "%.0f fps", metrics_fps()); ImGui::PushFont(nullptr, ImGui::GetFontSize() * 1.6f); ImGui::TextUnformatted(b); ImGui::PopFont(); }
-	ui::rows_end();
+	gl::rows_end();
 }
 /* the language overlays in <RECOMP_FS>/lang/<code>/ (io.c host_lang): their codes and names (the first line of each
  * folder's language.txt, else the code), scanned once; none = no Language row */
@@ -505,46 +579,44 @@ static void langs_scan(void) {
 }
 static void page_game(void) {
 	prefs_load();
-	if (!ui::rows_begin("game")) return;
-	ui::row("Frame rate", "60 is experimental: parts of a game timed in fixed 1/30 s steps can run fast.");
-	{ static const char *const names[2] = {"30##fr", "60##fr"}; int v = P.fr >= 60; if (ui::segmented(names, 2, &v)) set_frame_rate(v ? 60 : 30); }
+	if (!gl::rows_begin("game")) return;
 	langs_scan();
 	if (g_nlang > 0) {   /* the game's text (and movies) in another language: a file overlay picked at start (io.c host_lang) */
-		ui::row("Language", "The game's text and movies. Original is the game as released. Applies the next time the game starts.");
+		gl::row("Language", "The game's text and movies. Original is the game as released. Applies the next time the game starts.");
 		static char labels[LANG_MAX + 1][80]; static const char *names[LANG_MAX + 1];
 		std::snprintf(labels[0], sizeof labels[0], "Original##lang"); names[0] = labels[0];
 		for (int i = 0; i < g_nlang; i++) { std::snprintf(labels[i + 1], sizeof labels[0], "%s##lang%d", g_lang_name[i], i); names[i + 1] = labels[i + 1]; }
 		char cur[32]; settings_str("language", "?", cur, sizeof cur);
 		if (!std::strcmp(cur, "?")) std::snprintf(cur, sizeof cur, "%s", host_lang());   /* not chosen yet: show the default in use */
 		int v = 0; for (int i = 0; i < g_nlang; i++) if (!std::strcmp(cur, g_lang_code[i])) v = i + 1;
-		if (ui::segmented(names, g_nlang + 1, &v)) { settings_set_str("language", v ? g_lang_code[v - 1] : "original"); settings_save(); }
+		if (gl::choice(names, g_nlang + 1, &v)) { settings_set_str("language", v ? g_lang_code[v - 1] : "original"); settings_save(); }
 	}
 	if (game_option("fov")) {
-		ui::row("Field of view", "A wider view. 1.00× is the game's own.");
-		ImGui::SetNextItemWidth(-FLT_MIN); if (ImGui::SliderFloat("##fov", &P.fov, 0.75f, 1.5f, "%.2f×")) set_fov(P.fov);
+		gl::row("Field of view", "A wider view. 1.00× is the game's own.");
+		ImGui::SetNextItemWidth(-FLT_MIN); if (gl::slider("##fov", &P.fov, 0.75f, 1.5f, "%.2f×")) set_fov(P.fov);
 	}
 	if (game_option("view_distance")) {
-		ui::row("View distance", "How far fading scenery reaches. 1.00× is the game's own.");
-		ImGui::SetNextItemWidth(-FLT_MIN); if (ImGui::SliderFloat("##view", &P.view, 1.0f, 3.0f, "%.2f×")) set_view(P.view);
+		gl::row("View distance", "How far fading scenery reaches. 1.00× is the game's own.");
+		ImGui::SetNextItemWidth(-FLT_MIN); if (gl::slider("##view", &P.view, 1.0f, 3.0f, "%.2f×")) set_view(P.view);
 	}
 	if (game_option("scenery_detail")) {
-		ui::row("Scenery detail", "How far small scenery details stay visible. 1.00× is the game's own; walls and buildings keep the game's own detail switching.");
-		ImGui::SetNextItemWidth(-FLT_MIN); if (ImGui::SliderFloat("##scen", &P.scen, 1.0f, 8.0f, "%.1f×")) set_scen(P.scen);
+		gl::row("Scenery detail", "How far small scenery details stay visible. 1.00× is the game's own; walls and buildings keep the game's own detail switching.");
+		ImGui::SetNextItemWidth(-FLT_MIN); if (gl::slider("##scen", &P.scen, 1.0f, 8.0f, "%.1f×")) set_scen(P.scen);
 	}
 	if (game_option("character_detail")) {
-		ui::row("Character detail", "How far characters and props keep their full detail. 1.00× is the game's own.");
-		ImGui::SetNextItemWidth(-FLT_MIN); if (ImGui::SliderFloat("##chr", &P.chr, 1.0f, 8.0f, "%.1f×")) set_chr(P.chr);
+		gl::row("Character detail", "How far characters and props keep their full detail. 1.00× is the game's own.");
+		ImGui::SetNextItemWidth(-FLT_MIN); if (gl::slider("##chr", &P.chr, 1.0f, 8.0f, "%.1f×")) set_chr(P.chr);
 	}
 	if (display_pstv_looked()) {   /* (display.c's PS TV mode: a game with a PS TV layout of its own) */
-		ui::row("Controller layout", "How the touch screen's actions are done, chosen as the game starts and kept until you quit. Standard: the game as on a handheld, with keyboard, mouse or a controller (its touch cursor). PS TV: the game's own PS TV layout, every action on buttons and sticks, a controller only. Ask: a choice at each start while a controller is connected, Standard otherwise. Applies the next time the game starts.");
+		gl::row("Controller layout", "How the touch screen's actions are done, chosen as the game starts and kept until you quit. Standard: the game as on a handheld, with keyboard, mouse or a controller (its touch cursor). PS TV: the game's own PS TV layout, every action on buttons and sticks, a controller only. Ask: a choice at each start while a controller is connected, Standard otherwise. Applies the next time the game starts.");
 		static const char *const names[3] = {"Ask at start##cl", "Standard##cl", "PS TV##cl"};
 		int v = settings_int("controller_layout", 0); if (v < 0 || v > 2) v = 0;   /* (the setting's values: 0 ask, 1 standard (touch), 2 PS TV) */
-		if (ui::segmented(names, 3, &v)) { settings_set_int("controller_layout", v); settings_save(); }
+		if (gl::choice(names, 3, &v)) { settings_set_int("controller_layout", v); settings_save(); }
 	}
 	if (game_option("online")) {
-		ui::row("Play online", "The game's online modes with other Project Nativ players, on your network and over the internet. They see your online name and your computer's IP address, as in any peer-to-peer game. Applies the next time the game starts.");
+		gl::row("Play online", "The game's online modes with other Project Nativ players, on your network and over the internet. They see your online name and your computer's IP address, as in any peer-to-peer game. Applies the next time the game starts.");
 		if (net_online_needs()) { char t[128]; snprintf(t, sizeof t, "Needs update %s: this copy is another version, and rooms only match their own. Add the update in the launcher.", net_online_needs()); ImGui::TextWrapped("%s", t); }
-		else { bool on = settings_int("online", 1) != 0; if (ui::toggle("online", &on)) { settings_set_int("online", on ? 1 : 0); settings_save(); } }
+		else { bool on = settings_int("online", 1) != 0; if (gl::toggle("online", &on)) { settings_set_int("online", on ? 1 : 0); settings_save(); } }
 		if (net_online()) {   /* how it stands (status.c), every half second */
 			static OnlineStatus st; static double at = -1; const double now = ImGui::GetTime();
 			if (at < 0 || now - at > 0.5) { online_status(&st); at = now; }
@@ -557,12 +629,12 @@ static void page_game(void) {
 				else if (st.pub[0]) snprintf(c2, sizeof c2, "On the internet as %s (%d DHT nodes)", st.pub, st.dht_nodes);
 				else snprintf(c2, sizeof c2, st.dht_nodes ? "Reaching the internet (%d DHT nodes)" : "Reaching the internet", st.dht_nodes);
 			}
-			ui::row("Online now", st.clash ? "Another player in this game has your online name: you get two digits after it from the next start." : nullptr);
+			gl::row("Online now", st.clash ? "Another player in this game has your online name: you get two digits after it from the next start." : nullptr);
 			ImGui::TextUnformatted(a); if (b[0]) { ImGui::PushStyleColor(ImGuiCol_Text, ui::muted); ImGui::TextUnformatted(b); ImGui::TextUnformatted(c2); ImGui::PopStyleColor(); }
 		}
 		static char oid[32], srv[128]; static int loaded;
 		if (!loaded) { loaded = 1; settings_str("online_id", "", oid, sizeof oid); for (const char *tag : {"ntv_", "nativ_", "ativ_"}) if (!strncasecmp(oid, tag, strlen(tag))) { memmove(oid, oid + strlen(tag), strlen(oid) - strlen(tag) + 1); break; } oid[10] = 0; settings_str("private_server", "", srv, sizeof srv); }
-		ui::row("Online name", "Others see ntv_ and your name: up to 10 letters, digits, '-' or '_'. Empty: a tag of your own. Applies the next time the game starts.");
+		gl::row("Online name", "Others see ntv_ and your name: up to 10 letters, digits, '-' or '_'. Empty: a tag of your own. Applies the next time the game starts.");
 		{	ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("ntv_"); ImGui::SameLine(0, 0);
 			ImGui::SetNextItemWidth(-FLT_MIN); ImGui::InputText("##oid", oid, 11);
 			int ok = 1, n = (int)strlen(oid);
@@ -571,16 +643,14 @@ static void page_game(void) {
 			if (!ok) { ImGui::PushStyleColor(ImGuiCol_Text, ui::muted); ImGui::TextUnformatted("Not saved: letters, digits, '-' or '_' only"); ImGui::PopStyleColor(); }
 		}
 		if (game_option("private_server")) {   /* (a game whose online needs its makers' servers) */
-			ui::row("Private server", "The community server that stands in for the game's own (host, or host:port). Empty: the game's own, long offline.");
+			gl::row("Private server", "The community server that stands in for the game's own (host, or host:port). Empty: the game's own, long offline.");
 			ImGui::SetNextItemWidth(-FLT_MIN); ImGui::InputText("##srv", srv, sizeof srv); if (ImGui::IsItemDeactivatedAfterEdit()) { settings_set_str("private_server", srv); settings_save(); }
 		}
 	}
-	ui::row("Volume");
-	{ float pct = P.vol * 100.0f; ImGui::SetNextItemWidth(-FLT_MIN); if (ImGui::SliderFloat("##vol", &pct, 0.0f, 100.0f, "%.0f%%")) set_volume(pct / 100.0f); }
-	ui::rows_end();
+	gl::rows_end();
 }
 extern "C" int camera_light(void); extern "C" void camera_light_set(int on);
-static void section_label(const char *s) { ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.4f)); ImGui::PushStyleColor(ImGuiCol_Text, ui::accent); ImGui::TextUnformatted(s); ImGui::PopStyleColor(); }
+static void section_label(const char *s) { gl::group(s); }
 static void reference_table(const char *id, int (*count)(void), void (*row)(int, const char **, const char **, const char **)) {
 	if (!ImGui::BeginTable(id, 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) return;
 	ImGui::TableSetupColumn("Action"); ImGui::TableSetupColumn("Keyboard and mouse"); ImGui::TableSetupColumn("Controller");
@@ -599,73 +669,73 @@ static void shortcuts_row(int i, const char **a, const char **k, const char **p)
 static void page_controls(void) {
 	prefs_load();
 	section_label("Input");
-	if (ui::rows_begin("input")) {
-		ui::row("Play with", window_kbm_active() ? "Keyboard and mouse in use. Hold Alt (Option) to free the cursor -- it is then the touch screen."
+	if (gl::rows_begin("input")) {
+		gl::row("Play with", window_kbm_active() ? "Keyboard and mouse in use. Hold Alt (Option) to free the cursor -- it is then the touch screen."
 		                                          : "Controller in use. Automatic follows the last device you touch.");
 		{	static const char *const ids[3] = {"auto", "pad", "kbm"}, *const names[3] = {"Automatic##in", "Controller##in", "Keyboard & mouse##in"};
 			char cur[8]; settings_str("input_mode", "auto", cur, sizeof cur);
 			int v = 0; for (int i = 0; i < 3; i++) if (!strcmp(cur, ids[i])) v = i;
-			if (ui::segmented(names, 3, &v)) { settings_set_str("input_mode", ids[v]); settings_save(); }
+			if (gl::choice(names, 3, &v)) { settings_set_str("input_mode", ids[v]); settings_save(); }
 		}
-		ui::row("Mouse look", "The mouse turns the camera and aims; left button R, right button L.");
-		{ bool look = settings_int("mouse_look", 1) != 0; if (ui::toggle("ml", &look)) { settings_set_int("mouse_look", look ? 1 : 0); settings_save(); } }
-		ui::row("Mouse aim", "Direct: the game turns exactly as far as the mouse moves (games with direct aim; the others use Stick by themselves). Stick: the mouse moves the right stick. F8 switches.");
-		{ static const char *const names[2] = {"Direct##ma", "Stick##ma"}; int v = window_raw_look() ? 0 : 1; if (ui::segmented(names, 2, &v)) window_set_raw_look(v == 0); }
-		ui::row("Mouse sensitivity");
+		gl::row("Mouse look", "The mouse turns the camera and aims; left button R, right button L.");
+		{ bool look = settings_int("mouse_look", 1) != 0; if (gl::toggle("ml", &look)) { settings_set_int("mouse_look", look ? 1 : 0); settings_save(); } }
+		gl::row("Mouse aim", "Direct: the game turns exactly as far as the mouse moves (games with direct aim; the others use Stick by themselves). Stick: the mouse moves the right stick. F8 switches.");
+		{ static const char *const names[2] = {"Direct##ma", "Stick##ma"}; int v = window_raw_look() ? 0 : 1; if (gl::choice(names, 2, &v)) window_set_raw_look(v == 0); }
+		gl::row("Mouse sensitivity");
 		{ static float sens = -1; if (sens < 0) sens = (float)settings_float("mouse_sens", 1.0); ImGui::SetNextItemWidth(-FLT_MIN);
-		  if (ImGui::SliderFloat("##ms", &sens, 0.1f, 5.0f, "%.2f×", ImGuiSliderFlags_Logarithmic)) { settings_set_float("mouse_sens", sens); settings_save(); } }
-		ui::row("Invert vertical look");
-		{ bool inv = settings_int("mouse_invert", 0) != 0; if (ui::toggle("mi", &inv)) { settings_set_int("mouse_invert", inv ? 1 : 0); settings_save(); } }
-		ui::row("L and R buttons", "The shoulder pair that is the game's L and R (aim and fire in a shooter). The other pair holds the touch cursor, or is L2 and R2 in a PS TV layout.");
+		  if (gl::slider("##ms", &sens, 0.1f, 5.0f, "%.2f×", ImGuiSliderFlags_Logarithmic)) { settings_set_float("mouse_sens", sens); settings_save(); } }
+		gl::row("Invert vertical look");
+		{ bool inv = settings_int("mouse_invert", 0) != 0; if (gl::toggle("mi", &inv)) { settings_set_int("mouse_invert", inv ? 1 : 0); settings_save(); } }
+		gl::row("L and R buttons", "The shoulder pair that is the game's L and R (aim and fire in a shooter). The other pair holds the touch cursor, or is L2 and R2 in a PS TV layout.");
 		{ static const char *const names[2] = {"Triggers (L2 / R2)##sb", "Bumpers (L1 / R1)##sb"}; char cur[16]; int v = !strcmp(settings_str("shoulder_buttons", "triggers", cur, sizeof cur), "bumpers");
-		  if (ui::segmented(names, 2, &v)) { settings_set_str("shoulder_buttons", v ? "bumpers" : "triggers"); settings_save(); } }
+		  if (gl::choice(names, 2, &v)) { settings_set_str("shoulder_buttons", v ? "bumpers" : "triggers"); settings_save(); } }
 		if (game_option("confirm_button")) {   /* (a Japanese game's menus confirm with Circle: the hooks trade its confirm and back actions) */
-			ui::row("Confirm button", "The button that confirms in the game's menus and prompts; the other goes back. Gameplay keeps the buttons the game's own Button Settings give it.");
+			gl::row("Confirm button", "The button that confirms in the game's menus and prompts; the other goes back. Gameplay keeps the buttons the game's own Button Settings give it.");
 			static const char *const ids[2] = {"circle", "cross"}, *const names[2] = {"Circle / B (the game's own)##cb", "Cross / A##cb"};
 			char cur[16]; settings_str("confirm_button", "circle", cur, sizeof cur);
 			int v = !strcmp(cur, "cross");
-			if (ui::segmented(names, 2, &v)) { settings_set_str("confirm_button", ids[v]); settings_save(); }
+			if (gl::choice(names, 2, &v)) { settings_set_str("confirm_button", ids[v]); settings_save(); }
 		}
 		if (game_option("button_icons")) {
-			ui::row("Button pictures", "The buttons the game shows. Automatic: Xbox letters with an Xbox controller, PlayStation shapes otherwise.");
+			gl::row("Button pictures", "The buttons the game shows. Automatic: Xbox letters with an Xbox controller, PlayStation shapes otherwise.");
 			static const char *const ids[3] = {"auto", "ps", "xbox"}, *const names[3] = {"Automatic##bi", "PlayStation##bi", "Xbox##bi"};
 			char cur[8]; settings_str("button_icons", "auto", cur, sizeof cur);
 			int v = 0; for (int i = 0; i < 3; i++) if (!strcmp(cur, ids[i])) v = i;
-			if (ui::segmented(names, 3, &v)) { settings_set_str("button_icons", ids[v]); settings_save(); }
+			if (gl::choice(names, 3, &v)) { settings_set_str("button_icons", ids[v]); settings_save(); }
 		}
 		if (window_item_cursor_offered) {   /* (Phantasy Star Nova: its L also steps a cursor down the item palette; packs/PCSG00351/hooks.c) */
-			ui::row("Item cursor", "Own button (the default): L only locks on, and the mouse wheel, the Item cursor key or a controller's left stick click moves the cursor on the item palette. With L: L does both, as the game has it.");
+			gl::row("Item cursor", "Own button (the default): L only locks on, and the mouse wheel, the Item cursor key or a controller's left stick click moves the cursor on the item palette. With L: L does both, as the game has it.");
 			static const char *const ids[2] = {"l", "own"}, *const names[2] = {"With L (the game's own)##ic", "Own button##ic"};
 			char cur[8]; settings_str("item_cursor", "own", cur, sizeof cur);
 			int v = !strcmp(cur, "own");
-			if (ui::segmented(names, 2, &v)) { settings_set_str("item_cursor", ids[v]); settings_save(); }
+			if (gl::choice(names, 2, &v)) { settings_set_str("item_cursor", ids[v]); settings_save(); }
 		}
-		ui::row("Touch cursor speed", "Hold the shoulder pair that isn't L and R, and move a stick: the cursor is a finger on the touch screen (Cross, L or R presses). Move both sticks for two fingers.");
-		ImGui::SetNextItemWidth(-FLT_MIN); if (ImGui::SliderFloat("##tcs", &P.tcs, 0.25f, 3.0f, "%.2f×")) set_tcs(P.tcs);
-		ui::rows_end();
+		gl::row("Touch cursor speed", "Hold the shoulder pair that isn't L and R, and move a stick: the cursor is a finger on the touch screen (Cross, L or R presses). Move both sticks for two fingers.");
+		ImGui::SetNextItemWidth(-FLT_MIN); if (gl::slider("##tcs", &P.tcs, 0.25f, 3.0f, "%.2f×")) set_tcs(P.tcs);
+		gl::rows_end();
 	}
 	section_label("Motion");
-	if (ui::rows_begin("motion")) {
-		ui::row("Gyro", window_gyro_present() ? "This controller has one: it stands in for the Vita's motion sensor." : "This controller has no gyro. Tilt sections use the keys or the left stick.");
-		{ bool on = P.gyro != 0; if (ui::toggle("gy", &on)) set_gyro(on); }
-		ui::row("A level controller is a Vita held", "Upright, as in your hands, or flat on a table.");
-		{ static const char *const names[2] = {"Upright##gp", "Flat##gp"}; int v = P.gyro_flat ? 1 : 0; if (ui::segmented(names, 2, &v)) set_gyro_pose(v); }
-		ui::row("Gyro sensitivity");
-		ImGui::SetNextItemWidth(-FLT_MIN); if (ImGui::SliderFloat("##gs", &P.gyro_sens, 0.25f, 3.0f, "%.2f×")) set_gyro_sens(P.gyro_sens);
-		ui::row("Recentre", "Makes the way the controller points now the centre. R3 does the same.");
+	if (gl::rows_begin("motion")) {
+		gl::row("Gyro", window_gyro_present() ? "This controller has one: it stands in for the Vita's motion sensor." : "This controller has no gyro. Tilt sections use the keys or the left stick.");
+		{ bool on = P.gyro != 0; if (gl::toggle("gy", &on)) set_gyro(on); }
+		gl::row("A level controller is a Vita held", "Upright, as in your hands, or flat on a table.");
+		{ static const char *const names[2] = {"Upright##gp", "Flat##gp"}; int v = P.gyro_flat ? 1 : 0; if (gl::choice(names, 2, &v)) set_gyro_pose(v); }
+		gl::row("Gyro sensitivity");
+		ImGui::SetNextItemWidth(-FLT_MIN); if (gl::slider("##gs", &P.gyro_sens, 0.25f, 3.0f, "%.2f×")) set_gyro_sens(P.gyro_sens);
+		gl::row("Recentre", "Makes the way the controller points now the centre. R3 does the same.");
 		if (ImGui::Button("Recentre the gyro")) motion_recenter();
-		ui::row("Rear camera", "What the Vita's camera sees -- Uncharted's parchment puzzles want a light. F7 switches the lamp.");
+		gl::row("Rear camera", "What the Vita's camera sees -- Uncharted's parchment puzzles want a light. F7 switches the lamp.");
 		{	static const char *const ids[3] = {"light", "webcam", "dark"}, *const names[3] = {"A lamp##cam", "This computer's camera##cam", "Darkness##cam"};
 			char cur[16]; settings_str("camera", "light", cur, sizeof cur);
 			int v = 0; for (int i = 0; i < 3; i++) if (!strcmp(cur, ids[i])) v = i;
-			if (ui::segmented(names, 3, &v)) { settings_set_str("camera", ids[v]); settings_save(); }
+			if (gl::choice(names, 3, &v)) { settings_set_str("camera", ids[v]); settings_save(); }
 			if (v == 0) {   /* Keep the lamp controls inside the settings column. */
 				bool lit = camera_light() != 0;
 				ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("Lamp"); ImGui::SameLine();
-				if (ui::toggle("lamp", &lit)) camera_light_set(lit ? 1 : 0);
+				if (gl::toggle("lamp", &lit)) camera_light_set(lit ? 1 : 0);
 			}
 		}
-		ui::rows_end();
+		gl::rows_end();
 	}
 	section_label("Keys");
 	if (ImGui::BeginTable("kbbinds", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
@@ -747,8 +817,8 @@ static void import_section(void) {
 	ui::muted_wrapped("Bring your Phantasy Star Nova save over from a PS Vita. On the Vita, export the save decrypted (VitaShell: go to "
 	                  "ux0:user/00/savedata, select PCSG00351, Triangle, Open decrypted, then copy the folder to the PC; or a decrypted "
 	                  "backup from Vita Save Manager or Apollo Save Tool). Choose that folder or a ZIP of it here.");
-	if (ui::rows_begin("saveimport")) {
-		ui::row("Exported save");
+	if (gl::rows_begin("saveimport")) {
+		gl::row("Exported save");
 		if (ImGui::Button("Choose folder...")) SDL_ShowOpenFolderDialog(imp_dialog_done, nullptr, g_window, nullptr, false);
 		ImGui::SameLine();
 		if (ImGui::Button("Choose ZIP...")) { static const SDL_DialogFileFilter zip[] = {{"ZIP files", "zip"}}; SDL_ShowOpenFileDialog(imp_dialog_done, nullptr, g_window, zip, 1, nullptr, false); }
@@ -763,10 +833,10 @@ static void import_section(void) {
 					const auto sub = nova_save_subtitle(g_imp_info.subtitle[i], en);
 					ImGui::BulletText("Slot %d: %s", i + 1, !sub.empty() ? sub.c_str() : "(no description)");
 				}
-				if (ui::primary_button("Import")) g_imp_ask = true;
+				if (gl::primary_button("Import")) g_imp_ask = true;
 			}
 		}
-		ui::rows_end();
+		gl::rows_end();
 	}
 	if (g_imp_ask && g_imp_state > 0) {
 		if (!ImGui::IsPopupOpen("##impask")) ImGui::OpenPopup("##impask");
@@ -776,7 +846,7 @@ static void import_section(void) {
 			ui::muted_wrapped("It replaces the game's save now, which is backed up first (you can restore it from the list below). "
 			                  "Then quit and start the game again, and load it with Continue.");
 			ImGui::Dummy(ImVec2(0, em * 0.3f));
-			if (ui::primary_button("Import")) {
+			if (gl::primary_button("Import")) {
 				const int rc = save_import_vita(g_imp_path, g_bk_msg, sizeof g_bk_msg);
 				g_bk_err = rc != 0; g_imp_state = 0; g_imp_path[0] = 0;
 				g_imp_ask = false; ImGui::CloseCurrentPopup(); backups_rescan();
@@ -793,19 +863,19 @@ static void page_saves(void) {
 	if (g_nbk < 0) backups_rescan();
 	/* Put the actions and current save above the backup history. */
 	ui::muted_wrapped("Create a copy of your current game saves. Restoring a backup first copies the saves it replaces.");
-	if (ui::rows_begin("savenow")) {
-		ui::row("Current save");
+	if (gl::rows_begin("savenow")) {
+		gl::row("Current save");
 		if (g_bk_have) save_words(g_bk_cur); else ImGui::TextDisabled("No save yet");
-		ui::row("New backup");
+		gl::row("New backup");
 		const float button = ImGui::CalcTextSize("Back up").x + ImGui::GetStyle().FramePadding.x * 2;
 		const float input = ImGui::GetContentRegionAvail().x - button - ImGui::GetStyle().ItemSpacing.x;
 		ImGui::SetNextItemWidth(input >= em * 8 ? input : -FLT_MIN);
 		ImGui::InputTextWithHint("##bklabel", "Backup name (optional)", g_bk_label, sizeof g_bk_label);
 		if (input >= em * 8) ImGui::SameLine();
 		ImGui::BeginDisabled(!g_bk_have);
-		if (ui::primary_button("Back up")) { g_bk_err = save_backups_create(g_bk_label, g_bk_msg, sizeof g_bk_msg) != 0; if (!g_bk_err) g_bk_label[0] = 0; backups_rescan(); }
+		if (gl::primary_button("Back up")) { g_bk_err = save_backups_create(g_bk_label, g_bk_msg, sizeof g_bk_msg) != 0; if (!g_bk_err) g_bk_label[0] = 0; backups_rescan(); }
 		ImGui::EndDisabled();
-		ui::rows_end();
+		gl::rows_end();
 	}
 	import_section();
 	section_label("Backups");
@@ -844,7 +914,7 @@ static void page_saves(void) {
 			ui::muted_wrapped(g_bk_ask_op == 1 ? "It takes the place of the game's save now, which is backed up first. Then load it in the game."
 			                                   : "This backup's files are removed. It can't be undone.");
 			ImGui::Dummy(ImVec2(0, em * 0.3f));
-			if (ui::primary_button(g_bk_ask_op == 1 ? "Restore" : "Delete")) {
+			if (gl::primary_button(g_bk_ask_op == 1 ? "Restore" : "Delete")) {
 				char name[128]; std::snprintf(name, sizeof name, "%s", b.name);
 				g_bk_err = (g_bk_ask_op == 1 ? save_backups_restore(name, g_bk_msg, sizeof g_bk_msg) : save_backups_delete(name, g_bk_msg, sizeof g_bk_msg)) != 0;
 				g_bk_ask = -1; ImGui::CloseCurrentPopup(); backups_rescan();
@@ -858,8 +928,15 @@ static void page_saves(void) {
 
 /* ---- the full menu (build_ui): a panel over the paused, dimmed game -- the game's name and a Paused chip, the
  * sections down the side, the page, and Resume / Capture / Quit at the foot */
-enum { TAB_DISPLAY, TAB_PERF, TAB_GAME, TAB_CONTROLS, TAB_HELP, TAB_SAVES, TAB_N };
-static const char *const g_tab_names[TAB_N] = {"Display", "Performance", "Game", "Controls", "Help", "Saves"};
+enum { TAB_DISPLAY, TAB_GRAPHICS, TAB_CONTROLS, TAB_AUDIO, TAB_GAME, TAB_SAVES, TAB_PERF, TAB_HELP, TAB_N };
+static const char *const g_tab_names[TAB_N] = {"Display", "Graphics", "Controls", "Audio", "Game", "Saves", "Performance", "Help"};
+static const char *const g_tab_subtitles[TAB_N] = {"Display settings", "Graphics settings", "Control settings", "Audio settings", "Game settings", "Save data", "Performance", "Help"};
+static const char *const g_tab_help[TAB_N] = {   /* the description box with nothing under the pointer or the focus */
+	"The window, the screen and how the picture fits it. Point at a setting, or move to it, to read what it does.",
+	"Pick a preset, or change any setting by hand. The GPU line shows what the resolution costs on this PC.",
+	"Keyboard, mouse and controller.", "The game's sound.", "The game's own options.",
+	"Copies of the game's save, kept outside the game, and saves from a real Vita.", "What the game costs on this PC, live.",
+	"Shortcuts, and what this is."};
 static int g_select_tab = -1;   /* the bar asked for this page (open_page): selected on the menu's next frame, then -1 */
 static int g_section = TAB_DISPLAY;
 static void open_page(int tab) { g_select_tab = tab; overlay_open(); }
@@ -886,101 +963,153 @@ struct PanelStyle {
 
 static void build_ui(void) {
 	ImGuiIO &io = ImGui::GetIO();
-	const float scale = panel_scale(io.DisplaySize.x, io.DisplaySize.y), em = 15 * scale;
-	const PanelStyle style(scale);
+	const float W = io.DisplaySize.x, H = io.DisplaySize.y, s = panel_scale(W, H);
+	const gl::Look &L = gl::L();
 	if (g_select_tab >= 0) { g_section = g_select_tab; g_select_tab = -1; }
-	ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, ui::u32(ui::bg, 0.60f));
-	const float W = fminf(io.DisplaySize.x - 16 * scale, 900 * scale);
-	const float H = fminf(io.DisplaySize.y - 24 * scale, 540 * scale);
-	const bool compact = W < em * 56;
-	ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSize(ImVec2(W, H), ImGuiCond_Always);
-	ImGui::PushStyleColor(ImGuiCol_WindowBg, ui::bg);
-	ImGui::Begin("##menu", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
-	ImGui::PopStyleColor();
-	/* Reserve a column for Resume so a long title can wrap. */
+	/* the game behind, dimmed, darker towards the bottom (the strip sits there) */
+	{	ImDrawList *bg = ImGui::GetBackgroundDrawList();
+		bg->AddRectFilled(ImVec2(0, 0), io.DisplaySize, gl::col(L.dim));
+		bg->AddRectFilledMultiColor(ImVec2(0, H * 0.55f), io.DisplaySize, gl::col(L.dim, 0), gl::col(L.dim, 0), gl::col(L.dim, 0.8f), gl::col(L.dim, 0.8f));
+	}
+	ImGui::SetNextWindowPos(ImVec2(0, 0)); ImGui::SetNextWindowSize(io.DisplaySize);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+	ImGui::Begin("##menu", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse);
+	ImGui::PopStyleVar(2);
+	const float fs = (g_menu_font ? 18.0f : 15.0f) * s;
+	ImGui::PushFont(g_menu_font, fs);
+	const int ncol = gl::push_colors();
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * s, 5 * s)); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * s, 5 * s));
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(9 * s, 3 * s)); ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0);
+	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0); ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 7 * s); ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 0);
+	ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	const float m = 14 * s, gap = 12 * s;
+
+	/* the title tab, top left: "Options" over the section in small capitals; the game and PAUSED top right */
 	const char *name = std::getenv("RECOMP_GAME_NAME");
 	if (!name || !*name) name = nova_title() ? "Phantasy Star Nova" : std::getenv("RECOMP_TITLE");
 	if (!name || !*name) name = "Project Nativ";
-	if (ImGui::BeginTable("header", 2, ImGuiTableFlags_NoPadOuterX)) {
-		ImGui::TableSetupColumn("title", ImGuiTableColumnFlags_WidthStretch);
-		ImGui::TableSetupColumn("resume", ImGuiTableColumnFlags_WidthFixed, em * 7);
-		ImGui::TableNextColumn();
-		ImGui::PushFont(nullptr, em * 1.5f);
-		ImGui::TextWrapped("%s", name);
-		ImGui::PopFont();
-		ui::dot(ui::accent);
-		ImGui::TextDisabled("Paused");
-		ImGui::TableNextColumn();
-		if (ui::primary_button("Resume", ImVec2(-FLT_MIN, 0))) overlay_close();
-		ImGui::EndTable();
+	const float tab_h = 56 * s, tab_w = fminf(W * 0.5f, 470 * s);
+	dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(tab_w, tab_h), gl::col(L.band_b, 0.95f), gl::col(L.band_b, 0.0f), gl::col(L.band_b, 0.0f), gl::col(L.band_b, 0.95f));
+	dl->AddLine(ImVec2(0, tab_h), ImVec2(tab_w, tab_h), gl::col(L.rim_lit));
+	dl->AddRectFilledMultiColor(ImVec2(tab_w, 0), ImVec2(W, 22 * s), gl::col(L.band_b, 0.5f), gl::col(L.band_b, 0.15f), gl::col(L.band_b, 0.15f), gl::col(L.band_b, 0.5f));
+	dl->AddLine(ImVec2(tab_w, 22 * s), ImVec2(W, 22 * s), gl::col(L.rim));
+	{	const float ix = m, iy = tab_h * 0.5f, k = 9 * s;   /* the menu mark: three rails with stops, as the game's title icons */
+		for (int i = -1; i <= 1; i++) { dl->AddLine(ImVec2(ix, iy + i * k), ImVec2(ix + 30 * s, iy + i * k), gl::col(L.title), 1.6f * s);
+			const float sx = ix + (i == -1 ? 8 : i == 0 ? 20 : 12) * s; dl->AddLine(ImVec2(sx, iy + i * k - 4 * s), ImVec2(sx, iy + i * k + 4 * s), gl::col(L.title), 3.0f * s); }
+		dl->AddText(nullptr, fs * 1.75f, ImVec2(ix + 42 * s, 2 * s), gl::col(L.title), "Options");
+		char up[64]; size_t n = 0; for (const char *q = g_tab_subtitles[g_section]; *q && n < sizeof up - 1; q++) up[n++] = (char)((*q >= 'a' && *q <= 'z') ? *q - 32 : *q); up[n] = 0;
+		dl->AddText(nullptr, fs * 0.72f, ImVec2(ix + 44 * s, 2 * s + fs * 1.75f - 2 * s), gl::col(L.subtitle), up);
+		const ImVec2 ns = ImGui::CalcTextSize(name);
+		dl->AddText(ImVec2(W - m - ns.x, 26 * s + (tab_h - 26 * s - ns.y) * 0.5f), gl::col(L.text), name);
+		const float ps = fs * 0.72f; const ImVec2 pz = ImGui::GetFont()->CalcTextSizeA(ps, FLT_MAX, 0, "PAUSED");
+		dl->AddText(nullptr, ps, ImVec2(W - m - ns.x - fs - pz.x, 26 * s + (tab_h - 26 * s - pz.y) * 0.5f), gl::col(L.subtitle), "PAUSED");
 	}
-	ImGui::Separator();
-	const float foot = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 2;
-	/* the sections; a controller's L1 / R1 (or Ctrl+Tab, Ctrl+Shift+Tab) step them in the sidebar's order -- the sidebar and
-	 * the page are separate panels the D-pad doesn't cross -- and the new page's first row takes the focus */
-	static const int order[TAB_N] = {TAB_DISPLAY, TAB_GAME, TAB_SAVES, TAB_CONTROLS, TAB_PERF, TAB_HELP};
+
+	/* L1 / R1 (or Ctrl+Tab, Ctrl+Shift+Tab) step the sections from anywhere; the new page's first row takes the focus */
 	static bool focus_page;
 	if (!ImGui::IsAnyItemActive()) {
 		const bool ctrl = io.KeyCtrl, shift = io.KeyShift; int step = 0;
 		if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || (ctrl && shift && ImGui::IsKeyPressed(ImGuiKey_Tab, false))) step = -1;
 		if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || (ctrl && !shift && ImGui::IsKeyPressed(ImGuiKey_Tab, false))) step = 1;
-		if (step && g_bk_ask < 0) { int k = 0; while (k < TAB_N - 1 && order[k] != g_section) k++; g_section = order[(k + step + TAB_N) % TAB_N]; focus_page = true; }   /* (not under the Saves page's confirmation: it would stay in ImGui's popup stack) */
+		if (step && g_bk_ask < 0) { g_section = (g_section + step + TAB_N) % TAB_N; focus_page = true; }   /* (not under the Saves page's confirmation: it would stay in ImGui's popup stack) */
 	}
-	/* The same section order fits a rail or a two-row bar. */
-	if (!compact) ImGui::BeginChild("nav", ImVec2(em * 9.4f, -foot), 0);
-	const float section_width = compact ? (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3 :
-		ImGui::GetContentRegionAvail().x;
-	for (int k = 0; k < TAB_N; k++) {
-		if (compact && k % 3) ImGui::SameLine();
-		const int i = order[k];
-		const bool on = g_section == i;
-		ImGui::PushID(i);
-		ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(compact ? 0.5f : 0.0f, 0.5f));
-		ImGui::PushStyleColor(ImGuiCol_Button, on ? ui::with_alpha(ui::accent, 0.17f) : ui::bg);
-		ImGui::PushStyleColor(ImGuiCol_Text, on ? ui::accent_hi : ui::text);
-		if (ImGui::Button(g_tab_names[i], ImVec2(section_width, ImGui::GetFrameHeight()))) g_section = i;
-		if (on) {
-			const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-			ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(a.x + 1, a.y + 5 * scale),
-				ImVec2(a.x + 3 * scale, b.y - 5 * scale), ui::u32(ui::accent), 1.5f * scale);
+	static int shown_section = -1; if (shown_section != g_section) { shown_section = g_section; gl::desc_shown().any = false; }
+
+	const float strip_h = ImGui::GetFrameHeight() + 10 * s, top = tab_h + 12 * s, bottom = H - strip_h - 8 * s;
+	const bool compact = W < 760 * s;
+	gl::show_inline() = compact;
+	const float desc_w = compact ? 0 : fminf(fmaxf(W * 0.27f, 250 * s), 400 * s), nav_w = compact ? W - 2 * m : fminf(fmaxf(W * 0.18f, 160 * s), 230 * s);
+	const float pill_h = ImGui::GetFrameHeight() + 8 * s;
+
+	/* 1: the sections, as the game's list rows (a row of them across the top when narrow) */
+	ImGui::SetCursorScreenPos(ImVec2(m, top));
+	if (!compact) gl::pill(1, "Sections", nav_w);
+	const float row_h = ImGui::GetFrameHeight() + 4 * s;
+	ImGui::SetCursorScreenPos(ImVec2(m, top + (compact ? 0 : pill_h)));
+	const float nav_h = compact ? row_h * 2 + 4 * s : bottom - top - pill_h;
+	ImGui::BeginChild("nav", ImVec2(nav_w, nav_h), 0, ImGuiWindowFlags_NoBackground);
+	{	ImDrawList *nl = ImGui::GetWindowDrawList();
+		const int per = compact ? (TAB_N + 1) / 2 : 1; const float cw = compact ? (nav_w - (per - 1) * 4 * s) / per : nav_w;
+		for (int i = 0; i < TAB_N; i++) {
+			if (compact && i % per) ImGui::SameLine(0, 4 * s);
+			ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + cw, a.y + row_h);
+			ImGui::PushID(i);
+			if (ImGui::InvisibleButton("##sec", ImVec2(cw, row_h))) { g_section = i; }
+			const bool on = g_section == i, hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && GImGui->NavCursorVisible;
+			ImGui::PopID();
+			gl::frame(nl, a, b, gl::col(on ? L.band_b : hov ? L.box : L.fill), 0);
+			if (on) nl->AddRectFilled(ImVec2(a.x, a.y + 5 * s), ImVec2(a.x + 3 * s, b.y - 5 * s), gl::col(L.title));
+			if (foc) nl->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), gl::col(L.select), 0, 0, 2.0f);
+			const ImVec2 ts = ImGui::CalcTextSize(g_tab_names[i]);
+			nl->AddText(ImVec2(compact ? (a.x + b.x - ts.x) * 0.5f : a.x + 12 * s, a.y + (row_h - ts.y) * 0.5f), gl::col(on ? L.title : L.text), g_tab_names[i]);
+			if (!compact) ImGui::Dummy(ImVec2(0, 1 * s));
 		}
-		ImGui::PopStyleColor(2);
-		ImGui::PopStyleVar();
-		ImGui::PopID();
 	}
-	if (!compact) {
-		ImGui::EndChild();
-		ImGui::SameLine(0, em * 0.8f);
-	}
-	/* the page */
-	ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::surface);
-	ImGui::BeginChild(g_tab_names[g_section], ImVec2(0, -foot), ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding);
-	ImGui::PopStyleColor();
-	ui::heading(g_tab_names[g_section], em * 1.25f);
-	ImGui::Separator();
-	if (focus_page) { if (g_section != TAB_SAVES) ImGui::SetKeyboardFocusHere(); focus_page = false; }   /* (the page's first control; not on Saves, whose first is the name field: focused it starts text editing, which holds L1/R1) */
-	ImGui::Dummy(ImVec2(0, em * 0.2f));
-	static void (*const pages[TAB_N])(void) = {page_display, page_performance, page_game, page_controls, page_help, page_saves};
-	pages[g_section]();
 	ImGui::EndChild();
-	/* Drop the optional hint before it can overlap an action. */
-	ImGui::Separator();
-	if (ImGui::Button("Capture frame")) g_want_capture = true;
-	if (ImGui::IsItemHovered()) ImGui::SetTooltip("F12");
-	const char *quit = quit_label();
-	const float qw = ImGui::CalcTextSize(quit).x + ImGui::GetStyle().FramePadding.x * 2;
-	const float end = ImGui::GetWindowContentRegionMax().x - qw;
-	const char *hint = window_gamepad_connected() ? "LB / RB  Switch section" : "Ctrl + Tab  Switch section";
-	ImGui::SameLine();
-	if (ImGui::GetCursorPosX() + ImGui::CalcTextSize(hint).x + em <= end) {
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextDisabled("%s", hint);
-		ImGui::SameLine(end);
-	} else if (end >= ImGui::GetCursorPosX()) ImGui::SameLine(end);
-	ImGui::PushStyleColor(ImGuiCol_Text, ui::error);
-	if (ImGui::Button(quit)) overlay_quit_confirm();   /* Reuse the existing quit prompt. */
-	ImGui::PopStyleColor();
+
+	/* 2: the page */
+	const float px = compact ? m : m + nav_w + gap, pw = W - px - m - (compact ? 0 : desc_w + gap), py = compact ? top + nav_h + 6 * s : top;
+	ImGui::SetCursorScreenPos(ImVec2(px, py));
+	gl::pill(2, g_tab_names[g_section], pw);
+	ImGui::SetCursorScreenPos(ImVec2(px, py + pill_h));
+	ImGui::BeginChild(g_tab_names[g_section], ImVec2(pw, bottom - py - pill_h), 0, ImGuiWindowFlags_NoBackground);
+	if (focus_page) { if (g_section != TAB_SAVES) ImGui::SetKeyboardFocusHere(); focus_page = false; }   /* (the page's first control; not on Saves, whose first is the name field: focused it starts text editing, which holds L1/R1) */
+	static void (*const pages[TAB_N])(void) = {page_display, page_graphics, page_controls, page_audio, page_game, page_saves, page_performance, page_help};
+	pages[g_section]();
+	ImGui::Dummy(ImVec2(0, 6 * s));
+	ImGui::EndChild();
+	gl::desc_frame_end();
+
+	/* 3: the description box, as the creation screen's: a header strip, then the words */
+	if (!compact) {
+		const float dx = W - m - desc_w, dy = top, hh = ImGui::GetFrameHeight() + 2 * s;
+		const gl::Desc &d = gl::desc_shown();
+		const ImVec2 a(dx, dy), b(dx + desc_w, bottom);
+		dl->AddRectFilled(a, b, gl::col(L.box));
+		dl->AddRect(a, b, gl::col(L.rim));
+		dl->AddLine(ImVec2(b.x - 1, a.y), ImVec2(b.x - 1, b.y), gl::col(L.rim_lit));
+		dl->AddRectFilledMultiColor(a, ImVec2(b.x, a.y + hh), gl::col(L.band_a), gl::col(L.band_b), gl::col(L.band_b), gl::col(L.band_a));
+		dl->AddLine(ImVec2(a.x, a.y + 1), ImVec2(b.x, a.y + 1), gl::col(L.rim_hi), 2.0f * s);
+		dl->AddLine(ImVec2(a.x, a.y + hh), ImVec2(b.x, a.y + hh), gl::col(L.rim_hi));
+		const char *title = d.any ? d.label : g_tab_names[g_section];
+		dl->AddText(ImVec2(a.x + 10 * s, a.y + (hh - ImGui::GetTextLineHeight()) * 0.5f), gl::col(L.text), title);
+		if (d.any && d.cost[0]) { const ImVec2 cs = ImGui::CalcTextSize(d.cost); dl->AddText(ImVec2(b.x - 10 * s - cs.x, a.y + (hh - cs.y) * 0.5f), gl::col(L.muted), d.cost); }
+		ImGui::SetCursorScreenPos(ImVec2(a.x + 12 * s, a.y + hh + 10 * s));
+		ImGui::PushTextWrapPos(b.x - 12 * s);
+		ImGui::TextUnformatted(d.any ? d.text : g_tab_help[g_section]);
+		ImGui::PopTextWrapPos();
+	}
+
+	/* the hint line, bottom left; the button strip, bottom right (each label also a button) */
+	{	const bool pad = window_gamepad_connected();
+		const float sy = H - strip_h, sx = fmaxf(W * 0.32f, compact ? 0 : m + nav_w);
+		dl->AddRectFilledMultiColor(ImVec2(sx, sy), ImVec2(W, H), gl::col(L.strip, 0), gl::col(L.strip, 0.95f), gl::col(L.strip, 0.95f), gl::col(L.strip, 0));
+		dl->AddLine(ImVec2(sx + 40 * s, sy), ImVec2(W, sy), gl::col(L.strip_lit));
+		if (!compact) { ImGui::SetCursorScreenPos(ImVec2(m, sy + (strip_h - ImGui::GetTextLineHeight()) * 0.5f)); ImGui::TextUnformatted("Choose a setting. Changes apply at once."); }
+		struct Item { const char *glyph, *label; int act; } items[4] = {{pad ? "LB RB" : "Ctrl+Tab", "Section", 0}, {pad ? nullptr : "F12", "Capture frame", 1}, {nullptr, quit_label(), 2}, {pad ? "B" : "Esc", "Resume", 3}};
+		float x = W - m; const float gy = sy + (strip_h - ImGui::GetFrameHeight()) * 0.5f;
+		for (int i = 3; i >= 0; i--) {
+			const Item &it = items[i]; const float gs = fs * 0.72f;
+			const ImVec2 lz = ImGui::CalcTextSize(it.label), gz = it.glyph ? ImGui::GetFont()->CalcTextSizeA(gs, FLT_MAX, 0, it.glyph) : ImVec2(0, 0);
+			const float gw = it.glyph ? gz.x + 10 * s : 0, iw = gw + (it.glyph ? 6 * s : 0) + lz.x + 12 * s;
+			x -= iw;
+			ImGui::SetCursorScreenPos(ImVec2(x, gy));
+			ImGui::PushID(i);
+			const bool hit = ImGui::InvisibleButton("##strip", ImVec2(iw, ImGui::GetFrameHeight()));
+			const bool hov = ImGui::IsItemHovered();
+			ImGui::PopID();
+			float tx = x + 6 * s; const float cy = gy + ImGui::GetFrameHeight() * 0.5f;
+			if (it.glyph) { dl->AddRectFilled(ImVec2(tx, cy - gz.y * 0.5f - 2 * s), ImVec2(tx + gw, cy + gz.y * 0.5f + 2 * s), gl::col(L.btn), 4 * s);
+				dl->AddText(nullptr, gs, ImVec2(tx + 5 * s, cy - gz.y * 0.5f), gl::col(L.btn_ink), it.glyph); tx += gw + 6 * s; }
+			dl->AddText(ImVec2(tx, cy - lz.y * 0.5f), gl::col(it.act == 2 ? L.red : hov ? L.title : L.text), it.label);
+			if (hit) { if (it.act == 1) g_want_capture = true; else if (it.act == 2) overlay_quit_confirm(); else if (it.act == 3) overlay_close(); else { g_section = (g_section + 1) % TAB_N; focus_page = true; } }
+			x -= 10 * s;
+		}
+	}
+	ImGui::PopStyleVar(9);
+	ImGui::PopStyleColor(ncol);
+	ImGui::PopFont();
 	ImGui::End();
 }
 

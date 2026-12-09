@@ -40,6 +40,7 @@ void gfx_preset_autopick_start(void);         /* gfx_gpu.c, at the first present
 void gfx_preset_frame(int draws);             /* gfx_gpu.c, every present: this frame's GPU draws (the auto-pick's clock) */
 void gfx_preset_autopick_again(void);         /* the menu's "Test this PC again": measure now and pick, whatever the settings */
 int gfx_preset_autopick_busy(void);           /* 1 while it waits for a 3D scene or measures */
+double gfx_preset_gpu_ms(int scale);          /* this PC's GPU ms a frame at that render scale, projected from its last measurement (graphics_gpu_ms at graphics_gpu_scale); -1: never measured */
 
 #ifdef __cplusplus
 }

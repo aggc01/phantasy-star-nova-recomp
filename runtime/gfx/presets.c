@@ -116,6 +116,11 @@ void gfx_preset_autopick_again(void) {
 	fprintf(stderr, "presets: auto-pick: measuring again at %dx\n", ap_scale);
 }
 int gfx_preset_autopick_busy(void) { return ap_state != AP_OFF; }
+double gfx_preset_gpu_ms(int k) {
+	if (!settings_has("graphics_gpu_ms") || !settings_has("graphics_gpu_scale")) return -1;
+	const double b = settings_float("graphics_gpu_ms", 0), k0 = settings_int("graphics_gpu_scale", 1);
+	return b > 0 && k0 >= 1 ? b * (2.0 + 0.23 * k * k) / (2.0 + 0.23 * k0 * k0) : -1;
+}
 
 static void ap_pick(double busy) {
 	const char *slow = getenv("RECOMP_PRESET_AUTO_SLOW"); if (slow && atof(slow) > 0) busy *= atof(slow);
@@ -132,6 +137,7 @@ static void ap_pick(double busy) {
 	}
 	fprintf(stderr, "presets: auto-pick: GPU busy %.2f ms a frame at %dx over %d frames; projected Low %.1f, Medium %.1f, High %.1f, Very high %.1f ms (limit %.1f, scale cap %dx) -> %s\n",
 	        busy, ap_scale, AP_FRAMES, cost[0], cost[1], cost[2], cost[3], limit, cap, gfx_preset_name(pick));
+	settings_set_float("graphics_gpu_ms", busy); settings_set_int("graphics_gpu_scale", ap_scale);   /* (the menu's GPU line) */
 	const int before = gfx_preset_current();
 	if (pick != before) write_preset(pick, 1);
 	ap_done();
