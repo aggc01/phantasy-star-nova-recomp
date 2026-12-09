@@ -1,0 +1,45 @@
+# Issue 10 with real enemies: mission-field's way to Steel Wastelands I, walking stopped at 7690 with enemies ahead
+# (G-Krahda, Lv 3, about frame 7700), then: L held 7710-7800 (lock-on); a mouse wheel notch 7860; the Item cursor key G
+# 7950-7980; L tapped 8050-8060. A shot every 25 frames from 7650. item_cursor = "own" here
+# (issue10-lock-own / issue10-lock-l / issue10-lock-default: the two settings and none, the same inputs).
+# Run: python dev/psnova/route.py run issue10-lock-own
+description = "Steel Wastelands I with enemies: L hold / wheel / G / L tap, item_cursor own (60 fps, 6x)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 8150
+shots = [7650, 7675, 7700, 7725, 7750, 7775, 7800, 7825, 7850, 7875, 7900, 7925, 7950, 7975, 8000, 8025, 8050, 8075, 8100, 8125, 8150]
+min_fps = 50
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+  "7710-7800:100", "8050-8060:100",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "7300-7520:128,0", "7570-7690:128,0,200,128",
+]
+
+[settings]
+frame_rate = 60
+render_scale = 6
+item_cursor = "own"
+
+# The same screenshot timing as the exploration run that found the enemies (every 25 frames throughout).
+[env]
+RECOMP_SHOT = "25"
+RECOMP_SHOT_FROM = "25"
+RECOMP_SHOT_TO = "8150"
+RECOMP_PSN_ACT_TRACE = "1"
+RECOMP_PSN_L_TRACE = "1"
+RECOMP_KEY_SCRIPT = "7860:wheel:1;7950:down:G;7980:up:G"
+
+[[windows]]
+name = "lock tests"
+from = 7650
+to = 8150

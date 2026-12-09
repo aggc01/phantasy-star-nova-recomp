@@ -623,9 +623,9 @@ static void page_controls(void) {
 			if (ui::segmented(names, 3, &v)) { settings_set_str("button_icons", ids[v]); settings_save(); }
 		}
 		if (window_item_cursor_offered) {   /* (Phantasy Star Nova: its L also steps a cursor down the item palette; packs/PCSG00351/hooks.c) */
-			ui::row("Item cursor", "The game's L both locks on and moves the cursor on the item palette. Own button: L only locks on, and the mouse wheel, the Item cursor key or a controller's left stick click moves the cursor.");
+			ui::row("Item cursor", "Own button (the default): L only locks on, and the mouse wheel, the Item cursor key or a controller's left stick click moves the cursor on the item palette. With L: L does both, as the game has it.");
 			static const char *const ids[2] = {"l", "own"}, *const names[2] = {"With L (the game's own)##ic", "Own button##ic"};
-			char cur[8]; settings_str("item_cursor", "l", cur, sizeof cur);
+			char cur[8]; settings_str("item_cursor", "own", cur, sizeof cur);
 			int v = !strcmp(cur, "own");
 			if (ui::segmented(names, 2, &v)) { settings_set_str("item_cursor", ids[v]); settings_save(); }
 		}

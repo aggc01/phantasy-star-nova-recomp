@@ -73,7 +73,8 @@ static __thread uint32_t psn_trace_id = ~0u;   /* RECOMP_PSN_ACT_TRACE: the acti
  * LT are L, so every lock-on also moved the cursor (both reporters of issue 10).
  * With item_cursor = own (the F10 Controls page): psn_cursor_pad, an IHOOK after that load, gives that read L's bit
  * from the cursor's own input instead (window_item_cursor_held: the mouse wheel, the Item cursor key, a controller's left
- * stick click); the actions still see L, so it only locks on. Default "l": the game's own L, nothing changed.
+ * stick click); the actions still see L, so it only locks on. "own" is the default (12-09: both reporters asked for
+ * it, and nothing found uses the cursor outside the PS TV layout); "l" is the game's own L.
  * (Found by elimination, 12-09: dropping L's events in the player's input handler fn_818939e2, or answering "up" to
  * every action check of L's list, still showed the cursor; with no L at all it never showed.)
  */
@@ -82,7 +83,7 @@ int window_item_cursor_held(void);
 static int psn_cursor_own(void) {
 	static int v = 0; static uint64_t at = ~0ull;
 	const uint64_t f = display_frames();
-	if (f != at) { at = f; char s[8]; v = !strcmp(settings_str("item_cursor", "l", s, sizeof s), "own"); }
+	if (f != at) { at = f; char s[8]; v = !strcmp(settings_str("item_cursor", "own", s, sizeof s), "own"); }
 	return v;
 }
 void recomp_ihook_psn_cursor_pad(Cpu *c, int reg) {

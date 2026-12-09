@@ -157,7 +157,7 @@ static volatile int slot_tap_x, slot_tap_y; static volatile uint64_t slot_tap_un
 enum { KB_N = (int)(sizeof kb_binds / sizeof kb_binds[0]), KB_ITEM_CURSOR = KB_N - KB_SLOTS - 1 };
 /* A game's item cursor with a button of its own (Phantasy Star Nova, issue 10: its L both locks on and steps a cursor down
  * the Subpalette; packs/PCSG00351/hooks.c psn_cursor_pad). The game's hooks set window_item_cursor_offered, and the F10
- * Controls page then offers "item_cursor" (l: the game's own L; own: L only locks on) and the key. With "own" the hooks
+ * Controls page then offers "item_cursor" (own, the default: L only locks on; l: the game's own L) and the key. With "own" the hooks
  * ask window_item_cursor_held() in L's place: held while the Item cursor key is, or a controller's left stick click (not
  * in a PS TV layout, where L3 is the game's), and for 70 ms of every 120 for each notch of the mouse wheel (captured). */
 int window_item_cursor_offered;
