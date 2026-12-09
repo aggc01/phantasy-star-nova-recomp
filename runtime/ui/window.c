@@ -267,6 +267,57 @@ void window_set_fullscreen(int on) {
 	if (win) SDL_SetWindowFullscreen(win, on != 0);
 	settings_set_int("fullscreen", on != 0); settings_save();
 }
+/* ---- window mode (settings "window_mode": 0 windowed, 1 borderless fullscreen -- the desktop's own mode, what "fullscreen" has
+ * always been -- 2 exclusive fullscreen at the desktop's resolution; "fullscreen" 0/1 kept beside it for older builds), and the
+ * monitor (settings "display_index", SDL_GetDisplays' order). The menu's Display page; both on the window thread */
+int window_get_mode(void) {
+	if (!win || !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN)) return 0;
+	return SDL_GetWindowFullscreenMode(win) ? 2 : 1;
+}
+static void apply_mode(int m) {
+	if (!win) return;
+	if (m == 2) {
+		const SDL_DisplayMode *dm = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(win));
+		SDL_SetWindowFullscreenMode(win, dm);   /* (the desktop's resolution and refresh, exclusive) */
+	} else SDL_SetWindowFullscreenMode(win, NULL);   /* (borderless: the desktop's own mode) */
+	SDL_SetWindowFullscreen(win, m != 0);
+}
+void window_set_mode(int m) {
+	if (m < 0 || m > 2) return;
+	apply_mode(m);
+	settings_set_int("window_mode", m); settings_set_int("fullscreen", m != 0); settings_save();
+}
+int window_display_count(void) { int n = 0; SDL_DisplayID *ids = SDL_GetDisplays(&n); SDL_free(ids); return n; }
+int window_display_label(int i, char *buf, int n) {   /* "1: 2560 x 1440, 144 Hz" */
+	int c = 0; SDL_DisplayID *ids = SDL_GetDisplays(&c);
+	int ok = ids && i >= 0 && i < c;
+	if (ok) { const SDL_DisplayMode *dm = SDL_GetDesktopDisplayMode(ids[i]);
+		const int w = dm ? (int)(dm->w * dm->pixel_density) : 0, h = dm ? (int)(dm->h * dm->pixel_density) : 0;
+		if (dm && dm->refresh_rate > 0) snprintf(buf, (size_t)n, "%d: %d \xc3\x97 %d, %.0f Hz", i + 1, w, h, dm->refresh_rate);
+		else snprintf(buf, (size_t)n, "%d: %d \xc3\x97 %d", i + 1, w, h); }
+	SDL_free(ids);
+	return ok;
+}
+int window_display_current(void) {
+	int c = 0, cur = 0; SDL_DisplayID *ids = SDL_GetDisplays(&c); const SDL_DisplayID d = win ? SDL_GetDisplayForWindow(win) : 0;
+	for (int i = 0; ids && i < c; i++) if (ids[i] == d) cur = i;
+	SDL_free(ids);
+	return cur;
+}
+static void move_to_display(int i) {   /* (fullscreen: out, moved, back in -- a window changes monitor only while windowed) */
+	int c = 0; SDL_DisplayID *ids = SDL_GetDisplays(&c);
+	if (win && ids && i >= 0 && i < c) {
+		const int m = window_get_mode();
+		if (m) SDL_SetWindowFullscreen(win, false);
+		SDL_SetWindowPosition(win, (int)SDL_WINDOWPOS_CENTERED_DISPLAY(ids[i]), (int)SDL_WINDOWPOS_CENTERED_DISPLAY(ids[i]));
+		if (m) apply_mode(m);
+	}
+	SDL_free(ids);
+}
+void window_display_set(int i) { move_to_display(i); settings_set_int("display_index", i); settings_save(); }
+/* the window's input focus, as the event loop last saw it: the audio's mute in the background and the menu's pause on it */
+static volatile int win_focused = 1;
+int window_focused(void) { return win_focused; }
 /* ---- wider aspect ratios (settings "aspect_ratio": native | 21:9 | 32:9 | window): the factor k the game's
  * horizontal view is widened by -- its camera hook (hooks.c, aspect_widen) builds the projection that
  * much wider into the same 960x544 frame, and the window shows that frame k times wider than native.
@@ -581,6 +632,7 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
 	static float applied[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
 	float vol = getenv("RECOMP_VOLUME") ? (float)atof(getenv("RECOMP_VOLUME")) : (float)settings_float("volume", 1.0);
 	if (vol < 0) vol = 0; if (vol > 1) vol = 1;
+	if (!win_focused && win && settings_int("focus_mute", 0)) vol = 0;   /* settings "focus_mute": silent while another window has the focus */
 	if (vol != applied[dev - 1]) { SDL_SetAudioStreamGain(s, vol); applied[dev - 1] = vol; }
 	/* the audio delay: av_auto_delay's measured A/V sync (plus settings.ini's "audio_sync_trim_ms" fine-tune),
 	 * that much audio held in the port's queue beyond the pacing depth, so everything the game hands over
@@ -649,8 +701,9 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
 	 * handed over. Three (until 2026-10-09) put Uncharted's dialogue port (1024-sample buffers) up to
 	 * ~85 ms behind the lips. settings "audio_buffers" 1..4 (default 1; RECOMP_AUDIO_QUEUE wins): more if
 	 * a slow machine crackles. The pacing sleep gives the guest thread's run slot up (RECOMP_SCHED). */
-	static int depth = -1;
-	if (depth < 0) { depth = getenv("RECOMP_AUDIO_QUEUE") ? atoi(getenv("RECOMP_AUDIO_QUEUE")) : settings_int("audio_buffers", 1); if (depth < 1) depth = 1; if (depth > 4) depth = 4; }
+	static int env_depth = -2; if (env_depth == -2) env_depth = getenv("RECOMP_AUDIO_QUEUE") ? atoi(getenv("RECOMP_AUDIO_QUEUE")) : -1;
+	int depth = env_depth >= 0 ? env_depth : settings_int("audio_buffers", 1);   /* (read each buffer: the menu's Audio latency applies at once) */
+	if (depth < 1) depth = 1; if (depth > 4) depth = 4;
 	if (SDL_GetAudioStreamQueued(s) > depth * (int)bytes + extra) {
 		int b = sched_block_begin();
 		while (SDL_GetAudioStreamQueued(s) > depth * (int)bytes + extra) SDL_Delay(1);
@@ -1060,7 +1113,8 @@ void window_run(void *(*fn)(void *), void *arg) {
 	 * scripted test that cares what the window looks like */
 	{ char b[16]; settings_str("aspect", "fit", b, sizeof b);
 	  aspect_mode = !strcmp(b, "stretch") ? ASPECT_STRETCH : !strcmp(b, "fill") ? ASPECT_FILL : ASPECT_FIT; }   /* window_set_aspect also saves: read it in directly instead, nothing changed yet */
-	if (settings_int("fullscreen", 0)) SDL_SetWindowFullscreen(win, true);
+	if (settings_has("display_index") && settings_int("display_index", 0) < window_display_count()) move_to_display(settings_int("display_index", 0));
+	if (settings_int("fullscreen", 0)) apply_mode(settings_int("window_mode", 1) == 2 ? 2 : 1);   /* (window_mode 2: exclusive; else the borderless "fullscreen" it always was) */
 	if (gpu) overlay_init(gpu, win, SDL_GetGPUSwapchainTextureFormat(gpu, win));
 	SDL_Gamepad *pad = pad_open(0);
 	int pad_back = 0, pad_start = 0, pad_combo_latch = 0;
@@ -1137,6 +1191,9 @@ void window_run(void *(*fn)(void *), void *arg) {
 			 * always falls through: letting a touch go is never wrong, and a click that began on the
 			 * picture then dragged onto the bar ends as the game's (ImGui doesn't claim a drag that began
 			 * outside it: its MouseDownOwned). Keys and the pad stay the game's -- the bar is pointer-only. */
+			if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {   /* (settings focus_pause, focus_mute: overlay.cpp, audio_output) */
+				win_focused = e.type == SDL_EVENT_WINDOW_FOCUS_GAINED; extern void overlay_focus_changed(int focused); overlay_focus_changed(win_focused);
+			}
 			if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP || e.type == SDL_EVENT_MOUSE_WHEEL ||
 			    e.type == SDL_EVENT_WINDOW_MOUSE_ENTER || e.type == SDL_EVENT_WINDOW_MOUSE_LEAVE || e.type == SDL_EVENT_WINDOW_FOCUS_GAINED || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
 				overlay_process_event(&e);
@@ -1287,8 +1344,17 @@ void window_run(void *(*fn)(void *), void *arg) {
 			kbm_on = on;
 			/* Sample all four axes when the controller owns the
 			 * sticks. A held axis may not produce a new SDL event on a switch. */
-			if (!on && !input_captured) for (int i = 0; i < 4; i++)
-				sticks[i] = pad ? (uint8_t)((SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)i) + 32768) >> 8) : 128;
+			if (!on && !input_captured) {
+				/* settings "stick_deadzone" 0..0.4 (default 0: the game's own): a radial dead zone on each stick, the rest
+				 * stretched back to full tilt -- for a worn stick that drifts */
+				const float dz = (float)settings_float("stick_deadzone", 0.0);
+				for (int k = 0; k < 2; k++) {
+					float x = pad ? SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)(2 * k)) / 32767.5f : 0, y = pad ? SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)(2 * k + 1)) / 32767.5f : 0;
+					if (dz > 0.001f) { const float m = sqrtf(x * x + y * y); const float g = m <= dz ? 0 : (m - dz) / ((1 - dz) * m); x *= g; y *= g; }
+					x = x < -1 ? -1 : x > 1 ? 1 : x; y = y < -1 ? -1 : y > 1 ? 1 : y;
+					sticks[2 * k] = (uint8_t)lroundf(127.5f + x * 127.5f); sticks[2 * k + 1] = (uint8_t)lroundf(127.5f + y * 127.5f);
+				}
+			}
 			int want = (on || (window_raw_look() && !pstv)) && settings_int("mouse_look", 1) && !input_captured && win && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) && !(SDL_GetModState() & SDL_KMOD_ALT);
 			/* SDL's own state, not just ours: the system can drop the capture behind our back (a focus change as
 			 * the window opens, say) and rel_on then claimed a capture that wasn't there -- the pointer showed,

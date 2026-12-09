@@ -48,6 +48,12 @@
  *   online_id     np.c        the player's name online, after "ntv_" (at most 10 letters, digits, '-' or '_'; empty:
  *                             a tag of this install's own)
  *   fullscreen    window.c    0 | 1                     also kept when the window's own button (or the OS) changes it
+ *   window_mode   window.c    0 windowed | 1 borderless | 2 exclusive (default 1 when fullscreen): the Display page's Window mode
+ *   display_index window.c    0.. (SDL_GetDisplays' order)   the monitor the window opens on (the Display page's Monitor)
+ *   menu_size     overlay.cpp 0.85 | 1 | 1.2 (default 1)   the overlay's scale on top of the window's (Small, Automatic, Large)
+ *   focus_pause   overlay.cpp 0 | 1 (default 0)     the game paused while another window has the focus
+ *   focus_mute    window.c    0 | 1 (default 0)     silent while another window has the focus
+ *   stick_deadzone window.c   0..0.4 (default 0)    a radial dead zone on each stick, the rest stretched to full tilt (a drifting stick)
  *   osd           metrics.c   0 | 1 | 2                 the F1 overlay's level
  *   view_distance hooks.c     1..3 (default 1, the game's own): how much further faded-out scenery reaches
  *                             (Uncharted: the floor's rocks and foliage; RECOMP_VIEW_DISTANCE wins; read live)
@@ -61,8 +67,8 @@
  *   gyro_pose     motion.c    upright | flat            which Vita pose a pad held level stands for
  *   gyro_sens     motion.c    a multiplier, 1.0 default on the gyro's rotation rate
  *   volume        window.c    0..1 (default 1)          master volume: every audio port's gain (RECOMP_VOLUME wins)
- *   audio_sync_trim_ms window.c  -100..100 (default 0)  added to the automatic audio delay (no menu: the A/V sync is measured; for a TV or receiver that adds latency of its own)
- *   audio_buffers window.c    1..4 (default 1)          buffers an audio port may queue ahead (latency vs. crackle; RECOMP_AUDIO_QUEUE wins)
+ *   audio_sync_trim_ms window.c  -100..100 (default 0)  added to the automatic audio delay (the Audio page's Sound delay trim; for a TV or receiver that adds latency of its own)
+ *   audio_buffers window.c    1..4 (default 1)          buffers an audio port may queue ahead (the Audio page's latency: Low 1, Medium 2, High 3; read live; RECOMP_AUDIO_QUEUE wins)
  *   menu_hint_shown  overlay.cpp  1 once the first-launch hint ("move the mouse to the top for the
  *                             menu") has been shown; absent: show it on this game's next windowed run
  *

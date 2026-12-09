@@ -77,6 +77,10 @@ void display_set_paused(int on);
 /* window.c */
 int window_get_aspect(void); void window_set_aspect(int mode);
 int window_get_fullscreen(void); void window_set_fullscreen(int on);
+int window_get_mode(void); void window_set_mode(int m);   /* 0 windowed, 1 borderless, 2 exclusive fullscreen */
+int window_display_count(void); int window_display_label(int i, char *buf, int n); int window_display_current(void); void window_display_set(int i);
+int window_focused(void);
+int metrics_frame_times(float *ms, int max);
 int window_raw_look(void); void window_set_raw_look(int on);
 int window_controls_count(void);
 int window_gyro_present(void);
@@ -255,7 +259,9 @@ int overlay_is_open(void) { return g_ctx && g_open; }
 /* every pause goes through here: display.c freezes the game's clock for exactly the time the menu is up
  * or Game > Pause is on, whichever lasts longer (overlay_game_paused is what display.c and window.c's
  * audio actually poll) */
-static void apply_pause(void) { display_set_paused(g_open || g_paused); }
+static std::atomic<bool> g_focus_paused;   /* settings "focus_pause": paused while another window has the focus (window.c's focus events) */
+static void apply_pause(void) { display_set_paused(g_open || g_paused || g_focus_paused); }
+extern "C" void overlay_focus_changed(int focused) { g_focus_paused = !focused && settings_int("focus_pause", 0) != 0; if (g_ctx) apply_pause(); }
 void overlay_open(void) { if (g_ctx) { intro_end(); g_open = true; apply_pause(); } }   /* (F10 over the touch card: it's skipped) */
 static void intro_end(void) {   /* the touch card, done or skipped: never again */
 	if (!g_intro) return;
@@ -381,8 +387,17 @@ static void slider_row(const char *id, float *v, float lo, float hi, const char 
 }
 static void page_display(void) {
 	if (!gl::rows_begin("display")) return;
-	gl::row("Fullscreen", "The game fills the screen. Off: a window you can move and size.");
-	{ bool fs = window_get_fullscreen() != 0; if (gl::toggle("fs", &fs)) window_set_fullscreen(fs ? 1 : 0); }
+	gl::row("Window mode", "Windowed: a window you can move and size. Borderless: fills the screen, switches at once and keeps other windows a click away. Fullscreen: takes the screen over at the desktop's resolution.");
+	{ static const char *const names[3] = {"Windowed##wm", "Borderless##wm", "Fullscreen##wm"}; int v = window_get_mode(); if (gl::choice(names, 3, &v)) window_set_mode(v); }
+	{	const int n = window_display_count();
+		gl::row("Monitor", n > 1 ? "The screen the game is on, and opens on next time." : "The screen the game is on (one connected).");
+		static char labels[8][64]; const char *names[8]; const int k = n < 8 ? n : 8;
+		for (int i = 0; i < k; i++) { char l[56]; if (!window_display_label(i, l, sizeof l)) std::snprintf(l, sizeof l, "%d", i + 1); std::snprintf(labels[i], sizeof labels[0], "%s##mon%d", l, i); names[i] = labels[i]; }
+		int v = window_display_current();
+		ImGui::BeginDisabled(k < 2);
+		if (k > 0 && gl::choice(names, k, &v)) window_display_set(v);
+		ImGui::EndDisabled();
+	}
 	prefs_load();
 	gl::row("Frame rate", "60 doubles the game's own 30, and doubles the work. Parts of a game timed in fixed 1/30 s steps can run fast.", "2\xc3\x97 work at 60");
 	{ static const char *const names[2] = {"30##fr", "60##fr"}; int v = P.fr >= 60; if (gl::choice(names, 2, &v)) set_frame_rate(v ? 60 : 30); }
@@ -405,6 +420,13 @@ static void page_display(void) {
 		if (gl::choice(names, 3, &v)) { settings_set_str("hud_layout", ids[v]); settings_save(); }
 		ImGui::EndDisabled();
 	}
+	gl::row("Menu size", "The size of this menu and the overlay's cards and messages. Automatic follows the window.");
+	{	static const float ks[3] = {0.85f, 1.0f, 1.2f}; static const char *const names[3] = {"Small##ms", "Automatic##ms", "Large##ms"};
+		const float k = (float)settings_float("menu_size", 1.0); int v = k < 0.95f ? 0 : k > 1.05f ? 2 : 1;
+		if (gl::choice(names, 3, &v)) { settings_set_float("menu_size", ks[v]); settings_save(); }
+	}
+	gl::row("When the window loses focus", "Keep running, or pause until you come back to the game's window.");
+	{ static const char *const names[2] = {"Keep running##fp", "Pause##fp"}; int v = settings_int("focus_pause", 0) != 0; if (gl::choice(names, 2, &v)) { settings_set_int("focus_pause", v); settings_save(); } }
 	gl::rows_end();
 }
 /* the GPU line under the presets: this PC's last measurement (the auto-pick's, presets.c), projected to the scale now picked */
@@ -523,15 +545,56 @@ static void page_graphics(void) {
 		}
 		gl::rows_end();
 	}
+	ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.4f));
+	if (ImGui::Button("Restore graphics defaults")) {   /* (High, the bloom and brightness as the game has them) */
+		gfx_preset_apply(GFX_PRESET_HIGH); settings_set_int("bloom", 1); settings_set_float("bloom_strength", 1.0); settings_set_float("brightness", 1.0); settings_save();
+	}
+	if (ImGui::IsItemHovered()) gl::desc_offer("Restore graphics defaults", "The High preset, with Bloom and Brightness at 100%: the game as it shipped, at 4\xc3\x97.", "", false);
 }
 static void page_audio(void) {
 	prefs_load();
 	if (!gl::rows_begin("audio")) return;
 	gl::row("Volume", "Everything the game plays.");
 	{ float pct = P.vol * 100.0f; if (gl::slider("##vol", &pct, 0.0f, 100.0f, "%.0f%%")) set_volume(pct / 100.0f); }
+	gl::row("Mute in the background", "Silence while another window has the focus.");
+	{ bool on = settings_int("focus_mute", 0) != 0; if (gl::toggle("fm", &on)) { settings_set_int("focus_mute", on ? 1 : 0); settings_save(); } }
+	gl::row("Audio latency", "Low: the sound closest to the picture (the Vita's own double buffer). Raise it only if you hear crackling on a busy PC.");
+	{	static const char *const names[3] = {"Low##al", "Medium##al", "High##al"};
+		int v = settings_int("audio_buffers", 1) - 1; v = v < 0 ? 0 : v > 2 ? 2 : v;
+		if (gl::choice(names, 3, &v)) { settings_set_int("audio_buffers", v + 1); settings_save(); }
+	}
+	gl::row("Sound delay trim", "For a TV or receiver that delays sound, or the opposite: moves the sound against the picture. The automatic sync stays on; this adds to it.");
+	{	float ms = (float)settings_int("audio_sync_trim_ms", 0);
+		if (gl::slider("##trim", &ms, -100.0f, 100.0f, "%+.0f ms")) { settings_set_int("audio_sync_trim_ms", (int)lroundf(ms / 5) * 5); settings_save(); }
+	}
 	gl::rows_end();
+	ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.4f));
+	if (ImGui::Button("Restore audio defaults")) {
+		set_volume(1.0f); settings_set_int("focus_mute", 0); settings_set_int("audio_buffers", 1); settings_set_int("audio_sync_trim_ms", 0); settings_save();
+	}
+}
+/* the last game frames' times as a line over the 60 fps mark (the frames before the menu paused the game) */
+static void frame_graph(void) {
+	static float ms[512]; const int n = metrics_frame_times(ms, 512);
+	const float w = ImGui::GetContentRegionAvail().x, h = ImGui::GetFontSize() * 4.0f; ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + w, a.y + h);
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	dl->AddRectFilled(a, b, gl::col(gl::L().gauge_bg)); dl->AddRect(a, b, gl::col(gl::L().rim));
+	const float top = 50.0f;   /* ms at the top edge: 20 fps */
+	auto Y = [&](float v) { return b.y - (v > top ? top : v) / top * h; };
+	const float y60 = Y(1000.0f / 60.0f), y30 = Y(1000.0f / 30.0f);
+	dl->AddLine(ImVec2(a.x, y60), ImVec2(b.x, y60), gl::col(gl::L().gauge, 0.5f)); dl->AddLine(ImVec2(a.x, y30), ImVec2(b.x, y30), gl::col(gl::L().select, 0.4f));
+	dl->AddText(nullptr, ImGui::GetFontSize() * 0.75f, ImVec2(a.x + 4, y60 - ImGui::GetFontSize() * 0.8f), gl::col(gl::L().muted), "60 fps");
+	dl->AddText(nullptr, ImGui::GetFontSize() * 0.75f, ImVec2(a.x + 4, y30 - ImGui::GetFontSize() * 0.8f), gl::col(gl::L().muted), "30 fps");
+	float worst = 0, sum = 0;
+	for (int i = 1; i < n; i++) dl->AddLine(ImVec2(b.x - w * (n - i) / 511.0f, Y(ms[i - 1])), ImVec2(b.x - w * (n - 1 - i) / 511.0f, Y(ms[i]))   /* (the newest at the right edge) */, gl::col(ms[i] > 1000.0f / 50 ? gl::L().red : gl::L().title), 1.5f);
+	for (int i = 0; i < n; i++) { sum += ms[i]; if (ms[i] > worst) worst = ms[i]; }
+	ImGui::Dummy(ImVec2(w, h));
+	if (n) ImGui::TextDisabled("%d frames: average %.1f ms, worst %.1f ms", n, sum / n, worst);
 }
 static void page_performance(void) {
+	gl::group("Frame times", "the last frames before the menu");
+	frame_graph();
+	ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.3f));
 	if (!gl::rows_begin("perf")) return;
 	gl::row("On-screen stats", "Frame rate and timings drawn over the game. F1 cycles them.");
 	{ static const char *const names[3] = {"Off##osd", "FPS##osd", "Full##osd"}; int lvl = metrics_osd_level(); if (gl::choice(names, 3, &lvl)) set_osd(lvl); }
@@ -712,6 +775,10 @@ static void page_controls(void) {
 		}
 		gl::row("Touch cursor speed", "Hold the shoulder pair that isn't L and R, and move a stick: the cursor is a finger on the touch screen (Cross, L or R presses). Move both sticks for two fingers.");
 		ImGui::SetNextItemWidth(-FLT_MIN); if (gl::slider("##tcs", &P.tcs, 0.25f, 3.0f, "%.2f×")) set_tcs(P.tcs);
+		gl::row("Stick dead zone", "How far a stick moves before the game sees it. 0% is the game's own; raise it for a worn stick that drifts.");
+		{	float dz = (float)settings_float("stick_deadzone", 0.0) * 100.0f;
+			if (gl::slider("##sdz", &dz, 0.0f, 40.0f, "%.0f%%")) { settings_set_float("stick_deadzone", dz / 100.0f); settings_save(); }
+		}
 		gl::rows_end();
 	}
 	section_label("Motion");
@@ -943,8 +1010,9 @@ static void open_page(int tab) { g_select_tab = tab; overlay_open(); }
 
 /* Size host panels from the usable viewport, including short
  * windows and fullscreen. The game renders its own UI at its usual scale. */
-static float panel_scale(float width, float height) {
-	return fmaxf(0.78f, fminf(1.55f, fminf(width / 960.0f, height / 544.0f)));
+static float menu_k(void) { const float k = (float)settings_float("menu_size", 1.0); return k < 0.7f ? 0.7f : k > 1.5f ? 1.5f : k; }   /* settings "menu_size" (the Display page) */
+static float panel_scale(float width, float height) {   /* times settings "menu_size" (0.85 small, 1 automatic, 1.2 large: the Display page) */
+	return fmaxf(0.78f, fminf(1.55f, fminf(width / 960.0f, height / 544.0f))) * menu_k();
 }
 struct PanelStyle {
 	explicit PanelStyle(float scale) {
@@ -1216,7 +1284,7 @@ static void menu_help(void) {
 /* the bar: a window the width of the display, exactly one menu-bar high, parked above the top edge by
  * (1 - vis) of its height -- the slide. Its menus are ImGui popups below it. */
 static void build_bar(float w) {
-	const gl::Scope gs(g_menu_font, ImGui::GetFontSize() * (g_menu_font ? 1.15f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
+	const gl::Scope gs(g_menu_font, menu_k() * ImGui::GetFontSize() * (g_menu_font ? 1.15f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
 	const float h = ImGui::GetFrameHeight();
 	g_bar_h = h;
 	const float e = g_bar_vis * g_bar_vis * (3.0f - 2.0f * g_bar_vis);   /* smoothstep: eases in and out */
@@ -1340,7 +1408,7 @@ static void build_slot_labels(float hgt) {
 }
 static void build_toasts(float w, float hgt, double t) {
 	(void)hgt;
-	ImFont *font = g_menu_font ? g_menu_font : ImGui::GetFont(); const float fs = ImGui::GetFontSize() * (w >= 1000 ? 2.0f : 1.0f) * (g_menu_font ? 1.15f : 1.0f);   /* (the game's font; the bitmap one at integer multiples stays crisp) */
+	ImFont *font = g_menu_font ? g_menu_font : ImGui::GetFont(); const float fs = ImGui::GetFontSize() * (w >= 1000 ? 2.0f : 1.0f) * (g_menu_font ? 1.15f : 1.0f) * menu_k();   /* (the game's font; the bitmap one at integer multiples stays crisp) */
 	const float pad = fs * 0.75f, edge = fs * 0.3f, cap_pad = fs * 0.3f, space = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, " ").x, lh = fs * 1.35f;
 	const float maxw = fmaxf(w / 3.0f, fs * 18.0f);
 	float y = fs * 0.75f + g_bar_h * g_bar_vis;
@@ -2090,7 +2158,7 @@ static void build_intro(void) {
 	snprintf(kbm, sizeof kbm, "Hold %s and click to touch the screen. Right-click instead to touch the rear pad.", alt);
 	snprintf(padb, sizeof padb, "Hold %s and steer the cursor with a stick, then press %s to touch. %s does the same on the rear pad.%s", pl, pa, pr, tp ? " The touchpad works too." : "");
 	const struct { const char *name, *how; } devs[3] = {{"Keyboard and mouse", kbm}, {"Controller", padb}, {"Touch screen", "Touch the picture, as you would the Vita's own screen."}};
-	const gl::Scope gs(g_menu_font, ImGui::GetFontSize());   /* (at the system face's size: the card's three rows fill a 544-high window) */
+	const gl::Scope gs(g_menu_font, menu_k() * ImGui::GetFontSize());   /* (at the system face's size: the card's three rows fill a 544-high window) */
 	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();
 	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), gl::col(gl::L().dim));   /* (the paused game, dimmed behind it) */
 	const float cw = fminf(vp->Size.x - 2 * em, 38 * em);
@@ -2155,7 +2223,7 @@ static void build_prep(void) {
 		if (ps == 3) overlay_toast_titled("Shaders ready", "Built for this computer: no more pauses to build them.", 4.0);
 		return;
 	}
-	const gl::Scope gs(g_menu_font, ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
+	const gl::Scope gs(g_menu_font, menu_k() * ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
 	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();
 	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), gl::col(gl::L().dim));   /* (the paused game, dimmed behind it) */
 	const float cw = fminf(vp->Size.x - 2 * em, 30 * em);
@@ -2194,7 +2262,7 @@ static void layout_choose(int v) {
 	g_open = false; g_paused = false; apply_pause();
 }
 static void build_layout(void) {
-	const gl::Scope gs(g_menu_font, ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
+	const gl::Scope gs(g_menu_font, menu_k() * ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
 	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();
 	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), gl::col(gl::L().dim));
 	const float cw = fminf(vp->Size.x - 2 * em, 34 * em);
@@ -2234,7 +2302,7 @@ extern "C" int overlay_layout_ask(void) {   /* (the game's thread) */
 }
 /* ---- the quit card (this file's header) */
 static void build_quit(void) {
-	const gl::Scope gs(g_menu_font, ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
+	const gl::Scope gs(g_menu_font, menu_k() * ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
 	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();
 	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), gl::col(gl::L().dim));
 	const char *game = std::getenv("RECOMP_GAME_NAME"); char title[160];
