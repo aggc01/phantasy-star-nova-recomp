@@ -445,7 +445,7 @@ static void page_graphics(void) {
 			const bool foc = ImGui::IsItemFocused() && GImGui->NavCursorVisible, hov = ImGui::IsItemHovered();
 			ImGui::PopID();
 			gl::frame(dl, a, b, gl::col(on ? gl::L().select_fill : hov ? gl::L().box : gl::L().fill), h * 0.2f, on || foc ? gl::col(gl::L().select) : 0);
-			if (on || foc) dl->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), gl::col(gl::L().select, foc ? 1.0f : 0.6f), 0, 0, foc ? 2.0f : 1.0f);
+			if (on || foc) dl->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), gl::col(gl::L().select, foc ? 1.0f : 0.6f), 0, foc ? 2.0f : 1.0f);
 			const float fs = ImGui::GetFontSize(); const ImU32 tc = gl::col(id < 0 && !on ? gl::L().muted : on ? gl::L().select : gl::L().text);
 			dl->AddText(ImVec2(a.x + fs * 0.5f, a.y + fs * 0.35f), tc, gfx_preset_name(id));
 			dl->PushClipRect(a, b, true);
@@ -630,7 +630,7 @@ static void page_game(void) {
 				else snprintf(c2, sizeof c2, st.dht_nodes ? "Reaching the internet (%d DHT nodes)" : "Reaching the internet", st.dht_nodes);
 			}
 			gl::row("Online now", st.clash ? "Another player in this game has your online name: you get two digits after it from the next start." : nullptr);
-			ImGui::TextUnformatted(a); if (b[0]) { ImGui::PushStyleColor(ImGuiCol_Text, ui::muted); ImGui::TextUnformatted(b); ImGui::TextUnformatted(c2); ImGui::PopStyleColor(); }
+			ImGui::TextUnformatted(a); if (b[0]) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextUnformatted(b); ImGui::TextUnformatted(c2); ImGui::PopStyleColor(); }
 		}
 		static char oid[32], srv[128]; static int loaded;
 		if (!loaded) { loaded = 1; settings_str("online_id", "", oid, sizeof oid); for (const char *tag : {"ntv_", "nativ_", "ativ_"}) if (!strncasecmp(oid, tag, strlen(tag))) { memmove(oid, oid + strlen(tag), strlen(oid) - strlen(tag) + 1); break; } oid[10] = 0; settings_str("private_server", "", srv, sizeof srv); }
@@ -640,7 +640,7 @@ static void page_game(void) {
 			int ok = 1, n = (int)strlen(oid);
 			for (int i = 0; i < n; i++) if (!isalnum((unsigned char)oid[i]) && oid[i] != '-' && oid[i] != '_') ok = 0;
 			if (ImGui::IsItemDeactivatedAfterEdit() && ok) { settings_set_str("online_id", oid); settings_save(); }
-			if (!ok) { ImGui::PushStyleColor(ImGuiCol_Text, ui::muted); ImGui::TextUnformatted("Not saved: letters, digits, '-' or '_' only"); ImGui::PopStyleColor(); }
+			if (!ok) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextUnformatted("Not saved: letters, digits, '-' or '_' only"); ImGui::PopStyleColor(); }
 		}
 		if (game_option("private_server")) {   /* (a game whose online needs its makers' servers) */
 			gl::row("Private server", "The community server that stands in for the game's own (host, or host:port). Empty: the game's own, long offline.");
@@ -654,7 +654,7 @@ static void section_label(const char *s) { gl::group(s); }
 static void reference_table(const char *id, int (*count)(void), void (*row)(int, const char **, const char **, const char **)) {
 	if (!ImGui::BeginTable(id, 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) return;
 	ImGui::TableSetupColumn("Action"); ImGui::TableSetupColumn("Keyboard and mouse"); ImGui::TableSetupColumn("Controller");
-	ImGui::PushStyleColor(ImGuiCol_Text, ui::muted); ImGui::TableHeadersRow(); ImGui::PopStyleColor();
+	ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TableHeadersRow(); ImGui::PopStyleColor();
 	for (int i = 0, n = count(); i < n; i++) {
 		const char *a, *k, *p; row(i, &a, &k, &p);
 		ImGui::TableNextRow();
@@ -740,13 +740,13 @@ static void page_controls(void) {
 	section_label("Keys");
 	if (ImGui::BeginTable("kbbinds", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
 		ImGui::TableSetupColumn("Action"); ImGui::TableSetupColumn("Key"); ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
-		ImGui::PushStyleColor(ImGuiCol_Text, ui::muted); ImGui::TableHeadersRow(); ImGui::PopStyleColor();
+		ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TableHeadersRow(); ImGui::PopStyleColor();
 		for (int i = 0, n = window_kb_count(); i < n; i++) {
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(window_kb_label(i));
 			ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding();
 			const char *k = window_kb_key_name(i);
-			if (g_rebind == i) ImGui::TextColored(ui::accent, "Press a key…"); else ui::chip(k && *k ? k : "none", ui::text);
+			if (g_rebind == i) ImGui::TextColored(gl::L().title, "Press a key…"); else ui::chip(k && *k ? k : "none", gl::L().text);
 			ImGui::TableNextColumn(); ImGui::PushID(i); if (ImGui::Button("Change")) g_rebind = i; ImGui::PopID();
 		}
 		ImGui::EndTable();
@@ -770,7 +770,7 @@ static void page_help(void) {
 	int v = SDL_GetVersion();
 	ImGui::TextDisabled("%s  ·  Dear ImGui %s  ·  SDL %d.%d.%d", title && *title ? title : "unknown title", IMGUI_VERSION, SDL_VERSIONNUM_MAJOR(v), SDL_VERSIONNUM_MINOR(v), SDL_VERSIONNUM_MICRO(v));
 	ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.3f));
-	ui::muted_wrapped("The menu bar: move the mouse to the top edge of the window (or tap the tab there). This menu: F10, or the PS button; the game pauses while it's up.");
+	gl::muted_wrapped("The menu bar: move the mouse to the top edge of the window (or tap the tab there). This menu: F10, or the PS button; the game pauses while it's up.");
 }
 
 /* ---- the Saves page (save_backups.c has the why): copies of the game's own save, kept outside the game, to get back to
@@ -790,7 +790,7 @@ static void save_words(const SaveBackup &b) {   /* the game's own words for a sa
 	char t[400]; t[0] = 0;
 	if (b.detail[0]) std::snprintf(t, sizeof t, "%s", nova_save_detail(b.detail, en).c_str());
 	if (b.year) { size_t k = std::strlen(t); std::snprintf(t + k, sizeof t - k, "%ssaved %04d-%02d-%02d %02d:%02d", k ? "  ·  " : "", b.year, b.month, b.day, b.hour, b.minute); }
-	if (t[0]) { ImGui::PushStyleColor(ImGuiCol_Text, ui::muted); ImGui::TextWrapped("%s", t); ImGui::PopStyleColor(); }
+	if (t[0]) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextWrapped("%s", t); ImGui::PopStyleColor(); }
 }
 /* ---- Import a Vita save (save_import.c has the why): a save exported decrypted on the Vita (VitaShell's Open decrypted,
  * Vita Save Manager, Apollo), as its folder or a ZIP. Chosen with the system's file dialog (or a pasted path), checked
@@ -814,7 +814,7 @@ static void import_section(void) {
 	const float em = ImGui::GetFontSize();
 	{ std::lock_guard<std::mutex> g(g_imp_lock); if (g_imp_new) { g_imp_new = false; std::snprintf(g_imp_path, sizeof g_imp_path, "%s", g_imp_picked); imp_check(); } }
 	section_label("Import a PS Vita save");
-	ui::muted_wrapped("Bring your Phantasy Star Nova save over from a PS Vita. On the Vita, export the save decrypted (VitaShell: go to "
+	gl::muted_wrapped("Bring your Phantasy Star Nova save over from a PS Vita. On the Vita, export the save decrypted (VitaShell: go to "
 	                  "ux0:user/00/savedata, select PCSG00351, Triangle, Open decrypted, then copy the folder to the PC; or a decrypted "
 	                  "backup from Vita Save Manager or Apollo Save Tool). Choose that folder or a ZIP of it here.");
 	if (gl::rows_begin("saveimport")) {
@@ -826,7 +826,7 @@ static void import_section(void) {
 		if (ImGui::InputTextWithHint("##imppath", "or paste the folder's path", g_imp_path, sizeof g_imp_path, ImGuiInputTextFlags_EnterReturnsTrue)) imp_check();
 		if (ImGui::IsItemDeactivatedAfterEdit()) imp_check();
 		if (g_imp_state) {
-			ImGui::PushStyleColor(ImGuiCol_Text, g_imp_state > 0 ? ui::accent : ui::error); ImGui::TextWrapped("%s", g_imp_msg); ImGui::PopStyleColor();
+			ImGui::PushStyleColor(ImGuiCol_Text, g_imp_state > 0 ? gl::L().title : gl::L().red); ImGui::TextWrapped("%s", g_imp_msg); ImGui::PopStyleColor();
 			if (g_imp_state > 0) {
 				const bool en = nova_title() && nova_save_english();
 				for (int i = 0; i < 3; i++) if ((g_imp_info.slots >> i) & 1) {
@@ -842,8 +842,8 @@ static void import_section(void) {
 		if (!ImGui::IsPopupOpen("##impask")) ImGui::OpenPopup("##impask");
 		ImGui::SetNextWindowSize(ImVec2(em * 26, 0));
 		if (ImGui::BeginPopupModal("##impask", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
-			ui::heading("Import this Vita save?", em * 1.15f);
-			ui::muted_wrapped("It replaces the game's save now, which is backed up first (you can restore it from the list below). "
+			gl::card_title("Import this Vita save?", em * 1.15f);
+			gl::muted_wrapped("It replaces the game's save now, which is backed up first (you can restore it from the list below). "
 			                  "Then quit and start the game again, and load it with Continue.");
 			ImGui::Dummy(ImVec2(0, em * 0.3f));
 			if (gl::primary_button("Import")) {
@@ -862,7 +862,7 @@ static void page_saves(void) {
 	{ static int last = -10; const int f = ImGui::GetFrameCount(); if (f != last + 1) g_nbk = -1; last = f; }   /* not drawn last frame (the page or the menu just opened): scan again */
 	if (g_nbk < 0) backups_rescan();
 	/* Put the actions and current save above the backup history. */
-	ui::muted_wrapped("Create a copy of your current game saves. Restoring a backup first copies the saves it replaces.");
+	gl::muted_wrapped("Create a copy of your current game saves. Restoring a backup first copies the saves it replaces.");
 	if (gl::rows_begin("savenow")) {
 		gl::row("Current save");
 		if (g_bk_have) save_words(g_bk_cur); else ImGui::TextDisabled("No save yet");
@@ -883,7 +883,7 @@ static void page_saves(void) {
 	else if (ImGui::BeginTable("backups", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
 		ImGui::TableSetupColumn("Backup", ImGuiTableColumnFlags_WidthStretch, 1.0f); ImGui::TableSetupColumn("The game's save", ImGuiTableColumnFlags_WidthStretch, 1.3f);
 		ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
-		ImGui::PushStyleColor(ImGuiCol_Text, ui::muted); ImGui::TableHeadersRow(); ImGui::PopStyleColor();
+		ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TableHeadersRow(); ImGui::PopStyleColor();
 		for (int i = 0; i < g_nbk; i++) {
 			ImGui::PushID(i);
 			ImGui::TableNextRow();
@@ -891,27 +891,27 @@ static void page_saves(void) {
 			ImGui::TableNextColumn(); save_words(g_bk[i]);
 			ImGui::TableNextColumn();
 			if (ImGui::Button("Restore")) { g_bk_ask = i; g_bk_ask_op = 1; }
-			ImGui::SameLine(); ImGui::PushStyleColor(ImGuiCol_Text, ui::error); if (ImGui::Button("Delete")) { g_bk_ask = i; g_bk_ask_op = 2; } ImGui::PopStyleColor();
+			ImGui::SameLine(); ImGui::PushStyleColor(ImGuiCol_Text, gl::L().red); if (ImGui::Button("Delete")) { g_bk_ask = i; g_bk_ask_op = 2; } ImGui::PopStyleColor();
 			ImGui::PopID();
 		}
 		ImGui::EndTable();
 	}
-	if (g_bk_msg[0]) { ImGui::Dummy(ImVec2(0, em * 0.3f)); ImGui::PushStyleColor(ImGuiCol_Text, g_bk_err ? ui::error : ui::accent); ImGui::TextWrapped("%s", g_bk_msg); ImGui::PopStyleColor(); }
+	if (g_bk_msg[0]) { ImGui::Dummy(ImVec2(0, em * 0.3f)); ImGui::PushStyleColor(ImGuiCol_Text, g_bk_err ? gl::L().red : gl::L().title); ImGui::TextWrapped("%s", g_bk_msg); ImGui::PopStyleColor(); }
 	if (g_nbk > 0) {
 		char path[1024]; save_backups_dir(path, sizeof path);
 		ImGui::Dummy(ImVec2(0, em * 0.3f));
 		ImGui::TextDisabled("Backup folder");
-		ui::muted_wrapped(path);
+		gl::muted_wrapped(path);
 	}
 	if (g_bk_ask >= 0 && g_bk_ask < g_nbk) {   /* the confirmation, a modal over the menu */
 		if (!ImGui::IsPopupOpen("##bkask")) ImGui::OpenPopup("##bkask");
 		ImGui::SetNextWindowSize(ImVec2(em * 26, 0));
 		if (ImGui::BeginPopupModal("##bkask", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
 			const SaveBackup &b = g_bk[g_bk_ask];
-			ui::heading(g_bk_ask_op == 1 ? "Restore this backup?" : "Delete this backup?", em * 1.15f);
+			gl::card_title(g_bk_ask_op == 1 ? "Restore this backup?" : "Delete this backup?", em * 1.15f);
 			ImGui::TextWrapped("%s", b.name); save_words(b);
 			ImGui::Dummy(ImVec2(0, em * 0.3f));
-			ui::muted_wrapped(g_bk_ask_op == 1 ? "It takes the place of the game's save now, which is backed up first. Then load it in the game."
+			gl::muted_wrapped(g_bk_ask_op == 1 ? "It takes the place of the game's save now, which is backed up first. Then load it in the game."
 			                                   : "This backup's files are removed. It can't be undone.");
 			ImGui::Dummy(ImVec2(0, em * 0.3f));
 			if (gl::primary_button(g_bk_ask_op == 1 ? "Restore" : "Delete")) {
@@ -1040,7 +1040,7 @@ static void build_ui(void) {
 			ImGui::PopID();
 			gl::frame(nl, a, b, gl::col(on ? L.band_b : hov ? L.box : L.fill), 0);
 			if (on) nl->AddRectFilled(ImVec2(a.x, a.y + 5 * s), ImVec2(a.x + 3 * s, b.y - 5 * s), gl::col(L.title));
-			if (foc) nl->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), gl::col(L.select), 0, 0, 2.0f);
+			if (foc) nl->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), gl::col(L.select), 0, 2.0f);
 			const ImVec2 ts = ImGui::CalcTextSize(g_tab_names[i]);
 			nl->AddText(ImVec2(compact ? (a.x + b.x - ts.x) * 0.5f : a.x + 12 * s, a.y + (row_h - ts.y) * 0.5f), gl::col(on ? L.title : L.text), g_tab_names[i]);
 			if (!compact) ImGui::Dummy(ImVec2(0, 1 * s));
@@ -1216,6 +1216,7 @@ static void menu_help(void) {
 /* the bar: a window the width of the display, exactly one menu-bar high, parked above the top edge by
  * (1 - vis) of its height -- the slide. Its menus are ImGui popups below it. */
 static void build_bar(float w) {
+	const gl::Scope gs(g_menu_font, ImGui::GetFontSize() * (g_menu_font ? 1.15f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
 	const float h = ImGui::GetFrameHeight();
 	g_bar_h = h;
 	const float e = g_bar_vis * g_bar_vis * (3.0f - 2.0f * g_bar_vis);   /* smoothstep: eases in and out */
@@ -1225,7 +1226,7 @@ static void build_bar(float w) {
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-	const ImVec4 bg = ui::with_alpha(ui::surface, 0.96f);
+	const ImVec4 bg = gl::alpha(gl::L().band_a, 0.97f);
 	ImGui::PushStyleColor(ImGuiCol_WindowBg, bg);
 	ImGui::PushStyleColor(ImGuiCol_MenuBarBg, bg);
 	const ImGuiWindowFlags fl = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
@@ -1245,6 +1246,7 @@ static void build_bar(float w) {
 		ImGui::PopStyleVar(2);
 		ImGui::EndMenuBar();
 	}
+	if (open) { ImGuiWindow *bw = ImGui::GetCurrentWindow(); bw->DrawList->AddLine(ImVec2(0, bw->Pos.y + h - 1), ImVec2(w, bw->Pos.y + h - 1), gl::col(gl::L().rim_lit)); }
 	ImGui::End();
 	ImGui::PopStyleColor(2);
 }
@@ -1267,9 +1269,9 @@ static void build_tab(float w, double t) {
 		 * THICKNESS, flags): flags passed in the thickness slot draw a 192-px-thick outline (a star burst). */
 		ImDrawList *dl = ImGui::GetForegroundDrawList();
 		const ImVec2 p0 = ImGui::GetItemRectMin(), p1 = ImGui::GetItemRectMax();
-		dl->AddRectFilled(p0, p1, IM_COL32(30, 30, 36, (int)(g_tab_a * (hov ? 240 : 190))), 6.0f, ImDrawFlags_RoundCornersBottom);
-		dl->AddRect(p0, p1, IM_COL32(255, 255, 255, (int)(g_tab_a * 60)), 6.0f, 1.0f, ImDrawFlags_RoundCornersBottom);
-		const ImU32 c = IM_COL32(230, 230, 240, (int)(g_tab_a * 235));
+		dl->AddRectFilled(p0, p1, gl::col(hov ? gl::L().select_fill : gl::L().box, g_tab_a), 0.0f);
+		dl->AddRect(p0, p1, gl::col(gl::L().rim_lit, g_tab_a), 0.0f, 1.0f);
+		const ImU32 c = gl::col(gl::L().title, g_tab_a);
 		const float cx = (p0.x + p1.x) * 0.5f, cy = p0.y + th * 0.3f;
 		dl->AddLine(ImVec2(cx - 6, cy), ImVec2(cx, cy + 5), c, 2.0f);
 		dl->AddLine(ImVec2(cx, cy + 5), ImVec2(cx + 6, cy), c, 2.0f);
@@ -1338,7 +1340,7 @@ static void build_slot_labels(float hgt) {
 }
 static void build_toasts(float w, float hgt, double t) {
 	(void)hgt;
-	ImFont *font = ImGui::GetFont(); const float fs = ImGui::GetFontSize() * (w >= 1000 ? 2.0f : 1.0f);   /* (the bitmap font: integer multiples stay crisp) */
+	ImFont *font = g_menu_font ? g_menu_font : ImGui::GetFont(); const float fs = ImGui::GetFontSize() * (w >= 1000 ? 2.0f : 1.0f) * (g_menu_font ? 1.15f : 1.0f);   /* (the game's font; the bitmap one at integer multiples stays crisp) */
 	const float pad = fs * 0.75f, edge = fs * 0.3f, cap_pad = fs * 0.3f, space = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, " ").x, lh = fs * 1.35f;
 	const float maxw = fmaxf(w / 3.0f, fs * 18.0f);
 	float y = fs * 0.75f + g_bar_h * g_bar_vis;
@@ -1359,34 +1361,35 @@ static void build_toasts(float w, float hgt, double t) {
 		const float cw = widest + 2 * pad + edge, ch = (q.title[0] ? lh : 0) + lines * lh + 2 * pad - (lh - fs);
 		const float x0 = w - fs * 0.75f - cw + (1 - in) * fs * 1.5f;
 		const ImVec2 p0(x0, y), p1(x0 + cw, y + ch);
-		dl->AddRectFilled(p0, p1, IM_COL32(18, 20, 26, (int)(a * 235)), fs * 0.4f);
-		dl->AddRectFilled(p0, ImVec2(p0.x + edge, p1.y), IM_COL32(255, 186, 72, (int)(a * 255)), fs * 0.4f, ImDrawFlags_RoundCornersLeft);
-		dl->AddRect(p0, p1, IM_COL32(255, 255, 255, (int)(a * 40)), fs * 0.4f);
+		gl::card(dl, p0, p1, a);   /* (the game's frame: game_look.h) */
+		dl->AddRectFilled(p0, ImVec2(p0.x + edge, p1.y), gl::col(gl::L().title, a));
+		dl->AddLine(ImVec2(p0.x, p0.y + 1), ImVec2(p1.x, p0.y + 1), gl::col(gl::L().rim_hi, a), 2.0f);
 		float cy = y + pad, cx = x0 + edge + pad;
-		if (q.title[0]) { dl->AddText(font, fs, ImVec2(cx, cy), IM_COL32(255, 196, 92, (int)(a * 255)), q.title); cy += lh; }
+		if (q.title[0]) { dl->AddText(font, fs, ImVec2(cx, cy), gl::col(gl::L().title, a), q.title); cy += lh; }
 		for (int k = 0; k < nt; k++) {
 			if (tok[k].brk) continue;
 			const ImVec2 at(cx + tx[k], cy + ty_line[k] * lh);
 			if (tok[k].key) {   /* a key cap */
-				dl->AddRectFilled(ImVec2(at.x, at.y - fs * 0.12f), ImVec2(at.x + tok[k].w, at.y + fs * 1.12f), IM_COL32(58, 62, 74, (int)(a * 255)), fs * 0.2f);
-				dl->AddRect(ImVec2(at.x, at.y - fs * 0.12f), ImVec2(at.x + tok[k].w, at.y + fs * 1.12f), IM_COL32(150, 156, 172, (int)(a * 255)), fs * 0.2f);
-				dl->AddText(font, fs, ImVec2(at.x + cap_pad, at.y), IM_COL32(255, 255, 255, (int)(a * 255)), tok[k].s, tok[k].s + tok[k].n);
-			} else dl->AddText(font, fs, at, IM_COL32(232, 234, 240, (int)(a * 255)), tok[k].s, tok[k].s + tok[k].n);
+				dl->AddRectFilled(ImVec2(at.x, at.y - fs * 0.12f), ImVec2(at.x + tok[k].w, at.y + fs * 1.12f), gl::col(gl::L().btn, a), fs * 0.2f);
+				dl->AddRect(ImVec2(at.x, at.y - fs * 0.12f), ImVec2(at.x + tok[k].w, at.y + fs * 1.12f), gl::col(gl::L().rim_lit, a), fs * 0.2f);
+				dl->AddText(font, fs, ImVec2(at.x + cap_pad, at.y), gl::col(gl::L().btn_ink, a), tok[k].s, tok[k].s + tok[k].n);
+			} else dl->AddText(font, fs, at, gl::col(gl::L().text, a), tok[k].s, tok[k].s + tok[k].n);
 		}
 		y = p1.y + fs * 0.5f;
 	}
 }
 /* Game > Pause (not the menu): the picture stays, with this over it */
 static void build_pause_banner(float w, float hgt) {
-	ImFont *font = ImGui::GetFont(); const float fs = ImGui::GetFontSize() * 2.0f;
+	ImFont *font = g_menu_font ? g_menu_font : ImGui::GetFont(); const float fs = ImGui::GetFontSize() * 2.0f;
 	static const char l1[] = "PAUSED", l2[] = "Game > Resume in the menu bar (mouse to the top), or F10";
 	const ImVec2 s1 = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, l1), s2 = font->CalcTextSizeA(fs * 0.5f, FLT_MAX, 0.0f, l2);
 	const float pad = 12, bw = fmaxf(s1.x, s2.x) + 2 * pad, bh = s1.y + s2.y + 3 * pad;
 	const ImVec2 p0(w * 0.5f - bw * 0.5f, hgt * 0.5f - bh * 0.5f), p1(p0.x + bw, p0.y + bh);
 	ImDrawList *dl = ImGui::GetBackgroundDrawList();   /* (under the bar's menus, like the HUD) */
-	dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 170), 8.0f);
-	dl->AddText(font, fs, ImVec2(w * 0.5f - s1.x * 0.5f, p0.y + pad), IM_COL32(255, 255, 255, 255), l1);
-	dl->AddText(font, fs * 0.5f, ImVec2(w * 0.5f - s2.x * 0.5f, p0.y + 2 * pad + s1.y), IM_COL32(205, 205, 215, 255), l2);
+	gl::card(dl, p0, p1, 0.94f);
+	dl->AddLine(ImVec2(p0.x, p0.y + 1), ImVec2(p1.x, p0.y + 1), gl::col(gl::L().rim_hi), 2.0f);
+	dl->AddText(font, fs, ImVec2(w * 0.5f - s1.x * 0.5f, p0.y + pad), gl::col(gl::L().title), l1);
+	dl->AddText(font, fs * 0.5f, ImVec2(w * 0.5f - s2.x * 0.5f, p0.y + 2 * pad + s1.y), gl::col(gl::L().muted), l2);
 }
 /* the HUD while the menu is closed: the touch markers (window.c's gamepad touch) and the performance overlay
  * (metrics.c's F1 lines) -- no window, no input, the foreground draw list only */
@@ -1509,10 +1512,10 @@ static bool name_key_grid(NameEditor &editor, bool select) {
 			const bool focused = editor.row == row && (action ? editor.col / 2 : editor.col) == i;
 			ImGui::PushID(row * 10 + i);
 			if (focused) {
-				ImGui::PushStyleColor(ImGuiCol_Button, ui::accent);
-				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ui::accent_hi);
-				ImGui::PushStyleColor(ImGuiCol_ButtonActive, ui::accent);
-				ImGui::PushStyleColor(ImGuiCol_Text, ui::accent_ink);
+				ImGui::PushStyleColor(ImGuiCol_Button, gl::L().select);
+				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, gl::L().select);
+				ImGui::PushStyleColor(ImGuiCol_ButtonActive, gl::L().select);
+				ImGui::PushStyleColor(ImGuiCol_Text, gl::L().btn_ink);
 			}
 			char ch = action ? 0 : (editor.symbols ? symbols : letters)[row][i];
 			if (!editor.symbols && editor.upper && ch >= 'a' && ch <= 'z') ch -= 'a' - 'A';
@@ -1564,16 +1567,16 @@ static void build_name_editor(float w, float h) {
 	/* Match the other host dialogs and keep the name above the keys. */
 	const float scale = panel_scale(w, h);
 	const PanelStyle style(scale);
+	const gl::Scope gs(g_menu_font, ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
 	ImGui::SetNextWindowPos(ImVec2(w / 2, h / 2), ImGuiCond_Always, ImVec2(.5f, .5f));
 	ImGui::SetNextWindowSize(ImVec2(fminf(w - 16, (editor.pad ? 600 : 460) * scale), 0), ImGuiCond_Always);
 	if (opened) ImGui::SetNextWindowFocus();
 	ImGui::Begin("##character-name-dialog", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
 		ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
-	ui::heading("Character name", 22 * scale);
-	ImGui::Separator();
+	gl::card_title("Character name", 22 * scale);
 	bool confirm = false, cancel = false;
 	if (editor.pad) {
-		ui::heading(editor.text[0] ? editor.text : "Enter a name", 19 * scale);
+		gl::card_title(editor.text[0] ? editor.text : "Enter a name", 19 * scale);
 		ImGui::TextDisabled("%u / %u", name_units(editor.text), editor.limit);
 		const bool select = editor.armed && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false);
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5 * scale, 6 * scale));
@@ -1582,7 +1585,7 @@ static void build_name_editor(float w, float h) {
 		ImGui::PopStyleVar(2);
 		confirm |= editor.armed && ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
 		cancel = editor.armed && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
-		ui::muted_wrapped("D-pad Move   |   A / Cross Select   |   Start Confirm   |   B / Circle Cancel");
+		gl::muted_wrapped("D-pad Move   |   A / Cross Select   |   Start Confirm   |   B / Circle Cancel");
 	} else {
 		if (opened) ImGui::SetKeyboardFocusHere();
 		ImGui::PushFont(nullptr, 18 * scale);
@@ -1600,7 +1603,7 @@ static void build_name_editor(float w, float h) {
 	ImGui::EndDisabled();
 	ImGui::SameLine();
 	ImGui::BeginDisabled(!editor.armed || !editor.text[std::strspn(editor.text, " ")]);
-	confirm |= ui::primary_button("Confirm");
+	confirm |= gl::primary_button("Confirm");
 	ImGui::EndDisabled();
 	ImGui::End();
 	if (cancel) ime_cancel(editor.seq);
@@ -1643,16 +1646,16 @@ static void build_save_dialog(float w, float hgt) {
 	int ask_delete = -1, delete_id = -1;
 	const float s = panel_scale(w, hgt);
 	const PanelStyle style(s);
+	const gl::Scope gs(g_menu_font, ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
 	const bool confirming_delete = kind == SAVEDLG_LIST && g_sd_delete_id >= 0;
 	ImGui::SetNextWindowPos(ImVec2(w * 0.5f, hgt * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSize(ImVec2(fminf(w - 24, (kind == SAVEDLG_LIST && !confirming_delete ? 672 : 464) * s), 0), ImGuiCond_Always);
-	ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2(w, hgt), ui::u32(ui::bg, 0.54f));
+	ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2(w, hgt), gl::col(gl::L().dim));
 	ImGui::Begin("##savedlg", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
 	const ImU32 dim = ImGui::GetColorU32(ImGuiCol_TextDisabled), txt = ImGui::GetColorU32(ImGuiCol_Text);
 	const char *heading = v.disp == 2 ? "Load saved data" : v.disp == 3 ? "Delete saved data" : "Save game";
 	if (nova) {
-		ui::heading(confirming_delete ? "Delete saved data?" : heading, 23 * s);
-		ImGui::Separator();
+		gl::card_title(confirming_delete ? "Delete saved data?" : heading, 23 * s);
 	}
 	if (confirming_delete) {
 		for (int i = 0; i < v.nrows; i++) {
@@ -1661,18 +1664,18 @@ static void build_save_dialog(float w, float hgt) {
 			std::string name, progress;
 			save_card_text(r, en, name, progress);
 			ImGui::TextWrapped("Slot %u  ·  %s", r.id + 1, name.c_str());
-			if (!progress.empty()) ui::muted_wrapped(progress.c_str());
+			if (!progress.empty()) gl::muted_wrapped(progress.c_str());
 			break;
 		}
-		ui::muted_wrapped("This save will move to the deleted saves folder.");
+		gl::muted_wrapped("This save will move to the deleted saves folder.");
 		ImGui::Spacing();
 		if (g_sd_armed && (keys_pressed(K_SIDE, false) || keys_pressed(K_UP, false) || keys_pressed(K_DOWN, false)))
 			g_sd_delete_accept = !g_sd_delete_accept;
-		bool cancel = (g_sd_delete_accept ? ImGui::Button("Cancel") : ui::primary_button("Cancel")) || back;
+		bool cancel = (g_sd_delete_accept ? ImGui::Button("Cancel") : gl::primary_button("Cancel")) || back;
 		ImGui::SameLine();
 		if (g_sd_delete_accept) {
-			ImGui::PushStyleColor(ImGuiCol_Button, ui::error);
-			ImGui::PushStyleColor(ImGuiCol_Text, ui::accent_ink);
+			ImGui::PushStyleColor(ImGuiCol_Button, gl::L().red);
+			ImGui::PushStyleColor(ImGuiCol_Text, gl::L().btn_ink);
 		}
 		bool remove = ImGui::Button("Delete");
 		if (g_sd_delete_accept) ImGui::PopStyleColor(2);
@@ -1693,7 +1696,7 @@ static void build_save_dialog(float w, float hgt) {
 			if (keys_pressed(K_DOWN) && g_sd_sel < v.nrows - 1) { g_sd_sel++; moved = true; }
 		}
 		if (g_sd_sel >= v.nrows) { g_sd_sel = v.nrows ? v.nrows - 1 : 0; moved = true; }
-		if (!v.nrows) ui::muted_wrapped("There are no saves to show.");
+		if (!v.nrows) gl::muted_wrapped("There are no saves to show.");
 		else {
 			const float lh = ImGui::GetTextLineHeight(), rowh = 3 * lh + (nova ? 24 : 12) * s;
 			const float gap = ImGui::GetStyle().ItemSpacing.y;
@@ -1724,8 +1727,9 @@ static void build_save_dialog(float w, float hgt) {
 					 * Date and the row action stay on the right. */
 					const bool selected = i == g_sd_sel;
 					const ImVec2 end(p.x + rw, p.y + rowh);
-					dl->AddRectFilled(p, end, ui::u32(selected || hovered ? ui::card_hi : ui::surface), 7 * s);
-					dl->AddRect(p, end, ui::u32(selected ? ui::with_alpha(ui::accent, 0.78f) : ui::border), 7 * s);
+					dl->AddRectFilled(p, end, gl::col(selected ? gl::L().select_fill : hovered ? gl::L().box : gl::L().fill));
+					dl->AddRect(p, end, gl::col(selected ? gl::L().select : gl::L().rim), 0, selected ? 2.0f : 1.0f);
+						dl->AddLine(ImVec2(p.x + 0.5f, p.y), ImVec2(p.x + 0.5f, end.y), gl::col(gl::L().rim_lit));
 					char slot[24]; std::snprintf(slot, sizeof slot, "Slot %u", r.id + 1);
 					const float pad = 12 * s, right = end.x - pad;
 					const float slot_w = font->CalcTextSizeA(fs, FLT_MAX, 0, slot).x;
@@ -1745,7 +1749,7 @@ static void build_save_dialog(float w, float hgt) {
 					dl->AddText(font, 19 * s, ImVec2(text_x, p.y + 7 * s), txt, name.c_str(), nullptr, 0, &clip);
 					dl->AddText(font, fs, ImVec2(text_x, p.y + 12 * s + lh), dim, progress.c_str(), nullptr, 0, &clip);
 					dl->AddText(font, fs, ImVec2(text_x, p.y + 14 * s + 2 * lh), dim, detail.c_str(), nullptr, 0, &clip);
-					dl->AddText(font, fs, ImVec2(right - slot_w, p.y + 5 * s), ui::u32(selected ? ui::accent_hi : ui::muted), slot);
+					dl->AddText(font, fs, ImVec2(right - slot_w, p.y + 5 * s), gl::col(selected ? gl::L().select : gl::L().title), slot);
 					dl->AddText(font, fs, ImVec2(right - date_w, p.y + 5 * s + lh), dim, r.date);
 				} else {
 					const float text_x = p.x + 6 * s;
@@ -1761,7 +1765,7 @@ static void build_save_dialog(float w, float hgt) {
 					ImGui::SameLine(0, 0);
 					ImGui::SetCursorScreenPos(ImVec2(p.x + rw - delete_w - 12 * s, p.y + rowh - ImGui::GetFrameHeight() - 5 * s));
 					ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
-					ImGui::PushStyleColor(ImGuiCol_Button, ui::bg);
+					ImGui::PushStyleColor(ImGuiCol_Button, gl::L().box);
 					if (ImGui::Button("Delete…", ImVec2(delete_w, 0))) { g_sd_sel = i; ask_delete = (int)r.id; }
 					ImGui::PopStyleColor();
 					ImGui::PopStyleVar();
@@ -1783,7 +1787,7 @@ static void build_save_dialog(float w, float hgt) {
 		if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(hint).x <=
 		    ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x) ImGui::SameLine();
 		ImGui::AlignTextToFramePadding();
-		ui::muted_wrapped(hint);
+		gl::muted_wrapped(hint);
 	} else if (kind == SAVEDLG_YESNO) {
 		ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(v.msg[0] ? v.msg : "Continue?"); ImGui::PopTextWrapPos();
 		ImGui::Spacing();
@@ -1793,14 +1797,14 @@ static void build_save_dialog(float w, float hgt) {
 			if (b) ImGui::SameLine();
 			const bool sel = g_sd_sel == b;
 			const ImVec2 size(90 * s, 0);
-			if (sel ? ui::primary_button(names[b], size) : ImGui::Button(names[b], size)) {
+			if (sel ? gl::primary_button(names[b], size) : ImGui::Button(names[b], size)) {
 				answer = b ? SAVEDLG_NO : SAVEDLG_YES; answered = true;
 			}
 			if (ImGui::IsItemHovered() && (ImGui::GetIO().MouseDelta.x || ImGui::GetIO().MouseDelta.y)) g_sd_sel = b;
 		}
 		if (ok) { answer = g_sd_sel ? SAVEDLG_NO : SAVEDLG_YES; answered = true; }
 		if (back) { answer = SAVEDLG_CANCEL; answered = true; }
-		ui::muted_wrapped(mouse_keys ? "Enter  Confirm   |   Esc  Back" : "A / Cross  Confirm   |   B / Circle  Back");
+		gl::muted_wrapped(mouse_keys ? "Enter  Confirm   |   Esc  Back" : "A / Cross  Confirm   |   B / Circle  Back");
 	} else {   /* SAVEDLG_WAIT: the game closes it */
 		ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(v.msg[0] ? v.msg : "Please wait..."); ImGui::PopTextWrapPos();
 		if (v.percent >= 0) ImGui::ProgressBar(v.percent / 100.0f, ImVec2(-1, 0));
@@ -2013,17 +2017,17 @@ static float ease(float x) { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 
 static void intro_demo(ImDrawList *dl, int dev, bool on, int fam, ImVec2 p, float w, float h, double t) {
 	const float em = ImGui::GetFontSize(), H = h * 0.74f, sw = h * 1.12f, sh = sw * 544 / 960;
 	const ImVec2 s0(p.x + w - sw, p.y + (h - sh) * 0.5f - em * 0.35f), s1(s0.x + sw, s0.y + sh);   /* the screen; its caption below */
-	const ImU32 idle = on ? ui::u32(ui::text, 0.92f) : ui::u32(ui::muted, 0.7f), lit = on ? ui::u32(ui::accent) : ui::u32(ui::text, 0.6f);
+	const ImU32 idle = on ? gl::col(gl::L().text, 0.92f) : gl::col(gl::L().muted, 0.7f), lit = on ? gl::col(gl::L().select) : gl::col(gl::L().text, 0.6f);
 	const float cy = (s0.y + s1.y) * 0.5f, step = H * 0.8f;   /* the icons' centre line, the screen's; their spacing (cells have margins) */
 	const double period = dev == DEV_PAD ? 3.6 : dev == DEV_KBM ? 3.0 : 2.0;
 	const float u = on ? (float)fmod(t, period) : dev == DEV_PAD ? 2.1f : dev == DEV_KBM ? 1.3f : 0.7f;   /* (at rest: the moment the touch lands) */
 	const bool rear = on && dev != DEV_TOUCH && ((long)(t / period) & 1);
-	dl->AddRectFilled(s0, s1, ui::u32(ui::bg, 0.85f), em * 0.25f);
-	dl->AddRect(s0, s1, on ? ui::u32(ui::text, 0.35f) : ui::u32(ui::muted, 0.3f), em * 0.25f, 0, 1.0f);
+	dl->AddRectFilled(s0, s1, gl::col(gl::L().dim), em * 0.25f);
+	dl->AddRect(s0, s1, on ? gl::col(gl::L().text, 0.35f) : gl::col(gl::L().muted, 0.3f), em * 0.25f, 0, 1.0f);
 	if (dev != DEV_TOUCH) {
 		const char *cap = rear ? "rear" : "front"; const float fs = em * 0.78f;
 		const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0.0f, cap);
-		dl->AddText(ImGui::GetFont(), fs, ImVec2((s0.x + s1.x - ts.x) * 0.5f, s1.y + em * 0.15f), ui::u32(ui::muted, on ? 1.0f : 0.7f), cap);
+		dl->AddText(ImGui::GetFont(), fs, ImVec2((s0.x + s1.x - ts.x) * 0.5f, s1.y + em * 0.15f), gl::col(gl::L().muted, on ? 1.0f : 0.7f), cap);
 	}
 	ImVec2 m(s0.x + sw * 0.62f, s0.y + sh * 0.45f); bool shown = false, pressed = false, cursor = false; float since = -1;   /* the marker; seconds since it pressed */
 	const float ex = s0.x - H * 0.3f;   /* where the icons end */
@@ -2086,29 +2090,30 @@ static void build_intro(void) {
 	snprintf(kbm, sizeof kbm, "Hold %s and click to touch the screen. Right-click instead to touch the rear pad.", alt);
 	snprintf(padb, sizeof padb, "Hold %s and steer the cursor with a stick, then press %s to touch. %s does the same on the rear pad.%s", pl, pa, pr, tp ? " The touchpad works too." : "");
 	const struct { const char *name, *how; } devs[3] = {{"Keyboard and mouse", kbm}, {"Controller", padb}, {"Touch screen", "Touch the picture, as you would the Vita's own screen."}};
+	const gl::Scope gs(g_menu_font, ImGui::GetFontSize());   /* (at the system face's size: the card's three rows fill a 544-high window) */
 	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();
-	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), ui::u32(ui::bg, 0.55f));   /* (the paused game, dimmed behind it) */
+	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), gl::col(gl::L().dim));   /* (the paused game, dimmed behind it) */
 	const float cw = fminf(vp->Size.x - 2 * em, 38 * em);
 	ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSizeConstraints(ImVec2(cw, 0), ImVec2(cw, vp->Size.y - 2 * em));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em * 1.4f, em * 1.2f));
 	ImGui::Begin("##touchcard", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs);   /* (a click anywhere, the card too, is a touch) */
-	ui::heading(g_intro_done < 0 ? "Touching the screen" : "That's it", em * 1.35f);
-	ui::muted_wrapped("Vita games are played with the touch screen as well as buttons. Here's how to touch it:");
+	gl::card_title(g_intro_done < 0 ? "Touching the screen" : "That's it", em * 1.35f);
+	gl::muted_wrapped("Vita games are played with the touch screen as well as buttons. Here's how to touch it:");
 	ImGui::Dummy(ImVec2(0, em * 0.2f));
 	const float dh = em * 3.8f, dw = dh * 3.3f;   /* each row's demonstration strip (intro_demo), at its right */
 	for (int d = 0; d < 3; d++) {
 		const bool on = d == g_intro_dev;
-		ImGui::PushStyleColor(ImGuiCol_ChildBg, on ? ui::with_alpha(ui::accent, 0.13f) : ui::card);
-		ImGui::PushStyleColor(ImGuiCol_Border, on ? ui::with_alpha(ui::accent, 0.55f) : ui::border);
-		ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, em * 0.4f);
+		ImGui::PushStyleColor(ImGuiCol_ChildBg, on ? gl::L().select_fill : gl::L().fill);
+		ImGui::PushStyleColor(ImGuiCol_Border, on ? gl::L().select : gl::L().rim);
+		ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
 		char id[16]; snprintf(id, sizeof id, "##dev%d", d);
 		ImGui::BeginChild(id, ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_Borders);
 		const ImVec2 at = ImGui::GetCursorScreenPos(); const float avail = ImGui::GetContentRegionAvail().x;
 		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + avail - dw - em);
 		ImGui::BeginGroup();
-		ImGui::PushStyleColor(ImGuiCol_Text, on ? ui::accent : ui::text); ImGui::TextUnformatted(devs[d].name); ImGui::PopStyleColor();
-		ImGui::PushStyleColor(ImGuiCol_Text, on ? ui::text : ui::muted); ImGui::TextWrapped("%s", devs[d].how); ImGui::PopStyleColor();
+		ImGui::PushStyleColor(ImGuiCol_Text, on ? gl::L().select : gl::L().text); ImGui::TextUnformatted(devs[d].name); ImGui::PopStyleColor();
+		ImGui::PushStyleColor(ImGuiCol_Text, on ? gl::L().text : gl::L().muted); ImGui::TextWrapped("%s", devs[d].how); ImGui::PopStyleColor();
 		ImGui::EndGroup(); ImGui::PopTextWrapPos();
 		const float th = ImGui::GetItemRectSize().y;
 		if (th < dh) ImGui::Dummy(ImVec2(0, fmaxf(0, dh - th - ImGui::GetStyle().ItemSpacing.y)));
@@ -2117,9 +2122,9 @@ static void build_intro(void) {
 		ImGui::PopStyleVar(); ImGui::PopStyleColor(2);
 	}
 	ImGui::Dummy(ImVec2(0, em * 0.2f));
-	if (g_intro_done < 0) { ImGui::PushStyleColor(ImGuiCol_Text, ui::accent); ImGui::TextUnformatted("Try it now to continue."); ImGui::PopStyleColor(); }
+	if (g_intro_done < 0) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().select); ImGui::TextUnformatted("Try it now to continue."); ImGui::PopStyleColor(); }
 	else ImGui::TextUnformatted("Back to the game.");
-	ui::muted_wrapped("F10 opens the menu, with every control. Esc skips this.");
+	gl::muted_wrapped("F10 opens the menu, with every control. Esc skips this.");
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
@@ -2135,11 +2140,11 @@ static void build_prep_corner(float w, float hgt, int done, int total) {
 	const ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, line);
 	const ImVec2 p0(w - sz.x - 3 * pad, hgt - sz.y - 3 * pad), p1(w - pad, hgt - pad);
 	ImDrawList *dl = ImGui::GetBackgroundDrawList();   /* (under the bar and its menus, like the HUD) */
-	dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 150), fs * 0.3f);
-	dl->AddText(font, fs, ImVec2(p0.x + pad, p0.y + pad * 0.6f), IM_COL32(220, 220, 228, 255), line);
+	gl::card(dl, p0, p1, 0.92f);
+	dl->AddText(font, fs, ImVec2(p0.x + pad, p0.y + pad * 0.6f), gl::col(gl::L().text), line);
 	const float bx0 = p0.x + pad, bx1 = p1.x - pad, by = p1.y - pad * 0.7f;
-	dl->AddLine(ImVec2(bx0, by), ImVec2(bx1, by), IM_COL32(255, 255, 255, 50), 2.0f);
-	if (total) dl->AddLine(ImVec2(bx0, by), ImVec2(bx0 + (bx1 - bx0) * done / total, by), ui::u32(ui::accent, 1.0f), 2.0f);
+	dl->AddLine(ImVec2(bx0, by), ImVec2(bx1, by), gl::col(gl::L().gauge_bg), 2.0f);
+	if (total) dl->AddLine(ImVec2(bx0, by), ImVec2(bx0 + (bx1 - bx0) * done / total, by), gl::col(gl::L().gauge), 2.0f);
 }
 static void build_prep(void) {
 	int done, total; double eta; int ps = 1;
@@ -2150,32 +2155,33 @@ static void build_prep(void) {
 		if (ps == 3) overlay_toast_titled("Shaders ready", "Built for this computer: no more pauses to build them.", 4.0);
 		return;
 	}
+	const gl::Scope gs(g_menu_font, ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
 	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();
-	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), ui::u32(ui::bg, 0.78f));   /* (the paused game, dimmed behind it) */
+	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), gl::col(gl::L().dim));   /* (the paused game, dimmed behind it) */
 	const float cw = fminf(vp->Size.x - 2 * em, 30 * em);
 	ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSizeConstraints(ImVec2(cw, 0), ImVec2(cw, vp->Size.y - 2 * em));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em * 1.4f, em * 1.2f));
 	ImGui::Begin("##prepcard", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
-	ui::heading("Preparing shaders", em * 1.35f);
+	gl::card_title("Preparing shaders", em * 1.35f);
 	const char *game = std::getenv("RECOMP_GAME_NAME"); char body[256];
 	snprintf(body, sizeof body, "Building %s's shaders for this computer, so it plays without pauses. This happens once: later starts are quick.", game && *game ? game : "the game");
 	ImGui::TextWrapped("%s", body);
 	ImGui::Dummy(ImVec2(0, em * 0.3f));
 	char a[16], b[16], over[48]; fmt_count(a, sizeof a, done); fmt_count(b, sizeof b, total); snprintf(over, sizeof over, "%s of %s", a, b);
-	ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ui::accent);
+	ImGui::PushStyleColor(ImGuiCol_PlotHistogram, gl::L().gauge);
 	ImGui::ProgressBar(total ? (float)done / (float)total : 0.0f, ImVec2(-1, em * 1.4f), over);
 	ImGui::PopStyleColor();
 	char left[64];
 	if (eta < 0) snprintf(left, sizeof left, "Working out the time left");
 	else if (eta < 60) snprintf(left, sizeof left, "Less than a minute left");
 	else snprintf(left, sizeof left, "About %d minute%s left", (int)ceil(eta / 60), eta > 60 ? "s" : "");
-	ui::muted_wrapped(left);
+	gl::muted_wrapped(left);
 	ImGui::Dummy(ImVec2(0, em * 0.4f));
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
 	if (ImGui::Button("Skip")) overlay_close();   /* (closing is Skip: overlay_close) */
 	ImGui::Dummy(ImVec2(0, em * 0.2f));
-	ui::muted_wrapped("Skipping starts the game now. You may see short pauses until the shaders are built: they keep building while you play.");
+	gl::muted_wrapped("Skipping starts the game now. You may see short pauses until the shaders are built: they keep building while you play.");
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
@@ -2188,14 +2194,15 @@ static void layout_choose(int v) {
 	g_open = false; g_paused = false; apply_pause();
 }
 static void build_layout(void) {
+	const gl::Scope gs(g_menu_font, ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
 	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();
-	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), ui::u32(ui::bg, 0.85f));
+	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), gl::col(gl::L().dim));
 	const float cw = fminf(vp->Size.x - 2 * em, 34 * em);
 	ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSizeConstraints(ImVec2(cw, 0), ImVec2(cw, vp->Size.y - 2 * em));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em * 1.4f, em * 1.2f));
 	ImGui::Begin("##layoutcard", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
-	ui::heading("Controller layout", em * 1.35f);
+	gl::card_title("Controller layout", em * 1.35f);
 	const char *game = std::getenv("RECOMP_GAME_NAME"); char body[320];
 	snprintf(body, sizeof body, "A controller is connected. %s can also play with its own PS TV layout, which puts every touch action on buttons and sticks. It keeps the layout it starts with until you quit.", game && *game ? game : "This game");
 	ImGui::TextWrapped("%s", body);
@@ -2204,17 +2211,17 @@ static void build_layout(void) {
 	int chosen = 0;
 	ImGui::BeginGroup();
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-	if (ui::primary_button("Standard##lc", ImVec2(bw, em * 2.4f))) chosen = 1;
-	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + bw); ui::muted_wrapped("The game as on a handheld. Keyboard, mouse and controller (its touch cursor) all work."); ImGui::PopTextWrapPos();
+	if (gl::primary_button("Standard##lc", ImVec2(bw, em * 2.4f))) chosen = 1;
+	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + bw); gl::muted_wrapped("The game as on a handheld. Keyboard, mouse and controller (its touch cursor) all work."); ImGui::PopTextWrapPos();
 	ImGui::EndGroup();
 	ImGui::SameLine(0, em * 0.6f);
 	ImGui::BeginGroup();
 	if (ImGui::Button("PS TV##lc", ImVec2(bw, em * 2.4f))) chosen = 2;
-	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + bw); ui::muted_wrapped("Controller only: every action on buttons and sticks. Keyboard and mouse don't play the game in it."); ImGui::PopTextWrapPos();
+	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + bw); gl::muted_wrapped("Controller only: every action on buttons and sticks. Keyboard and mouse don't play the game in it."); ImGui::PopTextWrapPos();
 	ImGui::EndGroup();
 	ImGui::Dummy(ImVec2(0, em * 0.4f));
 	ImGui::Checkbox("Remember my choice##lc", &g_layout_remember);
-	ui::muted_wrapped("Change it later in the menu: Game > Controller layout.");
+	gl::muted_wrapped("Change it later in the menu: Game > Controller layout.");
 	ImGui::End();
 	ImGui::PopStyleVar();
 	if (chosen) layout_choose(chosen);
@@ -2227,21 +2234,22 @@ extern "C" int overlay_layout_ask(void) {   /* (the game's thread) */
 }
 /* ---- the quit card (this file's header) */
 static void build_quit(void) {
+	const gl::Scope gs(g_menu_font, ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
 	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();
-	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), ui::u32(ui::bg, 0.55f));
+	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), gl::col(gl::L().dim));
 	const char *game = std::getenv("RECOMP_GAME_NAME"); char title[160];
 	snprintf(title, sizeof title, "Quit %s?", game && *game ? game : "the game");
 	ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSizeConstraints(ImVec2(fminf(vp->Size.x - 2 * em, 24 * em), 0), ImVec2(fminf(vp->Size.x - 2 * em, 24 * em), vp->Size.y));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em * 1.4f, em * 1.2f));
 	ImGui::Begin("##quitcard", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
-	ui::heading(title, em * 1.35f);
-	ui::muted_wrapped("Progress since your last save will be lost.");
+	gl::card_title(title, em * 1.35f);
+	gl::muted_wrapped("Progress since your last save will be lost.");
 	ImGui::Dummy(ImVec2(0, em * 0.3f));
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-	if (ui::primary_button("Keep playing")) overlay_close();
+	if (gl::primary_button("Keep playing")) overlay_close();
 	ImGui::SameLine();
-	ImGui::PushStyleColor(ImGuiCol_Text, ui::error);
+	ImGui::PushStyleColor(ImGuiCol_Text, gl::L().red);
 	if (ImGui::Button(quit_label())) g_want_quit = true;
 	ImGui::PopStyleColor();
 	ImGui::End();

@@ -114,8 +114,8 @@ inline void row_finish(float y1) {
 	dl->AddLine(ImVec2(x0, y1 - 1), ImVec2(x1, y1 - 1), col(L().rim));   /* (the row's rim: rows meet on it) */
 	dl->AddLine(ImVec2(x0, y0), ImVec2(x0, y1), col(L().rim_lit));
 	if (focused) {
-		dl->AddRect(ImVec2(x0 + 1, y0 + 1), ImVec2(x1 - 1, y1 - 1), col(L().select), 0, 0, 2.0f);
-		dl->AddRect(ImVec2(x0 - 1, y0 - 1), ImVec2(x1 + 1, y1 + 1), col(L().select, 0.25f), 0, 0, 1.0f);
+		dl->AddRect(ImVec2(x0 + 1, y0 + 1), ImVec2(x1 - 1, y1 - 1), col(L().select), 0, 2.0f);
+		dl->AddRect(ImVec2(x0 - 1, y0 - 1), ImVec2(x1 + 1, y1 + 1), col(L().select, 0.25f), 0, 1.0f);
 		focused_row_last() = s.key;
 	} else if (focused_row_last() == s.key && !GImGui->NavCursorVisible) focused_row_last() = 0;
 	if (in_table) ImGui::TablePopBackgroundChannel();
@@ -252,6 +252,49 @@ inline int push_colors(void) {
 		{ImGuiCol_PopupBg, l.box}, {ImGuiCol_CheckMark, l.gauge}, {ImGuiCol_SliderGrab, l.gauge}, {ImGuiCol_SliderGrabActive, l.subtitle}};
 	for (const auto &c : cs) ImGui::PushStyleColor(c.c, c.v);
 	return (int)(sizeof cs / sizeof cs[0]);
+}
+
+/* ---- the other screens (the save dialog, the name editor, the quit, layout, touch and shader cards, the menu bar): the
+ * same font, colours and square frames. A Scope around a screen's ImGui code; card_title as its first line */
+inline ImVec4 alpha(const ImVec4 &c, float a) { return ImVec4(c.x, c.y, c.z, c.w * a); }
+struct Scope {
+	int ncol = 0, nvar = 0; bool font = false;
+	Scope(ImFont *f, float size) {
+		ImGui::PushFont(f, size); font = true;   /* (f null: the current face at that size) */
+		ncol = push_colors();
+		const Look &l = L();
+		const struct { ImGuiCol c; ImVec4 v; } cs[] = {{ImGuiCol_WindowBg, l.box}, {ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0)}, {ImGuiCol_PlotHistogram, l.gauge},
+			{ImGuiCol_MenuBarBg, l.band_a}, {ImGuiCol_ModalWindowDimBg, l.dim},
+			{ImGuiCol_Button, l.fill}, {ImGuiCol_ButtonHovered, l.select_fill}, {ImGuiCol_Border, l.rim_lit}};   /* (a card's buttons: darker than the card, with a rim) */
+		for (const auto &c : cs) { ImGui::PushStyleColor(c.c, c.v); ncol++; }
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0); ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0); ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0);
+		ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0); ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 0); ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+		nvar = 7;
+	}
+	~Scope() { ImGui::PopStyleVar(nvar); ImGui::PopStyleColor(ncol); if (font) ImGui::PopFont(); }
+};
+/* a card's title: the description box's header strip across the window's top (rim_hi above and below), the title on it in
+ * the title colour; call first inside the window */
+inline void card_title(const char *title, float size) {
+	ImGuiWindow *w = ImGui::GetCurrentWindow(); ImDrawList *dl = w->DrawList;
+	const float pad = ImGui::GetStyle().WindowPadding.y, h = size + pad * 1.1f;
+	const ImVec2 a = w->Pos, b(w->Pos.x + w->Size.x, w->Pos.y + h);
+	dl->AddRectFilledMultiColor(a, b, col(L().band_a), col(L().band_b), col(L().band_b), col(L().band_a));
+	dl->AddLine(ImVec2(a.x, a.y + 1), ImVec2(b.x, a.y + 1), col(L().rim_hi), 2.0f);
+	dl->AddLine(ImVec2(a.x, b.y), ImVec2(b.x, b.y), col(L().rim_hi));
+	ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, a.y + (h - size) * 0.5f));
+	ImGui::PushFont(nullptr, size); ImGui::PushStyleColor(ImGuiCol_Text, L().title);
+	ImGui::TextUnformatted(title);
+	ImGui::PopStyleColor(); ImGui::PopFont();
+	ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, b.y + pad * 0.8f));
+}
+inline void muted_wrapped(const char *s) { ImGui::PushStyleColor(ImGuiCol_Text, L().muted); ImGui::TextWrapped("%s", s); ImGui::PopStyleColor(); }
+/* a card drawn on a draw list (toasts, the pause banner, the shader corner): fill, rim, the lit left edge */
+inline void card(ImDrawList *dl, ImVec2 a, ImVec2 b, float alpha_ = 1.0f) {
+	dl->AddRectFilled(a, b, col(L().box, alpha_));
+	dl->AddRect(a, b, col(L().rim, alpha_));
+	dl->AddLine(ImVec2(a.x + 0.5f, a.y), ImVec2(a.x + 0.5f, b.y), col(L().rim_lit, alpha_));
 }
 }   /* namespace gl */
 #endif
