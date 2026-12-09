@@ -265,7 +265,8 @@ static const char *quit_label(void) { return std::getenv("ATIV_LAUNCHER") ? "Bac
 int overlay_wants_capture(void) { return g_want_capture.exchange(false); }
 
 extern "C" { int window_kb_count(void); const char *window_kb_label(int i); const char *window_kb_key_name(int i);
-             void window_kb_bind(int i, SDL_Keycode k); void window_kb_reset(void); int window_kbm_active(void); }
+             void window_kb_bind(int i, SDL_Keycode k); void window_kb_reset(void); int window_kbm_active(void);
+             extern int window_item_cursor_offered; }   /* (window.c: the game offers an item cursor of its own: the Controls page's row) */
 static int g_rebind = -1;   /* the Controls page's Rebind: the next key pressed goes to this action */
 void overlay_process_event(const SDL_Event *event) {
 	if (!g_ctx || !g_has_window) return;
@@ -620,6 +621,13 @@ static void page_controls(void) {
 			char cur[8]; settings_str("button_icons", "auto", cur, sizeof cur);
 			int v = 0; for (int i = 0; i < 3; i++) if (!strcmp(cur, ids[i])) v = i;
 			if (ui::segmented(names, 3, &v)) { settings_set_str("button_icons", ids[v]); settings_save(); }
+		}
+		if (window_item_cursor_offered) {   /* (Phantasy Star Nova: its L also steps a cursor down the item palette; packs/PCSG00351/hooks.c) */
+			ui::row("Item cursor", "The game's L both locks on and moves the cursor on the item palette. Own button: L only locks on, and the mouse wheel, the Item cursor key or a controller's left stick click moves the cursor.");
+			static const char *const ids[2] = {"l", "own"}, *const names[2] = {"With L (the game's own)##ic", "Own button##ic"};
+			char cur[8]; settings_str("item_cursor", "l", cur, sizeof cur);
+			int v = !strcmp(cur, "own");
+			if (ui::segmented(names, 2, &v)) { settings_set_str("item_cursor", ids[v]); settings_save(); }
 		}
 		ui::row("Touch cursor speed", "Hold the shoulder pair that isn't L and R, and move a stick: the cursor is a finger on the touch screen (Cross, L or R presses). Move both sticks for two fingers.");
 		ImGui::SetNextItemWidth(-FLT_MIN); if (ImGui::SliderFloat("##tcs", &P.tcs, 0.25f, 3.0f, "%.2f×")) set_tcs(P.tcs);

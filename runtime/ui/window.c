@@ -140,19 +140,38 @@ static KbBind kb_binds[] = {
 	{"bind_start", "Start", "Return", START}, {"bind_select", "Select", "Tab", SELECT},
 	{"bind_up", "D-pad up", "Up", UP}, {"bind_down", "D-pad down", "Down", DOWN},
 	{"bind_left", "D-pad left", "Left", LEFT}, {"bind_right", "D-pad right", "Right", RIGHT},
+	/* a game's item cursor, when it has its own button (window_item_cursor_held; the mouse wheel does the same) */
+	{"bind_item_cursor", "Item cursor (when it has its own button)", "G", 0},
 	/* the item slots of a game that places them (window_slot_pos): a key taps its slot on the touch screen */
 	{"bind_slot1", "Item slot 1", "1", 0}, {"bind_slot2", "Item slot 2", "2", 0}, {"bind_slot3", "Item slot 3", "3", 0},
 	{"bind_slot4", "Item slot 4", "4", 0}, {"bind_slot5", "Item slot 5", "5", 0}, {"bind_slot6", "Item slot 6", "6", 0},
 	{"bind_slot7", "Item slot 7", "7", 0}, {"bind_slot8", "Item slot 8", "8", 0}, {"bind_slot9", "Item slot 9", "9", 0},
 	{"bind_slot10", "Item slot 10", "0", 0},
 };
-enum { KB_SLOTS = 10 };
+enum { KB_SLOTS = 10 };   /* (the slot keys last, the item cursor's key just before them: KB_ITEM_CURSOR) */
 /* A game's item slots on its touch screen (Phantasy Star Nova's Subpalette, packs/PCSG00351/hooks.c): slot 0..9's centre in
  * panel points (1920 x 1088), 1 if the slot can be tapped now (the game's HUD is up), else 0. NULL: the game has none, and
  * the Controls page doesn't list the slot keys. */
 int (*window_slot_pos)(int slot, int *x, int *y);
 static volatile int slot_tap_x, slot_tap_y; static volatile uint64_t slot_tap_until;   /* a slot key's tap: down until then (ns) */
-enum { KB_N = (int)(sizeof kb_binds / sizeof kb_binds[0]) };
+enum { KB_N = (int)(sizeof kb_binds / sizeof kb_binds[0]), KB_ITEM_CURSOR = KB_N - KB_SLOTS - 1 };
+/* A game's item cursor with a button of its own (Phantasy Star Nova, issue 10: its L both locks on and steps a cursor down
+ * the Subpalette; packs/PCSG00351/hooks.c psn_cursor_pad). The game's hooks set window_item_cursor_offered, and the F10
+ * Controls page then offers "item_cursor" (l: the game's own L; own: L only locks on) and the key. With "own" the hooks
+ * ask window_item_cursor_held() in L's place: held while the Item cursor key is, or a controller's left stick click (not
+ * in a PS TV layout, where L3 is the game's), and for 70 ms of every 120 for each notch of the mouse wheel (captured). */
+int window_item_cursor_offered;
+static volatile uint64_t ic_pulse_ns; static volatile int ic_pending;   /* the wheel's notches: the current one's start, the ones waiting */
+static volatile int ic_pad;   /* the controller's left stick click held */
+static void item_cursor_wheel(void) {
+	const uint64_t t = SDL_GetTicksNS();
+	if (t - ic_pulse_ns >= 120000000ull) ic_pulse_ns = t; else if (ic_pending < 3) ic_pending++;
+}
+int window_item_cursor_held(void) {
+	const uint64_t t = SDL_GetTicksNS();
+	if (ic_pending > 0 && t - ic_pulse_ns >= 120000000ull) { ic_pulse_ns = t; ic_pending--; }
+	return kb_binds[KB_ITEM_CURSOR].held || ic_pad || (ic_pulse_ns && t - ic_pulse_ns < 70000000ull);
+}
 static void tilt_section_update(void) {
 	uint64_t t = __atomic_load_n(&tilt_tick_ns, __ATOMIC_RELAXED);
 	int on = t && SDL_GetTicksNS() - t < 250000000ull;
@@ -174,7 +193,7 @@ static void kb_reload(void) {   /* the bindings from settings (at start, and whe
 	}
 	char sb[16]; shoulders_swapped = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
 }
-int window_kb_count(void) { return KB_N - (window_slot_pos ? 0 : KB_SLOTS); }   /* (the slot keys last: listed for a game with slots) */
+int window_kb_count(void) { return window_slot_pos ? KB_N : window_item_cursor_offered ? KB_N - KB_SLOTS : KB_ITEM_CURSOR; }   /* (the game's own keys last: listed for a game that has them) */
 const char *window_kb_label(int i) { return i >= 0 && i < KB_N ? kb_binds[i].label : ""; }
 const char *window_kb_key_name(int i) { return i >= 0 && i < KB_N ? SDL_GetKeyName(kb_binds[i].kc) : ""; }
 void window_kb_bind(int i, SDL_Keycode k) {   /* the menu's Rebind: that action now on that key (a key another action had is taken from it) */
@@ -451,7 +470,8 @@ static void finger_script(void) {
 	}
 }
 /* RECOMP_KEY_SCRIPT="frame:down|up:key;..." (SDL's key names: 1, Space, Return): those key events pushed into SDL's queue at
- * those frames, as finger_script's touches -- a bound key's test in a scripted run (the item slot keys) */
+ * those frames, as finger_script's touches -- a bound key's test in a scripted run (the item slot keys). "frame:wheel:1" is a
+ * notch of the mouse wheel for the item cursor (item_cursor_wheel), as a captured mouse gives it. */
 static void key_script(void) {
 	static const char *p = (const char *)1; if (p == (const char *)1) p = getenv("RECOMP_KEY_SCRIPT");
 	extern uint64_t display_frames(void);
@@ -459,6 +479,7 @@ static void key_script(void) {
 		unsigned long long f; char kind[8], name[32];
 		if (sscanf(p, "%llu:%7[a-z]:%31[^;]", &f, kind, name) < 3) { p = 0; break; }
 		if (display_frames() < f) break;
+		if (!strcmp(kind, "wheel")) { item_cursor_wheel(); fprintf(stderr, "    key script: frame %llu: wheel\n", (unsigned long long)display_frames()); p = strchr(p, ';'); if (p) p++; continue; }
 		SDL_Event ev; SDL_zero(ev);
 		ev.type = !strcmp(kind, "up") ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN; ev.key.key = SDL_GetKeyFromName(name); ev.key.down = ev.type == SDL_EVENT_KEY_DOWN;
 		SDL_PushEvent(&ev);
@@ -1162,6 +1183,8 @@ void window_run(void *(*fn)(void *), void *arg) {
 				if (e.gsensor.sensor == SDL_SENSOR_ACCEL) motion_feed_accel(e.gsensor.data, e.gsensor.sensor_timestamp);
 				else if (e.gsensor.sensor == SDL_SENSOR_GYRO) motion_feed_gyro(e.gsensor.data, e.gsensor.sensor_timestamp);
 			}
+			if ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) && e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK)
+				ic_pad = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && !display_pstv_active();   /* L3: the item cursor's own button (window_item_cursor_held) */
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) motion_recenter();   /* R3 (the Vita has no stick clicks): the gyro's heading becomes straight ahead */
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
 				int dn = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN, b = e.gbutton.button;
@@ -1201,6 +1224,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (!rel_on && e.type == SDL_EVENT_MOUSE_MOTION && now_us() - rel_since_us >= 60000 &&
 			    !overlay_mouse_captured() && settings_int("mouse_look", 1) &&   /* Ignore capture-release warps. */
 			    fabsf(e.motion.xrel) + fabsf(e.motion.yrel) > 3.0f && !(SDL_GetModState() & SDL_KMOD_ALT)) { kbm_auto = 1; snprintf(kbm_why, sizeof kbm_why, "the mouse, not captured"); }
+			if (rel_on && e.type == SDL_EVENT_MOUSE_WHEEL && e.wheel.y != 0.0f) { if (window_item_cursor_offered) item_cursor_wheel(); continue; }   /* captured: a notch steps the item cursor (with item_cursor = own) */
 			if (rel_on && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP)) {   /* captured: the look, and R / L */
 				if (e.type == SDL_EVENT_MOUSE_MOTION && now_us() - rel_since_us < 60000) continue;
 				if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && gesture_wanted()) {   /* a swipe: see window_touch_gesture_hint */
@@ -1456,6 +1480,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 				buttons = 0; touch_down = 0; kbm_lmb = kbm_rmb = 0;
 				gamepad_touch_release();
 				for (int i = 0; i < KB_N; i++) kb_binds[i].held = 0;
+				ic_pad = 0;
 				for (int i = 0; i < 4; i++) sticks[i] = 128;
 			}
 			if (was_open && !open) {

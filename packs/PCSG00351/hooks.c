@@ -62,7 +62,46 @@ void recomp_hook_psn_action(Cpu *c) {
 	psn_asked = c->r[1] == 0x16 || c->r[1] == 0x17 || c->r[1] == 3 ? c->r[1] : 0;
 	psn_act_trace(c);
 }
+static __thread uint32_t psn_trace_id = ~0u;   /* RECOMP_PSN_ACT_TRACE: the action this thread's fn_8196b440 asks about */
+/*
+ * The item cursor (issue 10, 2026-12-09). On the field Nova's L does two things at once: it locks on, and it shows and
+ * steps a highlight down the Subpalette's slots (the first press shows it on the first slot, each press after moves it
+ * on; switching Subpalettes is the D-pad's left and right, actions 0xd and 0xe). Both come from the game: lock-on reads
+ * L through its actions (action 7, button 13; fn_8196b232), and the Subpalette cursor reads the pad itself: fn_815920de
+ * calls sceCtrlReadBufferPositive2(0, buf, 1) every frame and takes 0x100 (L, a PS TV pad's L2), 0x200 (R, R2), 2 (L3)
+ * and 4 (R3) from its buttons (`ldr.w lr, [sp, #0x20]` at 0x81592122). On a PC the right mouse button and a controller's
+ * LT are L, so every lock-on also moved the cursor (both reporters of issue 10).
+ * With item_cursor = own (the F10 Controls page): psn_cursor_pad, an IHOOK after that load, gives that read L's bit
+ * from the cursor's own input instead (window_item_cursor_held: the mouse wheel, the Item cursor key, a controller's left
+ * stick click); the actions still see L, so it only locks on. Default "l": the game's own L, nothing changed.
+ * (Found by elimination, 12-09: dropping L's events in the player's input handler fn_818939e2, or answering "up" to
+ * every action check of L's list, still showed the cursor; with no L at all it never showed.)
+ */
+extern int window_item_cursor_offered;        /* window.c: the Controls page offers the setting and its key */
+int window_item_cursor_held(void);
+static int psn_cursor_own(void) {
+	static int v = 0; static uint64_t at = ~0ull;
+	const uint64_t f = display_frames();
+	if (f != at) { at = f; char s[8]; v = !strcmp(settings_str("item_cursor", "l", s, sizeof s), "own"); }
+	return v;
+}
+void recomp_ihook_psn_cursor_pad(Cpu *c, int reg) {
+	if (!psn_cursor_own()) return;
+	const uint32_t was = c->r[reg], now = (was & ~0x100u) | (window_item_cursor_held() ? 0x100u : 0);
+	static int tr = -1; if (tr < 0) tr = getenv("RECOMP_PSN_L_TRACE") != 0;
+	static uint32_t last; if (tr && (now ^ last) & 0x100) fprintf(stderr, "    psn cursor pad: L %s -> cursor %s (frame %llu)\n", was & 0x100 ? "down" : "up", now & 0x100 ? "down" : "up", (unsigned long long)display_frames());
+	last = now; c->r[reg] = now;
+}
+static void psn_cursor_frame(void) { window_item_cursor_offered = 1; }
 void recomp_hook_psn_buttons_check(Cpu *c) {
+	if (psn_trace_id != ~0u && c->r[14] == 0x8196b5ddu && c->r[1]) {   /* each action's button list once: count byte, then words */
+		static uint32_t done[64]; static int nd; const uint32_t key = psn_trace_id << 24 ^ c->r[1]; int i;
+		for (i = 0; i < nd && done[i] != key; i++) {}
+		if (i == nd && nd < 64) { done[nd++] = key; char b[96]; int k = 0; const unsigned n = RD8(c->r[1]);
+			for (unsigned j = 0; j < n && j < 8; j++) k += snprintf(b + k, sizeof b - k, " %u", RD32(c->r[1] + 4 + 4 * j));
+			b[k] = 0; fprintf(stderr, "    psn action %#x's buttons (list %#x):%s\n", psn_trace_id, c->r[1], b); }
+	}
+	psn_trace_id = ~0u;
 	if (psn_asked == 3 && c->r[14] == 0x8196b5ddu) psn_attack_list = c->r[1];
 	if (c->r[1] == psn_attack_list && psn_attack_list) psn_play_frame = display_frames();
 	if (c->r[1] && (c->r[1] == psn_confirm_list[0] || c->r[1] == psn_confirm_list[1])) psn_menu_frame = display_frames();
@@ -130,6 +169,7 @@ void recomp_hook_psn_frame_rate(Cpu *c) {
 	(void)c;
 	psn_icons_frame();
 	psn_slot_frame();
+	psn_cursor_frame();
 	static int last = 30;
 	const int want = display_frame_rate_60() ? 60 : 30;
 	{	/* RECOMP_PSN_FPS_TRACE=1: every 300th frame, what the game's clock measured for the frame before (T+0x8c vblanks, T+0xb0 seconds) */
@@ -228,6 +268,7 @@ static void psn_act_trace(Cpu *c) {
 			if (c->r[1] < 64) cnt[c->r[1]]++; } }
 	static int on = -1; if (on < 0) on = getenv("RECOMP_PSN_ACT_TRACE") != 0;
 	if (!on) return;
+	psn_trace_id = c->r[1];
 	static uint32_t seen[512]; static int ns;
 	const uint32_t id = c->r[1], lr = c->r[14], key = id ^ lr * 31;
 	for (int i = 0; i < ns; i++) if (seen[i] == key) return;

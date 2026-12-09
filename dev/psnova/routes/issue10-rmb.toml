@@ -1,0 +1,42 @@
+# Issue 10: the Vita's L (the right mouse button, a controller's LT) locks on and also steps the item cursor down the
+# Subpalette. mission-field's way into the field, then: L tapped (7320); the camera turned; a mouse wheel notch (7550);
+# the Item cursor key G held (7650-7700); another wheel notch (7800); D-pad right, the next Subpalette (7900). A shot after each.
+# This route: item_cursor as you get it (the game's own L). issue10-own.toml: the same with item_cursor = own.
+# Run: python dev/psnova/route.py run issue10-rmb
+description = "slot 1: mission field, then L tap / wheel / G / D-pad right, item cursor on L (60 fps, 6x)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 8000
+shots = [7300, 7325, 7350, 7375, 7400, 7525, 7550, 7575, 7600, 7625, 7650, 7675, 7700, 7725, 7750, 7800, 7850, 7900, 7925, 7950, 8000]   # multiples of RECOMP_SHOT below
+min_fps = 55
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+  "7320-7330:100", "7900-7910:20",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "7400-7520:128,128,255,128",
+]
+
+[settings]
+frame_rate = 60
+render_scale = 6
+
+[env]
+RECOMP_SHOT = "25"
+RECOMP_SHOT_FROM = "25"
+RECOMP_SHOT_TO = "8000"
+RECOMP_PSN_L_TRACE = "1"
+RECOMP_KEY_SCRIPT = "7550:wheel:1;7650:down:G;7700:up:G;7800:wheel:1"
+
+[[windows]]
+name = "field tests"
+from = 7300
+to = 8000
