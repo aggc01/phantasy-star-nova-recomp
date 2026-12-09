@@ -1,0 +1,49 @@
+# Load slot 1 at the base, walk to the departure terminal (the base-walk inputs), pick a mission on the planet map and
+# walk and turn the camera in its open field: the scene where the 11-22 slowdown was seen.
+# The inputs are the Lv7 base test of 2026-11-22 (dump/codex-fps-20261122/moving.py), which held 60 fps at 4x.
+# Run: python dev/psnova/route.py run base-walk     Compare: python dev/psnova/route.py compare base-walk
+description = "slot 1: base -> planet map -> mission field, walk and pan (60 fps setting)"
+fixture = "base-2026-11-22"
+save_row = 1          # the save list's row (0-based); the runtime's auto-answered picker takes it
+expect_slot = 1
+end = 9600            # the run exits at this frame (RECOMP_SHOT_LAST)
+shots = []            # only the last frame: RECOMP_SHOT below takes the timing shots
+min_fps = 58          # a window whose mean falls below this fails the run
+gfx = "gpu"
+clock = "real"
+
+# Title: Start pressed every ~260 frames until the menu takes it; Circle confirms Continue and the load.
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+]
+# lx,ly,rx,ry (128 centred, ly 0 = forward): walk forward, walk while turning right, walk, turn left, ...
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "7300-7520:128,0", "7570-7790:128,0,200,128", "7840-8060:128,0", "8110-8330:128,128,0,128", "8380-8600:128,0",
+  "8650-8870:128,0,200,128", "8920-9140:128,0", "9190-9410:128,128,0,128", "9460-9680:128,0",
+]
+
+[settings]
+frame_rate = 60
+
+# The game moves on the real clock, so how far the base walk gets per frame depends on how many frames stall: a
+# screenshot every 25 frames up to the field is the timing under which the map opened at 3550 and the quest started by
+# 4350 (run 20261209-003640-explore). No screenshots inside the measured windows.
+[env]
+RECOMP_SHOT = "25"
+RECOMP_SHOT_FROM = "25"
+RECOMP_SHOT_TO = "4475"
+
+[[windows]]
+name = "field A"
+from = 7400
+to = 8500
+
+[[windows]]
+name = "field B"
+from = 8600
+to = 9500

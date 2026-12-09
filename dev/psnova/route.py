@@ -113,6 +113,11 @@ def load_route(name):
     r = tomllib.loads(p.read_text(encoding="utf-8"))
     for k in ("fixture", "end"):
         if k not in r: die(f"{p.name}: '{k}' is required")
+    # a key written after [settings] belongs to that table: base-walk's inputs sat there from 11-22 to 12-08, so its
+    # runs never pressed a button and measured the opening movie instead of the base
+    stray = [k for k in ("buttons", "sticks", "shots", "end", "save_row", "expect_slot", "min_fps", "gfx", "clock", "env")
+             if k in r.get("settings", {})]
+    if stray: die(f"{p.name}: {', '.join(stray)} sit under [settings]; move them above it")
     r["_name"] = p.stem; r["_path"] = p
     return r
 
