@@ -31,6 +31,7 @@
 #include "guestwatch.h"
 #include "metrics.h"
 #include "settings.h"
+#include "presets.h"   /* the first-start auto-pick (presets.c): started from render_scale_init, ticked at every present */
 #include "ssao.h"
 #ifdef RECOMP_MTL_ARCHIVE
 #include "mtl_archive.h"   /* this machine's archive of Metal's compiles (macOS) */
@@ -1743,6 +1744,7 @@ static int fetch_blit(void) {
 static int present_nosync(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_GPU_PRESENT_NOSYNC"); v = e && *e && *e != '0'; } return v; }
 static void render_scale_init(void) {
 	static int done; if (done) return; done = 1;
+	if (gpu()) gfx_preset_autopick_start();   /* a first start: the guessed preset's settings, before render_scale is read (presets.c) */
 	const char *e = getenv("RECOMP_RENDER_SCALE"); int n = e ? atoi(e) : settings_int("render_scale", 1);   /* the environment over the game's settings.ini */
 	if (n < 1) n = 1; if (n > RSCALE_MAX) n = RSCALE_MAX;
 	if (getenv("RECOMP_GFX_CHECK")) n = 1;
@@ -4566,7 +4568,7 @@ static int batch_add_view(SDL_GPUTexture *dst, SDL_GPUTexture *src, int from_dep
 	n_batch_views++;
 	return 1;
 }
-static int fence_stats_on(void); static void fence_mark(int present);   /* RECOMP_GPU_FENCE_STATS (defined before apply_render_scale, below) */
+static int fence_stats_on(void); static int fence_on(void); static void fence_mark(int present);   /* RECOMP_GPU_FENCE_STATS (defined before apply_render_scale, below) */
 static char fm_tag[320];   /* RECOMP_GPU_FENCE_TRACE: the tag of the next fence mark, what the command buffer held (batch_flush fills it) */
 /* the batch's HUD draws, laid out (at its flush: all of a scene's are known by then). Each draw is narrowed k times about
  * an anchor its group decides: a draw mostly (60%) inside another's box joins that one (the minimap's compass letter, an
@@ -4773,7 +4775,7 @@ static void batch_flush_body(const char *why) {
 	{ uint64_t ts0 = us_now(); SDL_GPUFence *f = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd); t_submit += us_now() - ts0; ring_fence_add(f, vlo / 4, vhi / 4, ilo == ~0u ? 0 : ilo / 4, ilo == ~0u ? 0 : ihi / 4, bwr_lo == ~0u ? 0 : bwr_lo, bwr_hi); }
 	bw_lo = bwr_lo = ~0u; bw_hi = bwr_hi = 0;
 	vis_download();
-	if (fence_stats_on()) {   /* RECOMP_GPU_FENCE_STATS: a mark after every scene submit (see fence_mark); tagged with what this command buffer held */
+	if (fence_on()) {   /* RECOMP_GPU_FENCE_STATS (or the auto-pick measuring): a mark after every scene submit (see fence_mark); tagged with what this command buffer held */
 		int nv = 0, nf = 0, nh = 0; for (int i = 0; i < batch.nev; i++) { if (batch.ev[i].view) { nv++; nh += batch.ev[i].hoisted; } else nf++; }
 		snprintf(fm_tag, sizeof fm_tag, "tgt %#x fmt %#x %ux%u rt %ux%u ms%ux%u ds %#x fmt %#x ld%d st%d: %d draws %u passes %d views %d fetchcopies (%s)%s", scene_target.data, scene_target.format, scene_target.width, scene_target.height, scene_target.rt_width, scene_target.rt_height, scene_target.ms_x, scene_target.ms_y, scene_target.ds_data, scene_target.ds_format, scene_target.ds_force_load, scene_target.ds_force_store, batch.n, n_batch_pass - pass0, nv, nf, why, nh ? " hoisted" : "");
 		fence_mark(0);
@@ -6445,6 +6447,11 @@ typedef struct { SDL_GPUFence *f; uint64_t submit, done; int state, present; uin
 static FenceMark fm[NFM]; static int fm_w, fm_r;   /* ring: written at fm_w, folded from fm_r, both in submit order */
 static pthread_mutex_t fm_m = PTHREAD_MUTEX_INITIALIZER;
 static int fence_stats_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_GPU_FENCE_STATS"); v = e && *e && *e != '0'; } return v; }
+/* presets.c's auto-pick: the marks on while it measures (no stderr line), and every finished frame's busy time summed for it */
+static volatile int busy_want; static uint64_t busy_acc; static uint32_t busy_frames;
+static int fence_on(void) { return fence_stats_on() || busy_want; }
+void gfx_gpu_busy_measure(int on) { pthread_mutex_lock(&fm_m); busy_acc = 0; busy_frames = 0; pthread_mutex_unlock(&fm_m); busy_want = on; }
+int gfx_gpu_busy_read(double *ms) { pthread_mutex_lock(&fm_m); int n = (int)busy_frames; *ms = n ? busy_acc / 1e3 / n : 0; pthread_mutex_unlock(&fm_m); return n; }   /* frames summed since gfx_gpu_busy_measure(1), and their mean busy ms */
 static void *fm_poll(void *arg) {
 	(void)arg;
 	for (;;) {
@@ -6468,7 +6475,7 @@ static void fence_mark(int present) {
 		fmst.acc_busy += busy; fmst.frame_acc += busy; fmst.nmarks++;
 		{ static int tr = -1; if (tr < 0) { const char *te = getenv("RECOMP_GPU_FENCE_TRACE"); tr = te && *te && *te != '0'; }
 		  if (tr) fprintf(stderr, "    gpu fence mark %u%s: busy %.2f ms, submit->done %.2f ms, idle before %.2f ms [f%llu %s]\n", fmst.nmarks, e->present ? " (present)" : "", busy / 1e3, (e->done - e->submit) / 1e3, idle / 1e3, (unsigned long long)e->frame, e->tag); }
-		if (e->present) { uint64_t lat = e->done - e->submit; fmst.acc_lat += lat; if (lat > fmst.max_lat) fmst.max_lat = lat; if (fmst.frame_acc > fmst.max_frame) fmst.max_frame = fmst.frame_acc; fmst.frame_acc = 0; fmst.nframes++; }
+		if (e->present) { busy_acc += fmst.frame_acc; busy_frames++; uint64_t lat = e->done - e->submit; fmst.acc_lat += lat; if (lat > fmst.max_lat) fmst.max_lat = lat; if (fmst.frame_acc > fmst.max_frame) fmst.max_frame = fmst.frame_acc; fmst.frame_acc = 0; fmst.nframes++; }
 		SDL_ReleaseGPUFence(gpu(), e->f); e->f = 0; e->state = 0;
 		fm_r = (fm_r + 1) % NFM;
 	}
@@ -6702,7 +6709,8 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
 	render_scale_init();
 	hud_note_present(base);
 	if (gpu()) { batch_flush("present"); readbacks_complete_at_present(); vis_complete(0); }   /* normally empty: the scene's end flushed; the CPU reads its readbacks from the next frame on */
-	if (gpu() && fence_stats_on()) fence_stats_present();
+	if (gpu() && fence_stats_on()) fence_stats_present(); else if (gpu() && busy_want) fence_mark(1);
+	if (gpu()) gfx_preset_frame((int)metrics_frame_draws());   /* the auto-pick's clock: the last game frame's draws (presets.c) */
 	if (stats) {
 		fprintf(stderr, "    gpu stats: frame %llu: %u draws on the GPU (%llu indices), %u on the software path this frame, %u skipped (building), %u readbacks, tables %d shaders %d pipelines", (unsigned long long)gpu_frame_no, n_gpu_draws, (unsigned long long)n_gpu_indices, n_fallback, n_async_skips, n_readbacks, nshaders, npipelines); n_readbacks = 0; n_gpu_indices = 0; if (!hitch_log()) n_async_skips = 0;
 		for (int i = 0; i < n_fallback_why; i++) fprintf(stderr, "%s %u %s", i ? "," : ":", fallback_why[i].n, fallback_why[i].why);

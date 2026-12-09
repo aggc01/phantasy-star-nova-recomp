@@ -177,7 +177,7 @@ def cmd_run(a):
         "ATIV_PREFS": str(run / "prefs"), "RECOMP_SETTINGS": str(run / "settings.ini"), "RECOMP_FS": str(fs),
         "RECOMP_LANGUAGE": str(settings.get("language", "en")), "RECOMP_TITLE": TITLE, "RECOMP_GAME_NAME": g.NAME,
         "RECOMP_MODULES": ",".join(str(out / (m + ".img")) for m in g.MODS),
-        "RECOMP_GFX": gfx, "RECOMP_CLOCK": clock, "RECOMP_LOG": "0",
+        "RECOMP_GFX": gfx, "RECOMP_CLOCK": clock, "RECOMP_LOG": "0", "RECOMP_PRESET_AUTO": "0",
         "RECOMP_SAVE_DIALOG": "auto", "RECOMP_SAVE_DIALOG_ROW": str(r.get("save_row", 0)),
         "RECOMP_INPUT": joined(r.get("buttons", ""), ","), "RECOMP_INPUT_STICKS": joined(r.get("sticks", ""), ";"),
         "RECOMP_SHOT_LAST": str(end),

@@ -461,6 +461,9 @@ static void page_performance(void) {
 	if (!ui::rows_begin("perf")) return;
 	ui::row("On-screen stats", "Frame rate and timings drawn over the game. F1 cycles them.");
 	{ static const char *const names[3] = {"Off##osd", "FPS##osd", "Full##osd"}; int lvl = metrics_osd_level(); if (ui::segmented(names, 3, &lvl)) set_osd(lvl); }
+	ui::row("Graphics for this PC", "Measures the GPU for 5 s of play (in a 3D scene: a field, the base) and picks the graphics preset that keeps 60 fps with room to spare, as on the first start.");
+	if (gfx_preset_autopick_busy()) ImGui::TextDisabled("Measuring when the game is back in a 3D scene…");
+	else if (ImGui::Button("Test this PC again")) { gfx_preset_autopick_again(); overlay_close(); }
 	ui::row("Frame rate now");
 	{ char b[32]; std::snprintf(b, sizeof b, "%.0f fps", metrics_fps()); ImGui::PushFont(nullptr, ImGui::GetFontSize() * 1.6f); ImGui::TextUnformatted(b); ImGui::PopFont(); }
 	ui::rows_end();

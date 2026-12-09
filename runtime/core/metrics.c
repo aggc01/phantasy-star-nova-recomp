@@ -421,6 +421,7 @@ static void maybe_tick(uint64_t now) {
 	pthread_mutex_unlock(&mx);
 }
 
+unsigned metrics_frame_draws(void) { pthread_mutex_lock(&mx); unsigned d = lf_draws; pthread_mutex_unlock(&mx); return d; }
 void metrics_game_frame(void) {
 	if (!metrics_on()) return;
 	uint64_t now = now_us();

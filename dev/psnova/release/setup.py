@@ -518,8 +518,8 @@ def run_build(b):
     if not settings.exists():
         try:
             with settings.open("x", encoding="utf-8", newline="\n") as file:
-                file.write("# Phantasy Star Nova Recomp\ninput_mode = auto\nrender_scale = 4\n"
-                           "frame_rate = 60\nsharpen = 0.507067\nfullscreen = 0\n")
+                # no render_scale or sharpen: the game picks a graphics preset for this PC at its first start (runtime/gfx/presets.h)
+                file.write("# Phantasy Star Nova Recomp\ninput_mode = auto\nframe_rate = 60\nfullscreen = 0\n")
         except FileExistsError:
             pass
     write_provenance(b, library)

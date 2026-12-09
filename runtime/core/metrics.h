@@ -51,5 +51,6 @@ int metrics_osd_lines(char (*out)[40], int max);   /* the same overlay as text l
 /* the last ~1.5s of game frames' fps (game_frame_stats' own number): for the overlay menu's
  * Performance page ("show fps"), which wants the figure as a plain double, not drawn into a bitmap */
 double metrics_fps(void);
+unsigned metrics_frame_draws(void);   /* the last finished game frame's draws (0 with metrics off): the graphics auto-pick's 3D test (presets.c) */
 
 #endif
