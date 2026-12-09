@@ -234,3 +234,54 @@ static void psn_act_trace(Cpu *c) {
 	if (ns < 512) seen[ns++] = key;
 	fprintf(stderr, "    psn action %#x: how %u, from %#x (frame %llu)\n", id, c->r[2], lr, (unsigned long long)display_frames());
 }
+
+/*
+ * Job workers that poll without sleeping (2026-12-09). Two of Nova's Aska job workers run fn_81fe3fd0: take the queue's
+ * lock (spin 512 times, then wait on its semaphore), ask the queue for a job (fn_81fe45c8, through the vtable at
+ * +0xc), run it, and when there is none release the lock and start over at once. On the Vita each worker owns a core
+ * and the spinning costs nothing. On a PC that shares cores with other programs it does: with the game on 4 cores and
+ * two busy programs on the same cores, these two workers took 25-30% each and the threads that make a frame waited a
+ * whole Windows time slice (31-34 ms) to run, so the base fell to 43-46 fps and the field to 40 (60 with the same
+ * load on other cores; raising the game's priority raised the pollers too and did not help).
+ * psn_job_empty runs on the no-job path (after the ldr at 0x81fe4110, the lock still held) and only marks it;
+ * psn_job_idle runs after the lock is released (after 0x81fe410a, on the way back to the loop's top) and yields when
+ * the pass found nothing: a thread waiting for this core gets it, and with nothing waiting the yield returns at once.
+ * Yielding with the lock still held (the first try) made every other taker wait on it: loading under the same load
+ * took frames of 1-7 s. RECOMP_PSN_JOB_IDLE=0: no yield, as before.
+ */
+#include <sched.h>
+static _Thread_local int psn_job_was_empty;
+static int psn_job_idle_on(void) { static int on = -1; if (on < 0) { const char *e = getenv("RECOMP_PSN_JOB_IDLE"); on = !(e && *e == '0'); } return on; }
+void recomp_ihook_psn_job_empty(Cpu *c, int reg) { (void)c; (void)reg; psn_job_was_empty = 1; }
+void recomp_ihook_psn_job_idle(Cpu *c, int reg) {
+	(void)c; (void)reg;
+	if (!psn_job_was_empty) return;
+	psn_job_was_empty = 0;
+	if (psn_job_idle_on()) sched_yield();
+}
+
+/*
+ * The wait for the job workers (2026-12-09). fn_81a7859e is how the main thread waits for its job workers: it walks
+ * the workers (count at +0x24, each at +0x10 + 4n) until every active one (+0x32) shows done (+0x30), calling
+ * fn_81b1dd98 between passes -- an empty function (bx lr) here, so the wait is a pure spin. On the Vita the workers own
+ * their cores; on a PC with every core shared (4 busy programs on the game's 4 cores) the main thread spun through its
+ * time slices while the workers it waited for sat queued: 21-25 fps even with the game at AboveNormal and the
+ * workers' own polling fixed (the sampler: 313 of 484 samples of the busiest thread in fn_81a7859e). fn_81b1dd98
+ * has about 1200 callers, so the yield goes on these two call sites only (after 0x81a785da and 0x81a7860e: the
+ * barrier's two loops). RECOMP_PSN_JOB_IDLE=0 turns it off with the workers' yield.
+ */
+#include <time.h>
+static uint64_t psn_now_us(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)(ts.tv_nsec / 1000); }
+/* yielding at once lost the main thread a whole time slice to another program on medium load (4 cores, 2 busy: 59.7
+ * fps -> 46-48), where the workers had cores of their own and the wait was short; so a wait spins as before for its
+ * first millisecond and yields only once it has gone on longer (the workers queued behind other programs). A pass
+ * more than 2 ms after the last one starts a new wait. */
+static _Thread_local uint64_t psn_barrier_since, psn_barrier_last;
+void recomp_ihook_psn_barrier_wait(Cpu *c, int reg) {
+	(void)c; (void)reg;
+	if (!psn_job_idle_on()) return;
+	uint64_t t = psn_now_us();
+	if (t - psn_barrier_last > 2000) psn_barrier_since = t;
+	psn_barrier_last = t;
+	if (t - psn_barrier_since >= 1000) sched_yield();
+}
