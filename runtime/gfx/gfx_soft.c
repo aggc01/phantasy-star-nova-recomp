@@ -1029,6 +1029,29 @@ void gfx_decode_texture_rgba8(const GfxTexture *t, uint8_t *out) {
 			fast = 1;
 		}
 		free(img);
+	} else if (base == 0x90000000u || base == 0x91000000u) {
+		/* YUV420P2 / P3 (linear): Phantasy Star Nova's movies (SEGA and tri-Ace logos, the title, the opening) arrive as a
+		 * new 960x544 YUV420 frame every frame, and texel() -> texel_raw -> yuv_texel took 12-20 ms a frame on the render
+		 * thread: every movie frame missed its vblank (35-41 ms, 51-55 fps at the logos, 2026-12-09). Here: the planes'
+		 * rows straight from guest memory and yuv_texel's own arithmetic, the same bytes (RECOMP_GPU_DECODE_CHECK=1). */
+		uint32_t st = (uint32_t)tex_stride(t), at = t->data, c = at + st * h;
+		int full = sw >= 2, ufirst = sw & 1, p3 = base == 0x91000000u;
+		uint32_t cst = p3 ? st / 2 : st, plane = cst * ((h + 1) / 2);
+		for (uint32_t y = 0; y < h; y++) {
+			const uint8_t *yr = G(at + y * st), *c0 = G(c + (y / 2) * cst), *c1 = p3 ? G(c + plane + (y / 2) * cst) : c0 + 1;
+			uint8_t *p = out + 4u * (size_t)y * w;
+			for (uint32_t x = 0; x < w; x++, p += 4) {
+				uint32_t cx = x / 2;
+				int a = p3 ? c0[cx] : c0[cx * 2], b = p3 ? c1[cx] : c1[cx * 2];
+				int yy = yr[x], uu = ufirst ? a : b, vv = ufirst ? b : a;
+				float Y = full ? yy / 255.f : (yy - 16) * (1.f / 219.f), U = full ? (uu - 128) / 255.f : (uu - 128) * (1.f / 224.f), V = full ? (vv - 128) / 255.f : (vv - 128) * (1.f / 224.f);
+				float r = Y + 1.402f * V, g = Y - 0.344136f * U - 0.714136f * V, bl = Y + 1.772f * U;
+				float o[3] = { r < 0 ? 0 : r > 1 ? 1 : r, g < 0 ? 0 : g > 1 ? 1 : g, bl < 0 ? 0 : bl > 1 ? 1 : bl };
+				for (int k = 0; k < 3; k++) p[k] = (uint8_t)(o[k] * 255.f + 0.5f);
+				p[3] = 255;
+			}
+		}
+		fast = 1;
 	}
 	if (!fast) { decode_rgba8_generic(t, out); return; }
 	static int check = -1; if (check < 0) check = getenv("RECOMP_GPU_DECODE_CHECK") != 0;
@@ -2455,12 +2478,16 @@ static void shot(uint32_t base, uint32_t w, uint32_t h, uint32_t pitch) {
 	fclose(f);
 }
 static int shot_window(void) { return (long)frame >= shot_from && (shot_to < 0 || (long)frame <= shot_to); }
-int gfx_soft_shot_due(void) { init(); return shot_every && frame % shot_every == 0 && shot_window(); }   /* will this present write a RECOMP_SHOT? (gfx_gpu.c syncs guest memory only then) */
+int gfx_soft_shot_due(void) { init(); return (shot_every && frame % shot_every == 0 && shot_window()) || (shot_every && shot_last >= 0 && (long)frame >= shot_last); }   /* will this present write a RECOMP_SHOT? (gfx_gpu.c syncs guest memory only then) */
 int gfx_soft_skip_window;   /* set by gfx_gpu.c when it has shown the frame itself */
 void gfx_soft_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pitch, uint32_t format) {
 	init();
 	if ((long)frame == dump_frame) fprintf(stderr, " present frame %llu: %u draws\n", (unsigned long long)frame, ndraw);
-	if (shot_every && frame % shot_every == 0 && shot_window()) shot(base, width, height, pitch);
+	int shot_now = shot_every && frame % shot_every == 0 && shot_window();
+	if (shot_now) shot(base, width, height, pitch);
+	/* the last frame always gets its shot, also when RECOMP_SHOT_TO ended the window earlier: a route that takes timing
+	 * shots only before its measured stretch still needs the final frame to show where it ended up */
+	if (shot_last >= 0 && (long)frame >= shot_last && !shot_now) shot(base, width, height, pitch);
 	if (shot_last >= 0 && (long)frame >= shot_last) { fprintf(stderr, "frame %llu shot: the last one asked for (RECOMP_SHOT_LAST), exiting\n", (unsigned long long)frame); fflush(stderr); gfx_gpu_builds_stop(); exit(0); }   /* a scripted test used to run to its timeout: minutes for a frame that takes seconds */
 	usse_profile_report();
 	extern void window_present(uint32_t base, uint32_t w, uint32_t h, uint32_t pitch);
