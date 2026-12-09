@@ -87,6 +87,7 @@ int gfx_gpu_ssao_supported(void);   /* the game names its main 3D scene (RECOMP_
 int gfx_gpu_fsr_supported(void);   /* the game's pack verified FSR 3.1 (RECOMP_FSR_SUPPORTED): the anti-aliasing row offers it */
 int gfx_gpu_target_scale_supported(void);   /* the game names buffers it draws below the screen's resolution (RECOMP_TARGET_SCALE) */
 int gfx_bloom_supported(void);   /* gfx_dispatch.c: the game names its bloom targets (RECOMP_BLOOM_TARGETS): the Bloom row applies */
+int gfx_bloom_composite_supported(void); double gfx_bloom_strength(void); double gfx_brightness(void);   /* gfx_dispatch.c: the game names its composite (RECOMP_BLOOM_COMPOSITE): Bloom is a strength, and Brightness shows */
 int gfx_gpu_shader_prep(int *done, int *total, double *eta_s); void gfx_gpu_shader_prep_skip(void);   /* the shader prep card's state (build_prep) */
 int display_pstv_looked(void);   /* display.c: the game asked for a PS TV's pad (the controller layout row applies) */
 /* window.c: the swapchain's size in pixels (0 x 0 before the first frame); wider aspect support */
@@ -394,9 +395,20 @@ static void page_display(void) {
 		ui::row("Full-resolution world", "The game draws its 3D world below the screen's resolution; on, at the full resolution. Sharper, at a GPU cost.");
 		{ bool on = settings_int("full_res_world", 1) != 0; if (ui::toggle("frw", &on)) { settings_set_int("full_res_world", on ? 1 : 0); settings_save(); } }
 	}
-	if (gfx_bloom_supported()) {
+	if (gfx_bloom_supported() && gfx_bloom_composite_supported()) {   /* (the game's composite is known: a strength, and a brightness through its own curve) */
+		ui::row("Bloom", "The glow around lights and bright surfaces. It also lights the whole picture, so less bloom is darker: raise Brightness to make up for it.");
+		{	float st = (float)gfx_bloom_strength() * 100.0f;
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::SliderFloat("##bloomst", &st, 0.0f, 100.0f, st <= 0.0f ? "Off" : "%.0f%%")) { settings_set_float("bloom_strength", st / 100.0f); settings_set_int("bloom", st > 0.0f); settings_save(); }
+		}
+		ui::row("Brightness", "Lights the 3D picture through the game's own colour curve: shadows and mid-tones come up, white stays white, menus and the HUD don't change. About 150% matches the default with bloom off.");
+		{	float b = (float)gfx_brightness() * 100.0f;
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::SliderFloat("##bright", &b, 50.0f, 200.0f, "%.0f%%")) { settings_set_float("brightness", b / 100.0f); settings_save(); }
+		}
+	} else if (gfx_bloom_supported()) {
 		ui::row("Bloom", "The glow around lights and bright surfaces. Off: no glow, the rest of the picture as it was.");
-		{ bool on = settings_int("bloom", 1) != 0; if (ui::toggle("bloom", &on)) { settings_set_int("bloom", on ? 1 : 0); settings_save(); } }
+		{ bool on = gfx_bloom_strength() > 0.0; if (ui::toggle("bloom", &on)) { settings_set_int("bloom", on ? 1 : 0); settings_set_float("bloom_strength", on ? 1.0 : 0.0); settings_save(); } }
 	}
 	if (gfx_gpu_ssao_supported()) {
 		ui::row("Ambient occlusion", "Soft shadows where surfaces meet: corners, crevices, under objects.");

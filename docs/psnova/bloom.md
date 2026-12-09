@@ -16,7 +16,7 @@ scene target (0x1e760080):
 | down | 120x68 (0x1d7e5290) | 1 | 0x110f36a0 | the 240x136 target |
 | blur | 240x136 | 4 | 0x110f4e10 | the 120x68 target |
 | blur | 120x68 | 1 | 0x110f4e10 | the 240x136 target |
-| composite | the 960x544 frame that is shown | 1, then the 2D UI | 0x110fbee0 | scene (unit 0), 240x136 (unit 1), 120x68 (unit 4) |
+| composite | the 960x544 frame that is shown | 1, then the 2D UI | 0x110fbee0 | scene (unit 0) and 120x68 (unit 4); 240x136 is bound to unit 1 but the program never samples it |
 
 None of these draws blends (`blend 0`): each writes its quad over the whole target. The composite also applies the
 game's fixed tone curve (its constants are in [cutscene-colours.md](cutscene-colours.md)), so skipping it would change
@@ -75,3 +75,54 @@ Rietheia scene 28-29), and white walls and skin lose their halo. Nothing turns b
    Without `RECOMP_SETTINGS` you get bloom on.
 3. For live shots, use a route ([../../dev/psnova/route.py](../../dev/psnova/route.py)) with `bloom = 0` in its
    `[settings]` and `RECOMP_BLOOM_TARGETS = "240x136,120x68"` in its `[env]`.
+
+## Bloom strength and brightness (2026-12-09)
+
+Players liked the clearer picture with bloom off but found it too dark (issue 9). The reason is in the composite.
+
+### What the composite does with the glow
+
+The composite (fragment program 0x110fbee0, 9 instructions, no blending) samples only **unit 0 (the scene) and unit 4
+(the final 120x68 blur)**. The 240x136 target is only a step in the chain; the composite never reads it. Its two
+constants are csvConst_0 = (0, 0, 2.682, 0) and csvConst_1 = (0.286, 0.271, 0.257, 0.714), with a literal (-0.5, -0.5),
+the same in gameplay and cutscenes. Run through `usse_run` with chosen inputs, it computes
+
+    out = 1 - exp(-K * c0.z * (c1.a * scene + c1.rgb * bloom))      (K ~ 0.67, so 2.682 * K = 1.80)
+
+(the top end, above about 0.75, comes out a little brighter than a pure exponential). Halving c1.rgb gives exactly the
+half-bloom picture, c1.a = 0 leaves only the bloom term, and doubling c0.z equals doubling the scene. So **c0.z is the
+exposure and c1.rgb the bloom weights** (warm: red a little stronger than blue).
+
+The bloom is light added **before** the tone curve, over the whole frame. With it off, the curve gets less light
+everywhere, and the exponential curve is steepest in the dark end, so shadows and mid-tones lose the most. The
+presented 960x544 target has no sRGB mode, so the stored bytes are the curve's output.
+
+### How much darker (6x, route shots and a replay)
+
+| scene | bloom on | bloom off | change | darkest 5% on / off |
+|---|---|---|---|---|
+| base (base-walk, frame 3000) | 96.0 | 68.5 | -29% | 23.6 / 10.4 |
+| mission field (canyon, frame 9600) | 41.4 | 30.2 | -27% | 10.9 / 5.0 |
+| Rietheia cutscene (replay of the AMD capture) | 132.0 | 102.7 | -22% | 37.9 / 16.9 |
+
+Average luma, 0-255. The planet map has no bloom chain and doesn't change. Frame rate is the same either way.
+
+### The two sliders
+
+`RECOMP_BLOOM_COMPOSITE="110fbee0/440:2:4:3"` (pack RUN_ENV) names the composite (its address and GXP size, checked
+once), its exposure at uniform half 2 (c0.z) and its three bloom weights at halves 4-6 (c1.rgb). For that one draw,
+`runtime/gfx/gfx_dispatch.c` scales those halves in the game's uniform buffer, issues the draw, and puts the game's
+values back. Both renderers read uniforms when the draw is issued.
+
+- **Bloom** (settings `bloom_strength`, 0..1): scales the bloom weights. 100% is the game's picture; at 0% the bloom
+  targets are also left black, as the switch did. Without `bloom_strength`, the older `bloom` 0/1 gives 0% or 100%,
+  so a player who turned bloom off in Beta 3 keeps it off.
+- **Brightness** (settings `brightness`, 0.5..2, default 1): scales the exposure. The game's own curve brightens the
+  picture: shadows and mid-tones come up, white doesn't clip, and the 2D UI and HUD (drawn after the composite) keep
+  their brightness. With bloom off, about 150% matches the default picture (1.46-1.67 matched the average in the
+  three scenes above). A plain gamma would also have matched the average, but it greys the blacks and squashes the
+  highlights (darkest 5% 39.5 against 37.9 with bloom on, brightest 5% 201 against 215, in the cutscene), and it
+  would brighten the HUD too.
+- At the defaults nothing is written, so the picture is the same as before. Either slider is a value, not a pass:
+  no GPU cost and no new pipelines.
+- A game without `RECOMP_BLOOM_COMPOSITE` keeps the on/off switch and has no Brightness row.

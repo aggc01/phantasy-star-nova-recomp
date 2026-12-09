@@ -36,6 +36,8 @@
  *   ssao          ssao.c      0 | 1 (default 1)          ambient occlusion on the main 3D scene, for a game that names it (RECOMP_SSAO; RECOMP_SSAO_ON wins)
  *   ssao_strength ssao.c      0..2 (default 1.0)         how dark (read every frame)
  *   bloom         gfx_dispatch.c  0 | 1 (default 1)    the glow, for a game that names its bloom targets (RECOMP_BLOOM_TARGETS): 0 leaves them black (read at each scene)
+ *   bloom_strength gfx_dispatch.c 0..1 (default: bloom)  the glow's strength, for a game that also names its composite (RECOMP_BLOOM_COMPOSITE); 0 as bloom 0
+ *   brightness    gfx_dispatch.c  0.5..2 (default 1)    the composite's exposure (RECOMP_BLOOM_COMPOSITE): the game's own curve lights the 3D picture
  *   open_psid     apputil.c   32 hex digits: this install's console id (sceKernelGetOpenPsId), random, made once; a game
  *                             with saves from before keeps the old fixed one in its own file
  *   online_id     np.c        the player's name online, after "ntv_" (at most 10 letters, digits, '-' or '_'; empty:

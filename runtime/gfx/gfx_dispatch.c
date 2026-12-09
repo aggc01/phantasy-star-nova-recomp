@@ -156,12 +156,66 @@ static void bloom_targets_init(void) {
 	}
 }
 int gfx_bloom_supported(void) { bloom_targets_init(); return nbloom_t > 0; }   /* the overlay's "Bloom" row shows only for such a game */
+/* settings "bloom_strength" 0..1 (the F10 Bloom slider). Without it, the older switch "bloom" 0/1 gives 0 or 1. */
+double gfx_bloom_strength(void) {
+	double s = settings_float("bloom_strength", settings_int("bloom", 1) ? 1.0 : 0.0);
+	return s < 0 ? 0 : s > 1 ? 1 : s;
+}
 static int scene_bloom_off;   /* this scene draws into a bloom target and the setting is off (draw_now) */
 static int bloom_off_scene(const GfxTarget *t) {
 	bloom_targets_init();
 	if (!nbloom_t || !t->data) return 0;
 	int hit = 0; for (int k = 0; k < nbloom_t; k++) if (bloom_t[k].w == t->width && bloom_t[k].h == t->height) hit = 1;
-	return hit && settings_int("bloom", 1) == 0;
+	return hit && gfx_bloom_strength() <= 0.0;
+}
+/* ---- bloom strength and brightness through the game's own composite. RECOMP_BLOOM_COMPOSITE="<fprog hex>/<gxp size>:
+ * <exposure half>:<first bloom weight half>:<bloom weights>" (a game's RUN_ENV) names the draw that adds the glow to the
+ * scene and applies the tone curve, and where in its default uniform buffer (F16 halves, counted from 0) its exposure
+ * and its bloom weights sit. Phantasy Star Nova: fragment program 0x110fbee0 (440 bytes) computes
+ * out = 1 - exp(-K * (csvConst_0.z) * (csvConst_1.a * scene + csvConst_1.rgb * bloom)) -- csvConst_0 = (0, 0, 2.682, 0),
+ * csvConst_1 = (0.286, 0.271, 0.257, 0.714) -- so "110fbee0/440:2:4:3" (notes in docs/psnova/bloom.md).
+ * settings "bloom_strength" (0..1) scales the bloom weights; "brightness" (0.5..2, default 1) scales the exposure, so
+ * the game's curve does the brightening: black stays black, white doesn't clip, and the 2D UI drawn after the composite
+ * is not touched. For that one draw the scaled halves are written over the game's own in guest memory and put back
+ * right after it: the backends read uniforms when the draw is issued (usse_setup_registers), and the game doesn't
+ * write that part of its uniform ring again until the frame is done. A value, not a pass: it costs nothing. */
+static struct { uint32_t fprog, size; int exp_h, w_h, nw; } comp; static int comp_init = -1;
+static void bloom_composite_init(void) {
+	if (comp_init >= 0) return;
+	comp_init = 0; const char *e = getenv("RECOMP_BLOOM_COMPOSITE");
+	if (e && sscanf(e, "%x/%u:%d:%d:%d", &comp.fprog, &comp.size, &comp.exp_h, &comp.w_h, &comp.nw) == 5 && comp.fprog
+	    && comp.exp_h >= 0 && comp.exp_h < 64 && comp.w_h >= 0 && comp.nw > 0 && comp.w_h + comp.nw <= 64) comp_init = 1;
+}
+int gfx_bloom_composite_supported(void) { bloom_composite_init(); return comp_init == 1; }   /* the overlay's Brightness row, and the Bloom row as a slider */
+double gfx_brightness(void) { double b = settings_float("brightness", 1.0); return b < 0.5 ? 0.5 : b > 2.0 ? 2.0 : b; }
+static float h2f(uint16_t h) {
+	uint32_t s = (uint32_t)(h >> 15) << 31, e = (h >> 10) & 31, m = h & 1023u, u;
+	if (e == 0) { float f = (float)m / 16777216.0f; return s ? -f : f; }   /* (subnormal: m * 2^-24) */
+	u = e == 31 ? s | 0x7f800000u | (m << 13) : s | ((e + 112) << 23) | (m << 13);
+	float f; memcpy(&f, &u, 4); return f;
+}
+static uint16_t f2h(float f) {
+	uint32_t u; memcpy(&u, &f, 4);
+	uint16_t s = (uint16_t)((u >> 16) & 0x8000u); int e = (int)((u >> 23) & 255) - 112; uint32_t m = u & 0x7fffffu;
+	if (e <= 0) return s;   /* (too small for a normal half: 0) */
+	if (e >= 31) return (uint16_t)(s | 0x7bffu);   /* (the largest half) */
+	m += 0x1000u; if (m & 0x800000u) { m = 0; if (++e >= 31) return (uint16_t)(s | 0x7bffu); }   /* round to nearest */
+	return (uint16_t)(s | (e << 10) | (m >> 13));
+}
+static int composite_patch(const GfxDraw *d, uint16_t saved[64], int *lo, int *n) {   /* (under the lock) 1: halves [lo, lo+n) were changed and saved */
+	if (comp_init != 1 || d->fprog != comp.fprog || !d->funiforms) return 0;
+	{ static int ok = -1; if (ok < 0) { ok = !memcmp(G(comp.fprog), "GXP", 3) && RD32(comp.fprog + 8) == comp.size; if (!ok) fprintf(stderr, "    gfx: RECOMP_BLOOM_COMPOSITE: %#x is not a %u-byte program; bloom strength and brightness stay off\n", comp.fprog, comp.size); } if (!ok) return 0; }
+	const double k = gfx_bloom_strength(), g = gfx_brightness();
+	if (k >= 1.0 && g == 1.0) return 0;   /* (the game's own values: nothing written) */
+	*lo = comp.exp_h < comp.w_h ? comp.exp_h : comp.w_h;
+	const int hi = comp.exp_h + 1 > comp.w_h + comp.nw ? comp.exp_h + 1 : comp.w_h + comp.nw; *n = hi - *lo;
+	const uint32_t a = d->funiforms + 2u * (uint32_t)*lo;
+	memcpy(saved, G(a), 2u * (uint32_t)*n);
+	uint16_t v[64]; memcpy(v, saved, 2u * (uint32_t)*n);
+	if (g != 1.0) v[comp.exp_h - *lo] = f2h((float)(h2f(v[comp.exp_h - *lo]) * g));
+	for (int i = 0; i < comp.nw; i++) v[comp.w_h - *lo + i] = f2h((float)(h2f(v[comp.w_h - *lo + i]) * k));
+	memcpy(G(a), v, 2u * (uint32_t)*n);
+	return 1;
 }
 static void draws_flush(void);
 void gfx_begin_scene(const GfxTarget *t) {
@@ -199,7 +253,10 @@ static void draw_now(const GfxDraw *d) {   /* (under the lock) */
 		tmp.blend.color_func = tmp.blend.alpha_func = 1;
 		tmp.blend.color_src = tmp.blend.color_dst = tmp.blend.alpha_src = tmp.blend.alpha_dst = 0;
 	}
+	bloom_composite_init();
+	uint16_t saved[64]; int lo = 0, n = 0; const int patched = composite_patch(d, saved, &lo, &n);   /* (bloom strength, brightness) */
 	if (gpu_backend()) gfx_gpu_draw(d); else gfx_soft_draw(d);
+	if (patched) memcpy(G(d->funiforms + 2u * (uint32_t)lo), saved, 2u * (uint32_t)n);   /* the game's own values back */
 }
 /* RECOMP_DEFER_DRAWS=1: a scene's draws are held until the scene ends (or anything that needs its picture: a read of guest
  * memory a target may hold, a present, the next scene) and drawn then, reading their vertices, indices, uniforms and

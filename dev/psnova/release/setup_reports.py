@@ -30,7 +30,7 @@ MAX_LINE = 600
 STILL_ACTIVE = 259
 # the only settings a report carries: graphics and input (runtime/core/settings.h). Everything else in settings.ini stays out.
 SETTINGS_ALLOWLIST = ("render_scale", "frame_rate", "sharpen", "aspect", "post_aa", "anisotropy", "fullscreen", "full_res_world",
-                      "shadow_filter", "ssao", "bloom", "input_mode", "mouse_look", "raw_look", "gyro", "save_dialog", "hud_layout",
+                      "shadow_filter", "ssao", "bloom", "bloom_strength", "brightness", "input_mode", "mouse_look", "raw_look", "gyro", "save_dialog", "hud_layout",
                       "aspect_ratio", "osd")
 # the only fields of the setup attempt, the launch records and the update state a report carries
 ATTEMPT_FIELDS = ("attempt_id", "kind", "started", "updated", "stage", "stages", "outcome", "exit_code", "generation",
