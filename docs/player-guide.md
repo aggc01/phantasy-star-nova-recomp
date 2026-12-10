@@ -113,6 +113,9 @@ appears only once.
   In Phantasy Star Nova, Display > Bloom sets the game's glow from 0% (off) to 100% (the default). The glow also lights
   the whole picture, so less bloom is darker: Display > Brightness makes up for it through the game's own colour curve
   (about 150% matches the default picture with bloom off). The menus and the HUD keep their brightness.
+  Also in Phantasy Star Nova: the L button (right mouse button, LT) only locks on. The item cursor in the Subpalette
+  moves with the mouse wheel, the **G** key or a click of the left stick (L3). To have L do both, as on the Vita,
+  choose Controls > Item cursor > With L.
 - **F1**: the frame-rate overlay.
 - **F2**: cycle the render scale (sharper picture, more GPU work).
 - **F5**: mark a moment for a bug report (see below).

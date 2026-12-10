@@ -1,9 +1,9 @@
 # Issue 10: the Vita's L (the right mouse button, a controller's LT) locks on and also steps the item cursor down the
 # Subpalette. mission-field's way into the field, then: L tapped (7320); the camera turned; a mouse wheel notch (7550);
 # the Item cursor key G held (7650-7700); another wheel notch (7800); D-pad right, the next Subpalette (7900). A shot after each.
-# This route: item_cursor as you get it (the game's own L). issue10-own.toml: the same with item_cursor = own.
+# This route: item_cursor as you get it (the default, own button). issue10-own.toml: the same with item_cursor = own.
 # Run: python dev/psnova/route.py run issue10-rmb
-description = "slot 1: mission field, then L tap / wheel / G / D-pad right, item cursor on L (60 fps, 6x)"
+description = "slot 1: mission field, then L tap / wheel / G / D-pad right, item cursor as you get it, own button (60 fps, 6x)"
 fixture = "base-2026-11-22"
 save_row = 1
 expect_slot = 1

@@ -1,6 +1,74 @@
-# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.1.0 Beta 2
+# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.1.0 Beta 4
 
 These notes are for whoever builds and shares the release. They are not for players. The player-facing instructions are in [README.md](README.md). Delete this file from the download if you do not want to share it.
+
+## Beta 4 (9 December 2026)
+
+Feed release 5, version `0.1.0-beta.4`, built from `psnova` at d0db61f (first built from 7b3aedc, then refreshed: d0db61f makes the item cursor's own button the default and changes only `hooks.c`, `overlay.cpp`, `window.c` plus dev routes). Not published yet.
+
+### What changed since Beta 3
+
+- Setup: a ZIP of extracted game folders (347afe7, issue 13); remembered files, with moved ones marked "Not found" (546cc7d, issue 12). These are Setup files, so they reach players only through the download, not the feed.
+- Engine: the recompiler decodes each function only when it is translated and the analysis cache is capped (d72f564: recompile peak about 23 GB down to about 1.5 GB); the YUV movie decode fast path (4bf5c76); job workers yield instead of spinning (c8dc6d6); Bloom strength and Brightness sliders (c51d21c); an Item cursor own-button setting (7b3aedc, issue 10), made the default in d0db61f. The movies component carries its own font sizing (8833441).
+- The new engine needs nothing from the new Setup: no engine commit since Beta 3 touches `setup*.py`. `setup_reports.py` gained the bloom and brightness keys (c51d21c), which an old Setup simply leaves out of its reports.
+
+### How it was built
+
+- `git archive` of 7b3aedc laid out as before (`engine\`, `localization\`, root Setup files). Compared with the git blobs: 360 files; the only differences are `engine/pipeline/source_version.txt` (export-subst stamp) and `engine/release/release.json` (release 5). After the refresh the three changed files were taken from d0db61f, `source_version.txt` restamped (`d0db61f 2026-12-09`), and the folder compared with d0db61f again: 360 files, the same expected differences only. `README.md` line 3 says Beta 4 (the repo copy still says Beta 3).
+- Copied from the Beta 3 folder, SHA-256 identical (9278 files): `engine\python`, `engine\toolchain`, the FFmpeg files, `Play Nova.exe`, `Setup Phantasy Star Nova.exe`. `play_nova.c`, `setup_launcher.c`, `requirements.txt` and `TOOLCHAIN.md` are unchanged since Beta 3.
+- Fonts: only `NotoSans-ExtraCondensedMedium.ttf`, `OFL.txt`, `ATTRIBUTION.md`. No Glenth, no NovaData. `prune_release.ps1` run (nothing left to remove). Folder: 9639 files, 789 MB.
+- ZIP `Phantasy-Star-Nova-Recomp-0.1.0-beta.4-windows.zip` (from d0db61f): 9638 files, 254,806,655 bytes, SHA-256 `6a5b6e1e874c5fe9446b8609514767d3758e0ff3feae456cd908877bac5fb786`. The 7b3aedc ZIP (`d4e8135e…af86d`) is kept beside it as `-7b3aedc-superseded.zip`.
+
+### Feed release 5 (prepared, not pushed)
+
+Signed with the main key into a local folder and verified with the main public key. All three components (from d0db61f, published 2026-12-09T14:11:45Z): `engine-28a4216ea4b5995e.zip` (3,384,825 bytes), `text-41913963a2458921.zip` (1,043,320 bytes; `font_fit.py` changed), `movies-62c8b0d8481d3c75.zip` (75,961 bytes; the publisher's `sync_movie_fit.py --check` passed). Movies are in this release for the first time since Beta 2: a movies-only update with this builder passed on 2026-12-07 (8.4 min).
+
+### Clean install (passed)
+
+From the exact 7b3aedc ZIP into a fresh folder with `é` in its path, real game files, under `dev/memcap.py 40`: exit 0 after 1858 s (31.0 min), RAM peak 8.8 GB for the whole job (all processes). Then the d0db61f ZIP extracted over it (4 files changed) and Setup run again with only `--firmware`: it took the game, update and license from the last setup (issue 12), exit 0 after 1938 s (32.3 min, every stage rebuilt, not only the changed ones), RAM peak 8.8 GB. First start: the touch card pauses the game until Escape (expected, not a hang); after it 60 fps, closed with exit code 0. A 6x play test of this install passed 4 of 4: base-walk 59.5-59.9 fps (min 59.3), mission-field 60.0 (min 59.9).
+
+### Update from Beta 3 (passed)
+
+A copy of the Beta 3 clean install (release 4, build 9e91a387) in `Nova Beta 4 QA\beta3 update é`, its `update.json` pointed at `http://127.0.0.1:18766/` with `allow_loopback_http`, production public keys kept, `qa` false. Feed release 5 (engine, text, movies) served from `Nova Beta 4 QA\feed` by `python -m http.server`, signed with the main key. The live feed was not used.
+
+- Check: "release 5 is available, 0.1.0-beta.4, 4.5 MB, rebuild: full".
+- Install: exit 0 after 1873 s (31.2 min), every stage including the English movie subtitles; no warning in the log (the movies found their own font_fit, 8833441).
+- After: current 562bc7139e68cf5946c6909e, previous 9e91a387, highest_release 5, can roll back. The 7 files in `NovaData\Player` are byte-identical before and after.
+- The game started from the new build and ran 341 s at 60 fps (frame 16.7 ms, worst 25.9 ms, GPU 2.7 ms), no errors; closed with WM_CLOSE.
+- As designed, the update does not change the folder's `engine\version.txt` or `engine\release\release.json`: session.log still says "version: 0.1.0-beta.3" and release.json still says 4, although the build is release 5. Setup reads the installed release from the update state. Only the label is old.
+- Logs: `check.log`, `install.log`, `status.log`, `player-before.json`, `update.json.before` in that folder.
+
+### Not tested
+
+The update from Beta 2 to release 5; Roll back after this update; the live feed; Windows 10; AMD or Intel graphics; a physical controller.
+
+## Beta 3 (7 December 2026)
+
+Feed release 4, version `0.1.0-beta.3`, built from `psnova` at 617e930. Published 2026-12-07: GitHub release `v0.1.0-beta.3` (tag at 27895a3, the version bump on top of 617e930) and feed commit b4a1f64 on `update-feed`; the live feed was downloaded and verified with the pinned key.
+
+### How it was built
+
+- `git archive` of 617e930 laid out like Beta 2 (`engine\`, `localization\`, root Setup files). `engine/pipeline/source_version.txt` is stamped by export-subst; every other file matches its git blob (356 files compared).
+- Copied unchanged from the Beta 2 folder: `engine\python`, `engine\toolchain`, the FFmpeg files, `Play Nova.exe` and `Setup Phantasy Star Nova.exe` (launcher sources unchanged since Beta 2).
+- Font: `localization\fonts` holds only `NotoSans-ExtraCondensedMedium.ttf`, `OFL.txt` and `ATTRIBUTION.md`. No Glenth in the folder or the ZIP (the ZIP script refuses any file named glenth).
+- `engine\release\prune_release.ps1` was run. Folder: 9635 files, 789 MB.
+- ZIP `Phantasy-Star-Nova-Recomp-0.1.0-beta.3-windows.zip`: 9634 files, 254,742,538 bytes, SHA-256 `a575c6264c7796d56441101ecc317b872050dabea5d6d3972e9408cdb5c660d7`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
+
+### Clean install (passed)
+
+From the exact ZIP, into a folder with `é` in its path, real game files (base PKG, v1.05 update, work.bin, PSVUPDAT.PUP), no Glenth anywhere on the command line. Exit 0 after 1733 s (28.9 min). Log: "English font: Noto Sans ExtraCondensed Medium". The game started: title and Settings menu in English with Noto; F10 shows Bloom, Confirm button, Button pictures, Item slot 1-10 and Import a PS Vita save; session.log starts with "version: 0.1.0-beta.3". Quit from F10, exit code 0.
+
+### Update from Beta 2 (passed on the second try)
+
+- Test copy: the published Beta 2 ZIP, installed with Glenth from outside the folder. Its `update.json` points at `http://127.0.0.1:18766/` with `allow_loopback_http`; production public keys kept, `qa` false. The feed was served by `python -m http.server` from a local folder, signed with the main key. The live feed was not used.
+- Try 1 (engine + text + movies) failed at english-movies: `build_movies.py` does `import font_fit`, but a movies component staged alone has no `text` folder next to it. Setup kept Beta 2 running, as designed.
+- Try 2: release 4 republished with `--components engine,text` only. Beta 2 keeps its own movies and builder (movie inputs unchanged since bbd7c89). Passed: 1025 s (17.1 min) from click to done (analyze 4.0, recompile 4.6, build 6.0, english-text 2.0 min; movies reused, 0 s). current = c22eca28bee2f68cb9f79eda, previous = db71d08c9b48cdeac3a7f8d2, highest_release 4. `settings.ini` and a planted save file are byte-identical before and after.
+- Payloads: `engine-4126211094ec5a52.zip` (3,377,414 bytes), `text-74efa1cfb0307523.zip` (1,043,251 bytes). Manifest published 2026-12-07T12:04:44Z.
+- Consequence: the automatic update does not bring the drive-root movies fix or Noto subtitles; those come with the ZIP. Any later release that ships a movies component will hit the same import error until `build_movies.py` can find `font_fit` when staged alone. Fix that before release 5.
+
+### Not tested
+
+The live HTTPS feed; Roll back after the update; launching the updated Beta 2 copy; Windows 10; AMD or Intel graphics; a physical controller; importing a real Vita save; gameplay past the menus.
 
 ## Beta 2 (1 December 2026)
 

@@ -17,8 +17,17 @@ bring your own copy of the game; nothing from the game is in this repository. Ba
 
 ## Status
 
-**0.1.0 Beta 3.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
+**0.1.0 Beta 4.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
 [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
+
+New in Beta 4:
+
+- Bloom is a strength from 0 to 100%, and a Brightness slider makes up for less bloom.
+- The item cursor has its own button (the mouse wheel, G or L3), so the right mouse button and LT only lock on. F10 >
+  Controls > Item cursor > With L brings back the Vita's way.
+- Setup remembers your game files, and takes a ZIP of extracted game folders.
+- Smoother logos and movies, no frame drops with programs running in the background, and far less memory while Setup
+  builds.
 
 New in Beta 3:
 
