@@ -3,26 +3,34 @@
   "channel": "stable",
   "components": {
     "engine": {
-      "content_sha256": "4126211094ec5a52d3f49bd49da2ea1bb4f9bd617e4aa1cb907a5be4fd0e11e9",
+      "content_sha256": "28a4216ea4b5995ee2b91c195550650d8700b2de018f4cff65716f0963336639",
       "files": 276,
-      "payload": "engine-4126211094ec5a52.zip",
+      "payload": "engine-28a4216ea4b5995e.zip",
       "rebuild": "full",
-      "sha256": "1754b3d4b4f9678b683e8969f8083c6b0e61f11692e9bdba56af9de68615dd6f",
-      "size": 3377414
+      "sha256": "180568cc6450206a52b454db837e399ddc665784621bfe090aebb03f04f994df",
+      "size": 3384825
+    },
+    "movies": {
+      "content_sha256": "62c8b0d8481d3c7577d3b01339d41f1b71f024f61253c1203df988259de573f1",
+      "files": 8,
+      "payload": "movies-62c8b0d8481d3c75.zip",
+      "rebuild": "english-movies",
+      "sha256": "da1dd1960e04340c0bbbe53c45afcac6d6ea7dadc459618cd5d9b9a5638f9e56",
+      "size": 75961
     },
     "text": {
-      "content_sha256": "74efa1cfb03075235be4112e4701c87b11d05452173ba79f7689bcfbb14587e3",
+      "content_sha256": "41913963a24589215ca8817d33d5017419d2aa1a4b395b24a0aedcacb887a1ef",
       "files": 22,
-      "payload": "text-74efa1cfb0307523.zip",
+      "payload": "text-41913963a2458921.zip",
       "rebuild": "english-text",
-      "sha256": "62c7b9a2497cda97fe5e0134f6f387b61c95adc87e2777f594a96baedb01eaf3",
-      "size": 1043251
+      "sha256": "90bf53b0dec7530bc0439a3a137f9b11e7a36a18ed99a053debf566b3335267f",
+      "size": 1043320
     }
   },
   "min_updater": 1,
-  "notes": "Beta 3: Bloom switch, Western confirm/back with Xbox button icons, keys 1-0 for item slots, import a PS Vita save (all in F10). Fixes for alt-tab and AMD on Linux. The game is rebuilt (about 20-30 minutes).",
-  "published": "2026-12-07T12:04:44Z",
-  "release": 4,
+  "notes": "Beta 4: Bloom strength and Brightness sliders (F10), the item cursor on its own button by default, smooth logos and opening movie, fewer stutters with background load, lower memory use while building. The game is rebuilt (about 20-30 minutes).",
+  "published": "2026-12-09T14:11:45Z",
+  "release": 5,
   "schema": 1,
-  "version": "0.1.0-beta.3"
+  "version": "0.1.0-beta.4"
 }
