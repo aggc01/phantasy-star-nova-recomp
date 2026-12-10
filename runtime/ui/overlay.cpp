@@ -547,9 +547,9 @@ static void page_graphics(void) {
 	}
 	ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.4f));
 	if (ImGui::Button("Restore graphics defaults")) {   /* (High, the bloom and brightness as the game has them) */
-		gfx_preset_apply(GFX_PRESET_HIGH); settings_set_int("bloom", 1); settings_set_float("bloom_strength", 1.0); settings_set_float("brightness", 1.0); settings_save();
+		gfx_preset_apply(gfx_preset_default()); settings_set_int("bloom", 1); settings_set_float("bloom_strength", 1.0); settings_set_float("brightness", 1.0); settings_save();
 	}
-	if (ImGui::IsItemHovered()) gl::desc_offer("Restore graphics defaults", "The High preset, with Bloom and Brightness at 100%: the game as it shipped, at 4\xc3\x97.", "", false);
+	if (ImGui::IsItemHovered()) gl::desc_offer("Restore graphics defaults", "The preset picked for this PC on the first start (High if none was), with Bloom and Brightness at 100%.", "", false);
 }
 static void page_audio(void) {
 	prefs_load();

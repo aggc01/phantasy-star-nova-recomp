@@ -113,6 +113,7 @@ static void write_frame(const char *path, uint32_t base, uint32_t w, uint32_t h,
 
 int main(int argc, char **argv) {
 	if (argc < 2) { fprintf(stderr, "usage: gfxreplay <capture.vfc> [out.ppm]\n"); return 1; }
+	setenv("RECOMP_PRESET_AUTO", "0", 1);   /* gfx_gpu.c starts the first-start auto-pick (presets.c): never in a replay, whatever the settings file says */
 	setenv("RECOMP_SHADER_CACHE", "0", 0);   /* gfx_gpu.c's MSL cache is opt-in here (RECOMP_SHADER_CACHE=dir): a replay run from any directory leaves no shader_cache/ behind, and RECOMP_GPU_STATS times real translations */
 	const char *outp = argc > 2 ? argv[2] : "replay.ppm";
 	if (getenv("RECOMP_SETTINGS")) settings_load(getenv("RECOMP_SETTINGS"));   /* a settings file the renderer reads as the game would (bloom = 0: the bloom off); none by default */
@@ -331,4 +332,5 @@ int main(int argc, char **argv) {
 /* replays compare against the software path: no anisotropic filtering unless RECOMP_ANISO asks (gfx_gpu.c aniso_want) */
 __attribute__((constructor)) static void replay_aniso_default(void) { setenv("RECOMP_ANISO", "1", 0); setenv("RECOMP_SHADOW_FILTER", "0", 0); }   /* (replays compare against the software path: no anisotropy, the game's own one-tap shadows, unless asked) */
 float window_aspect_widen(void) { const char *e = getenv("RECOMP_REPLAY_WIDEN"); return e ? (float)atof(e) : 1.0f; }   /* RECOMP_REPLAY_WIDEN=k: test the wider-x paths */
-void overlay_toast(const char *msg, double seconds) { (void)msg; (void)seconds; }   /* (F4's FSR toggle says so on screen: no window here) */
+void overlay_toast(const char *msg, double seconds) { (void)msg; (void)seconds; }
+void overlay_toast_titled(const char *title, const char *body, double seconds) { (void)title; (void)body; (void)seconds; }   /* (presets.c's auto-pick toast: off here anyway) */   /* (F4's FSR toggle says so on screen: no window here) */

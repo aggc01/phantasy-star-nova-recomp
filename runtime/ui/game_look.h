@@ -1,6 +1,6 @@
 /*
- * The in-game menu's own look (overlay.cpp's F10 menu only; the launcher, the menu bar, toasts and the save dialog keep
- * ui_theme.h's): the game's frames instead of a generic app panel. Flat fills with a one-pixel rim lit on the left and
+ * The overlay's own look (overlay.cpp: the F10 menu, and through Scope / card_title the save dialog, name entry, cards, toasts,
+ * pause banner and menu bar; the launcher keeps ui_theme.h's): the game's frames instead of a generic app panel. Flat fills with a one-pixel rim lit on the left and
  * bottom, clipped corners, a title tab with the section under it in small capitals, a numbered pill over each list, a
  * yellow frame on the focused row, a description box beside the list, a button strip at the bottom. Values change in
  * place, console style: "< value >" with Left / Right (keys, D-pad, left stick) or a click.

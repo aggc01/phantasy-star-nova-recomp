@@ -137,7 +137,7 @@ static const GfxTarget *transient_depth(const GfxTarget *t, GfxTarget *out) {
 	out->ds_background_depth = 1.0f; out->ds_background_stencil = 0; out->ds_force_load = out->ds_force_store = 0;
 	return out;
 }
-/* ---- the game's bloom, off (settings "bloom" 0; the F10 Display page's "Bloom" row). RECOMP_BLOOM_TARGETS="<w>x<h>[,...]"
+/* ---- the game's bloom, off (settings "bloom" 0; the F10 Graphics page's "Bloom" row). RECOMP_BLOOM_TARGETS="<w>x<h>[,...]"
  * (a game's RUN_ENV) names the colour targets its glow is built in: Phantasy Star Nova draws a bright pass at 240x136 and a
  * blur at 120x68, and its final composite (fragment program 0x110fbee0) reads both with the scene and applies its tone
  * curve. With the setting off, every draw into those targets is blended ZERO/ZERO: it writes black over what it covers, so

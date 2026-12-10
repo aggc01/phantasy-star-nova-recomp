@@ -1745,7 +1745,7 @@ static int present_nosync(void) { static int v = -1; if (v < 0) { const char *e 
 static void render_scale_init(void) {
 	static int done; if (done) return; done = 1;
 	if (gpu()) gfx_preset_autopick_start();   /* a first start: the guessed preset's settings, before render_scale is read (presets.c) */
-	const char *e = getenv("RECOMP_RENDER_SCALE"); int n = e ? atoi(e) : settings_int("render_scale", 1);   /* the environment over the game's settings.ini */
+	const char *e = getenv("RECOMP_RENDER_SCALE"); int n = e && *e ? atoi(e) : settings_int("render_scale", 1);   /* the environment over the game's settings.ini (empty: unset) */
 	if (n < 1) n = 1; if (n > RSCALE_MAX) n = RSCALE_MAX;
 	if (getenv("RECOMP_GFX_CHECK")) n = 1;
 	rscale = n; rscale_x = want_rscale_x(n); metrics_set_render_scale(n);
@@ -1756,10 +1756,15 @@ void gfx_gpu_render_scale_cycle(void) {
 	int cur = __atomic_load_n(&rscale_req, __ATOMIC_RELAXED); if (!cur) cur = rscale;
 	__atomic_store_n(&rscale_req, cur % RSCALE_MAX + 1, __ATOMIC_RELAXED);
 }
-/* the overlay menu's Display page: a direct pick instead of cycling, same clamp and timing as F2 */
+/* the overlay menu's Graphics page (and the presets): a direct pick instead of cycling, same clamp and timing as F2 */
+static volatile int rscale_req_own;   /* the request came from the auto-pick: the scale goes into this game's own settings file, not every game's */
 void gfx_gpu_render_scale_request(int n) {
 	if (n < 1) n = 1; if (n > RSCALE_MAX) n = RSCALE_MAX;
-	__atomic_store_n(&rscale_req, n, __ATOMIC_RELAXED);
+	rscale_req_own = 0; __atomic_store_n(&rscale_req, n, __ATOMIC_RELAXED);
+}
+void gfx_gpu_render_scale_request_own(int n) {
+	if (n < 1) n = 1; if (n > RSCALE_MAX) n = RSCALE_MAX;
+	rscale_req_own = 1; __atomic_store_n(&rscale_req, n, __ATOMIC_RELAXED);   /* (the flag first: the next scene reads both) */
 }
 int gfx_gpu_render_scale(void) { return rscale; }
 int gfx_gpu_render_scale_wanted(void) { const int r = __atomic_load_n(&rscale_req, __ATOMIC_RELAXED); return r ? r : rscale; }   /* (the menus' pick: a request waits for the next scene, and the game is paused under the menu) */
@@ -6455,7 +6460,7 @@ int gfx_gpu_busy_read(double *ms) { pthread_mutex_lock(&fm_m); int n = (int)busy
 static void *fm_poll(void *arg) {
 	(void)arg;
 	for (;;) {
-		usleep(100);
+		usleep(fence_stats_on() || busy_want || fm_r != fm_w ? 100 : 20000);   /* (100 us while marks are in use; at rest after the auto-pick's measurement, 50 wakes a second) */
 		pthread_mutex_lock(&fm_m);
 		for (int i = fm_r; i != fm_w; i = (i + 1) % NFM) if (fm[i].state == 1 && fm[i].f && SDL_QueryGPUFence(gpu(), fm[i].f)) { fm[i].done = us_now(); fm[i].state = 2; }
 		pthread_mutex_unlock(&fm_m);
@@ -6530,7 +6535,9 @@ static void apply_render_scale(int n) {
 	nviews = 0;
 	scene_entry = 0; scene_depth_entry = 0;
 	rscale = n; rscale_x = want_rscale_x(n); metrics_set_render_scale(n);
-	settings_set_int("render_scale", n); settings_save();   /* F2 / the menu: kept for the next run */
+	if (rscale_req_own) { char b[8]; snprintf(b, sizeof b, "%d", n); settings_set_own("render_scale", b); rscale_req_own = 0; }   /* (the auto-pick's: this game's file) */
+	else settings_set_int("render_scale", n);
+	settings_save();   /* F2 / the menu: kept for the next run */
 	fprintf(stderr, "gpu: render scale %dx (%dx horizontally)\n", n, rscale_x);
 }
 /* ---- F5's frame history (RECOMP_FRAME_HISTORY=n presents, default 180 with a window: 3 s at 60 fps, 0 off). A flicker of a frame or two
