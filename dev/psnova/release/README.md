@@ -1,6 +1,6 @@
 # Phantasy Star Nova Recomp for Windows
 
-**0.1.0 Beta 3**
+**0.1.0 Beta 4**
 
 Play the Japanese PS Vita release of *Phantasy Star Nova* on a Windows PC from your own game files. You extract this release, run one setup program, and point it at your copy of the game. Setup builds the game on your PC, applies the English localization and the graphics and performance enhancements, and creates **Phantasy Star Nova.exe**.
 
@@ -25,7 +25,7 @@ Other versions, other title IDs, and games that already carry a fan translation 
 - Your game, in **one of these layouts** (not a `.vpk`):
   - **Two PKG files**: the base-game package (version 1.00) and the official update package (version 1.05).
   - **One ZIP file** that holds both PKG files. Make it with Windows ("Send to > Compressed (zipped) folder"), 7-Zip or similar, with the default Store or Deflate compression and **no password**. Other files in the ZIP, and add-on (DLC) packages, are ignored.
-  - **One ZIP file of extracted folders** (`app\PCSG00351` and `patch\PCSG00351`). Setup unpacks it into `NovaData` while it builds and deletes the copy afterwards, so it needs that much more free space. You can also extract it yourself and choose the folder that holds `app` and `patch`.
+  - **One ZIP file of extracted folders** (`app\PCSG00351` and `patch\PCSG00351`). Setup unpacks it into `NovaData` while it builds and deletes the copy afterwards, so it needs that much more free space. You can also extract it yourself and choose the folder that holds `app` and `patch` with the **Folder…** button next to the game field.
 - Your game's **license**: the `work.bin` (or a `.rif`) for *Phantasy Star Nova*. Most PKG files do not carry one. If the base-game PKG already has a license inside it, setup uses that and you can leave the field empty.
 - **Vita system software 3.74** as `PSVUPDAT.PUP`. Setup uses it to prepare five system modules the game needs. [PlayStation's download page](https://www.playstation.com/en-us/support/hardware/psvita/system-software/)
 The English font comes with the release: **Noto Sans ExtraCondensed Medium** (SIL Open Font License, in `localization\fonts`).

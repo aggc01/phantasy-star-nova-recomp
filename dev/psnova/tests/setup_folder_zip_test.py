@@ -204,6 +204,45 @@ args = argparse.Namespace(game=work / "out1", update=None, license=None, firmwar
 check(refused(lambda: SU.prepare_install(args, said.append, Attempt()), "PSVUPDAT.PUP") is not None
       and seen.get("game") == work / "out1", "a chosen folder goes to resolve() as it is")
 
+# A copy that cannot be deleted (antivirus, an open Explorer window) must not hide the build's error or fail a good build
+real_remove = SU.G.remove_tree
+
+
+def stuck(path):
+    raise PermissionError(13, "in use", str(path))
+
+
+def after_unpack(remove):
+    """prepare_install with remove_tree working for the leftover check and `remove` for the cleanup at the end."""
+    def run(*a):
+        SU.G.remove_tree = remove
+        return real_run(*a)
+    return run
+
+
+real_run = SU.prepare_from_folders_or_packages
+said = []
+SU.prepare_from_folders_or_packages = after_unpack(stuck)
+args = argparse.Namespace(game=work / "dump.zip", update=None, license=None, firmware=None, font=None)
+check(refused(lambda: SU.prepare_install(args, said.append, Attempt()), "PSVUPDAT.PUP") is not None
+      and any("Could not remove" in line for line in said), "a stuck copy: the build's own error still shows, and a note")
+SU.G.remove_tree = real_remove
+real_remove(SU.DATA / "unzipped-game")
+
+said = []
+SU.prepare_from_folders_or_packages = lambda *a: (SU.DATA / "unzipped-game").mkdir(parents=True) or setattr(SU.G, "remove_tree", stuck) or "built"
+try:
+    result = SU.prepare_install(args, said.append, Attempt())
+except Exception as error:  # noqa: BLE001
+    result = repr(error)
+check(result == "built" and any("Could not remove" in line for line in said), "a stuck copy after a good build: still a success")
+SU.prepare_from_folders_or_packages = real_run
+
+check(refused(lambda: SU.prepare_install(args, said.append, Attempt()), "could not remove", "run Setup again") is not None,
+      "a stuck leftover from an earlier run: a clear message before anything is built")
+SU.G.remove_tree = real_remove
+real_remove(SU.DATA / "unzipped-game")
+
 SU.free_bytes = lambda path: 10 * 1024**2
 args = argparse.Namespace(game=work / "dump.zip", update=None, license=None, firmware=None, font=None)
 check(refused(lambda: SU.prepare_install(args, said.append, Attempt()), "available space", "extract the ZIP yourself") is not None

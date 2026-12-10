@@ -606,12 +606,21 @@ def prepare_install(args, report, attempt):
     unzipped = DATA / "unzipped-game"   # a ZIP of extracted folders, unpacked for this one setup run
     if unzipped.exists():
         report("Removing game folders an earlier setup unpacked from a ZIP")
-        G.remove_tree(unzipped)
+        try:
+            G.remove_tree(unzipped)
+        except OSError as error:
+            raise SetupError(f"Setup could not remove {unzipped}, left by an earlier setup: {error}. Close any window or "
+                             "program using that folder, or delete it yourself, and run Setup again.") from error
     try:
         return prepare_from_folders_or_packages(args, report, attempt, unzipped)
     finally:
+        # A file that cannot be deleted now (antivirus, the indexer, an open Explorer window) must not hide the
+        # build's own error, nor turn a finished build into a failure: the next run removes the rest.
         if unzipped.exists():
-            G.remove_tree(unzipped)
+            try:
+                G.remove_tree(unzipped)
+            except OSError as error:
+                report(f"Could not remove {unzipped}: {error}. Setup removes it next time, or you can delete it yourself.")
 
 
 def unpack_game_zip(args, report, attempt, unzipped):
@@ -630,7 +639,7 @@ def unpack_game_zip(args, report, attempt, unzipped):
         raise SetupError(f"{game} holds extracted game folders, not PKG files. Setup unpacks them before it builds, and "
                          f"needs {setup_sources.human(need)} of available space on the release drive for that. Free some "
                          "space, or extract the ZIP yourself and choose the extracted folder that holds app and patch in "
-                         "the Game PKG or ZIP field.")
+                         "the Game PKG or ZIP field (its Folder… button).")
     report(f"The ZIP holds extracted game folders, not PKG files: unpacking them ({setup_sources.human(layout['size'])})")
     folder = setup_sources.unpack_folder_zip(game, layout, unzipped, report)
     return argparse.Namespace(**{**vars(args), "game": folder})

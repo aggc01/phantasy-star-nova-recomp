@@ -280,7 +280,7 @@ def folder_zip(path: Path) -> dict | None:
 def folder_zip_error(path: Path) -> SetupError:
     return SetupError(f"{path} holds extracted game folders (app\\{TITLE} and patch\\{TITLE}), not PKG files, and setup "
                       "could not unpack them. Extract the ZIP yourself, then choose the extracted folder that holds app and "
-                      "patch in the Game PKG or ZIP field.")
+                      "patch in the Game PKG or ZIP field (its Folder… button).")
 
 
 def safe_member_path(destination: Path, name: str) -> Path:

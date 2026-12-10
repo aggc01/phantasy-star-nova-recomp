@@ -109,7 +109,7 @@ def show(backend):
     fields = {}
     controls = []
 
-    def path_row(row, key, label, filetypes=None):
+    def path_row(row, key, label, filetypes=None, folder=False):
         # A path from your last setup is filled in again. If it is no longer there it stays visible with a note, so a
         # moved or deleted file is never dropped or used without you seeing it.
         value = tk.StringVar(value=previous.get(key, ""))
@@ -141,11 +141,23 @@ def show(backend):
             if choice:
                 value.set(choice)
 
-        button = ttk.Button(panel, text="Browse…", command=browse)
-        button.grid(row=row, column=2, padx=(8, 0), sticky="n", pady=4)
-        controls.extend((entry, button))
+        def browse_folder():
+            choice = filedialog.askdirectory(parent=window, title=f"{label}: the extracted folder", mustexist=True)
+            if choice:
+                value.set(choice)
 
-    path_row(2, "game", "Game PKG or ZIP", [("Game package or ZIP", "*.pkg *.zip"), ("All files", "*.*")])
+        # (a row with file types picks files; `folder` adds a second button for an extracted game folder)
+        side = ttk.Frame(panel)
+        side.grid(row=row, column=2, padx=(8, 0), sticky="n", pady=4)
+        button = ttk.Button(side, text="Browse…", command=browse)
+        button.pack(side="left")
+        controls.extend((entry, button))
+        if folder:
+            folder_button = ttk.Button(side, text="Folder…", command=browse_folder)
+            folder_button.pack(side="left", padx=(4, 0))
+            controls.append(folder_button)
+
+    path_row(2, "game", "Game PKG or ZIP", [("Game package or ZIP", "*.pkg *.zip"), ("All files", "*.*")], folder=True)
     path_row(3, "update", "Update PKG (optional)", [("Update package", "*.pkg"), ("All files", "*.*")])
     path_row(4, "license", "Game license (if required)", [("Game license", "*.rif work.bin"), ("All files", "*.*")])
     path_row(5, "firmware", "Vita firmware 3.74", [("Vita update", "*.pup"), ("All files", "*.*")])
