@@ -1,6 +1,6 @@
 # Bloom, and the switch that turns it off (2026-12-06)
 
-You asked for a way to play Nova without its glow. F10 > Display > **Bloom** turns it off. The settings.ini key is
+You asked for a way to play Nova without its glow. F10 > Graphics > **Bloom** turns it off (it was on the Display page before the presets menu). The settings.ini key is
 `bloom` (1 on, the default; 0 off). It is shared by every game, but the row only shows for a game whose pack names its
 bloom targets (`RECOMP_BLOOM_TARGETS`), and today that is only Nova.
 

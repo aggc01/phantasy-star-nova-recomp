@@ -33,7 +33,7 @@ Audio ports and the controller and touch reads also live here.
 
 ## Frame rate
 
-The `frame_rate` setting (Game page of the F10 menu; `RECOMP_FRAME_RATE=60`) lets a game present every vertical blank
+The `frame_rate` setting (Display page of the F10 menu; `RECOMP_FRAME_RATE=60`) lets a game present every vertical blank
 instead of every second one. It's experimental and per game, because games assume their own rate in many places:
 
 - **Unit 13** holds about 60 fps in its levels. Its places that treat 1/30 s as one frame get the real frame time

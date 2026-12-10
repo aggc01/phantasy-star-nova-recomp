@@ -49,7 +49,7 @@ Issue 7 (a failed GPU reset) is a Linux kernel problem.
 `RECOMP_TARGET_NATIVE` in `packs/PCSG00351/pack.toml`). Add an F10 menu switch that leaves them empty.
 Done when the switch removes the glow in the field, menus and story scenes without breaking any screen that reuses
 those targets, with before/after pictures. Size: about 1 day.
-Status (2026-12-06): **done**, on `psnova` as 6caa0b2 (2026-12-07). F10 > Display >
+Status (2026-12-06): **done**, on `psnova` as 6caa0b2 (2026-12-07). F10 > Graphics >
 Bloom (settings `bloom`, Nova only through `RECOMP_BLOOM_TARGETS=240x136,120x68`): off makes every draw into the two
 bloom targets write black, so the composite and its tone curve run as before but add no glow. On is byte-identical to
 before (AMD capture replayed at 2x). Off checked headless at 2x in the arena, character creation, the save dialog and a
