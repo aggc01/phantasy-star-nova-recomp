@@ -1790,6 +1790,15 @@ static void decode_program(UsseProgram *p, uint32_t prog_addr, uint32_t hash, ui
 	uint32_t s0 = RD32(prog_addr + H_SEC_OFF), s1 = RD32(prog_addr + H_SEC_OFF_END);
 	int sn = (s1 + 4 >= s0) ? (int)((s1 + 4 - s0) / 8) : 0;
 	uint32_t hn = RD32(prog_addr + H_SEC_INSTR_COUNT); if (hn && (int)hn < sn) sn = (int)hn;
+	/* each slice inside the program's own size and of a sane length (usse_gxp_sane's rule): a stale address -- a program
+	 * the game freed, its header's magic and size intact and the rest heap links -- had a heap pointer for its primary count,
+	 * and ~2.36 M words of guest memory were decoded and translated as its code (notes/stall-frame-2082.md). Real programs'
+	 * code is inside them, so nothing real changes; such a program is unsupported, with no code */
+	if (pn > (1u << 16) || (pn && (uint64_t)H_PRIM_OFF + RD32(prog_addr + H_PRIM_OFF) + 8ull * pn > size) ||
+	    (sn && ((uint32_t)sn > (1u << 16) || (uint64_t)H_SEC_OFF + s0 + 8ull * (uint32_t)sn > size))) {
+		static int said; if (__atomic_fetch_add(&said, 1, __ATOMIC_RELAXED) < 8) fprintf(stderr, "    usse: program %#x: code (%u primary, %d secondary instructions) runs past its %u bytes: not decoded\n", prog_addr, pn, sn, size);
+		pn = 0; pc = 0; sn = 0; p->supported = 0;
+	}
 	uint32_t sc = sn ? prog_addr + H_SEC_OFF + s0 : 0;
 	p->nprim = (int)pn; p->nsec = sn;
 	p->prim = decode_slice(pc, (int)pn, 0, &p->supported);

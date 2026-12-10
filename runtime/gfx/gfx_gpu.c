@@ -837,7 +837,7 @@ static struct {
 	Recipe *r; int nr; PipeRecipe *p; int np; PipeLink *l; int nl; int *use;
 	RecipeProg *prog; uint32_t prog_cap;
 	int *work; int nwork, work_at, work_cap, work_sorted;   /* recipes to try: their programs were just registered (tried in index order: the order play first used them) */
-	uint32_t *reg; int nreg, reg_at, reg_cap;   /* registered programs not looked at yet (the render thread's copy of reg_q) */
+	uint32_t (*reg)[2]; int nreg, reg_at, reg_cap;   /* registered programs not looked at yet (the render thread's copy of reg_q): address and content hash at registration */
 	uint32_t (*preg)[2]; int npreg, preg_at, preg_cap;   /* registered programs no recipe names, for predict_registered: address and content hash */
 	uint64_t burst_t0, t_render; int burst, regs, built_sh, built_pp, have, skipped, stale, built_pred;   /* a burst: the work a level's registrations started (built_pred: predict_registered's) */
 	int used_sh, used_pp, verified, differ, recorded, too_many_sa, p_missed;
@@ -5222,11 +5222,13 @@ static void build_wait(const int *pending) {
  * waits ever (ms, the current one included), and the shaders and pipelines queued or building on the workers */
 /* ---- the shader recipes' loading and builds (see shader recipes, with get_shader) */
 static uint64_t rc_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }   /* (us_now is 0 unless the stats are on) */
-static pthread_mutex_t reg_m = PTHREAD_MUTEX_INITIALIZER; static uint32_t reg_q[1 << 14]; static int reg_qn;
-/* hooks.c gxm_register, on the game thread registering it: sceGxmShaderPatcherRegisterProgram's GXP */
+static pthread_mutex_t reg_m = PTHREAD_MUTEX_INITIALIZER; static uint32_t reg_q[1 << 14][2]; static int reg_qn;
+/* hooks.c gxm_register, on the game thread registering it: sceGxmShaderPatcherRegisterProgram's GXP, and its content hash
+ * now, while it is the game's (rc_registered says when the bytes changed by the time it looks) */
 void gfx_gpu_program_registered(uint32_t gxp) {
+	uint32_t size, h = gxp && !memcmp(G(gxp), "GXP", 4) ? usse_content_hash(gxp, &size) : 0;
 	pthread_mutex_lock(&reg_m);
-	if (reg_qn < (int)(sizeof reg_q / sizeof *reg_q)) reg_q[reg_qn++] = gxp;
+	if (reg_qn < (int)(sizeof reg_q / sizeof *reg_q)) { reg_q[reg_qn][0] = gxp; reg_q[reg_qn][1] = h; reg_qn++; }
 	else { static int said; if (!said++) fprintf(stderr, "    gpu: shader recipes: over %d programs registered between two frames: the rest have no prebuild\n", reg_qn); }
 	pthread_mutex_unlock(&reg_m);
 }
@@ -5368,9 +5370,25 @@ static void recipes_load(void) {   /* once, on the render thread: the shipped re
 	}
 	free(want);
 }
-static void rc_registered(uint32_t addr) {   /* a program the game registered: the recipes that name it, to try */
+/* a program the game registered: the recipes that name it, to try. reg_h is its content hash when the game registered it
+ * (gfx_gpu_program_registered, on the game thread). The game may free a registered program before this runs at the next
+ * present: Phantasy Star Nova registers a 611-byte fragment GXP during the base load and frees it, and the heap's free-list
+ * links overwrite it from +0x10, so the "GXP" magic and size survive. Its instruction count was then a heap pointer: the
+ * predicted shader translated ~2.36 M words of guest memory on the render thread, an 80 s freeze at frame ~2082 in 7 of
+ * 162 route runs at any render scale (notes/stall-frame-2082.md, 2026-12-10). Not a program decode_program can walk:
+ * passed over. Changed since registration but still a program: used as it is now (about one real program a run, drawn
+ * later, differs from its bytes at registration -- 05120afb, 467c69e1; passed over, it lost its prebuild), the change
+ * only said */
+static void rc_registered(uint32_t addr, uint32_t reg_h) {
 	if (!addr || memcmp(G(addr), "GXP", 4)) return;
-	uint32_t size; const uint32_t h = usse_content_hash(addr, &size); RecipeProg *p = rc_prog(h, 0);
+	uint32_t size; const uint32_t h = usse_content_hash(addr, &size);
+	const int sane = usse_gxp_sane(G(addr), size);
+	if (h != reg_h || !sane) {
+		static int said; if (said++ < 8) fprintf(stderr, "    gpu: shader recipes: registered program %#x %s\n", addr,
+			!sane ? (h != reg_h ? "changed since the game registered it and isn't a program the decoder can walk (freed?): passed over" : "isn't a program the decoder can walk: passed over") : "changed since the game registered it, still a program: used as it is now");
+		if (!sane) return;
+	}
+	RecipeProg *p = rc_prog(h, 0);
 	if (!p) {   /* (no recipe: its predicted shader, after the recipes' work) */
 		static int on = -1; if (on < 0) { const char *e = getenv("RECOMP_SHADER_PREDICT_REGISTERED"); on = !(e && *e == '0'); }   /* (=0: left to the predicted pass) */
 		if (!on || !predict_on()) return;
@@ -5638,7 +5656,7 @@ static void predict_warm(uint32_t hash) {   /* a program in the game's files: it
  * their draws: a vertex shader's fetch plan is the draw's vertex formats */
 static void predict_registered(uint32_t addr, uint32_t h) {
 	uint32_t size;
-	if (nshaders >= MAXSHADER * 3 / 4 || memcmp(G(addr), "GXP", 4) || usse_content_hash(addr, &size) != h) return;   /* (unregistered since, its memory reused) */
+	if (nshaders >= MAXSHADER * 3 / 4 || memcmp(G(addr), "GXP", 4) || usse_content_hash(addr, &size) != h || !usse_gxp_sane(G(addr), size)) return;   /* (unregistered since, its memory reused: rc_registered) */
 	const UsseProgram *prog = usse_get(addr);
 	if (!prog || !usse_is_fragment(prog)) return;
 	const uint32_t hash = usse_program_hash(prog);
@@ -5836,7 +5854,7 @@ static void recipes_step(void) {   /* each present: the programs registered sinc
 	prep_update();
 	static uint64_t budget; if (!budget) { const char *e = getenv("RECOMP_SHADER_PREBUILD_MS"); budget = (uint64_t)((e && atof(e) > 0 ? atof(e) : 2.0) * 1000); }
 	pthread_mutex_lock(&reg_m);
-	if (reg_qn && rc.nreg + reg_qn > rc.reg_cap) { int c = rc.reg_cap ? rc.reg_cap : 8192; while (c < rc.nreg + reg_qn) c *= 2; uint32_t *g = realloc(rc.reg, c * sizeof *g); if (g) { rc.reg = g; rc.reg_cap = c; } }
+	if (reg_qn && rc.nreg + reg_qn > rc.reg_cap) { int c = rc.reg_cap ? rc.reg_cap : 8192; while (c < rc.nreg + reg_qn) c *= 2; uint32_t (*g)[2] = realloc(rc.reg, c * sizeof *g); if (g) { rc.reg = g; rc.reg_cap = c; } }
 	if (reg_qn && rc.nreg + reg_qn <= rc.reg_cap) { memcpy(rc.reg + rc.nreg, reg_q, reg_qn * sizeof *reg_q); rc.nreg += reg_qn; }
 	reg_qn = 0;
 	pthread_mutex_unlock(&reg_m);
@@ -5857,7 +5875,7 @@ static void recipes_step(void) {   /* each present: the programs registered sinc
 	rc.burst = 1;
 	const uint64_t t0 = rc_us();
 	while (rc_us() - t0 < budget) {
-		if (rc.reg_at < rc.nreg) { rc_registered(rc.reg[rc.reg_at++]); rc.work_sorted = 0; }
+		if (rc.reg_at < rc.nreg) { rc_registered(rc.reg[rc.reg_at][0], rc.reg[rc.reg_at][1]); rc.reg_at++; rc.work_sorted = 0; }
 		else if (rc.work_at < rc.nwork) {
 			if (!rc.work_sorted) { qsort(rc.work + rc.work_at, (size_t)(rc.nwork - rc.work_at), sizeof *rc.work, cmp_int); rc.work_sorted = 1; }   /* (a recipe file is in the order play first used each: the build queue gets them so) */
 			recipe_try(rc.work[rc.work_at++]);
