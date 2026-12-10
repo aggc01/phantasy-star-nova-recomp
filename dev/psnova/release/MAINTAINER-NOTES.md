@@ -4,7 +4,7 @@ These notes are for whoever builds and shares the release. They are not for play
 
 ## Beta 4 (9 December 2026)
 
-Feed release 5, version `0.1.0-beta.4`, built from `psnova` at d0db61f (first built from 7b3aedc, then refreshed: d0db61f makes the item cursor's own button the default and changes only `hooks.c`, `overlay.cpp`, `window.c` plus dev routes). Not published yet.
+Feed release 5, version `0.1.0-beta.4`, built from `psnova` at ec21fc7 (first built from 7b3aedc, then refreshed twice: d0db61f makes the item cursor's own button the default and changes only `hooks.c`, `overlay.cpp`, `window.c` plus dev routes; ec21fc7 changes only the root Setup files and the documents). Not published yet.
 
 ### What changed since Beta 3
 
@@ -17,7 +17,9 @@ Feed release 5, version `0.1.0-beta.4`, built from `psnova` at d0db61f (first bu
 - `git archive` of 7b3aedc laid out as before (`engine\`, `localization\`, root Setup files). Compared with the git blobs: 360 files; the only differences are `engine/pipeline/source_version.txt` (export-subst stamp) and `engine/release/release.json` (release 5). After the refresh the three changed files were taken from d0db61f, `source_version.txt` restamped (`d0db61f 2026-12-09`), and the folder compared with d0db61f again: 360 files, the same expected differences only. `README.md` line 3 says Beta 4 (the repo copy still says Beta 3).
 - Copied from the Beta 3 folder, SHA-256 identical (9278 files): `engine\python`, `engine\toolchain`, the FFmpeg files, `Play Nova.exe`, `Setup Phantasy Star Nova.exe`. `play_nova.c`, `setup_launcher.c`, `requirements.txt` and `TOOLCHAIN.md` are unchanged since Beta 3.
 - Fonts: only `NotoSans-ExtraCondensedMedium.ttf`, `OFL.txt`, `ATTRIBUTION.md`. No Glenth, no NovaData. `prune_release.ps1` run (nothing left to remove). Folder: 9639 files, 789 MB.
-- ZIP `Phantasy-Star-Nova-Recomp-0.1.0-beta.4-windows.zip` (from d0db61f): 9638 files, 254,806,655 bytes, SHA-256 `6a5b6e1e874c5fe9446b8609514767d3758e0ff3feae456cd908877bac5fb786`. The 7b3aedc ZIP (`d4e8135e…af86d`) is kept beside it as `-7b3aedc-superseded.zip`.
+- Refresh to ec21fc7 (10 December): `setup.py`, `setup_sources.py`, `setup_ui.py` (the **Folder…** button on the game row; a cleanup that fails after the build is logged, not fatal), `README.md` and this file taken from ec21fc7, `source_version.txt` restamped `ec21fc7 2026-12-10`. No engine, text or movie file changed between d0db61f and ec21fc7, so feed release 5 stays as signed. Folder compared with ec21fc7: 360 files, only the expected differences (`source_version.txt`, `release.json`).
+- ZIP `Phantasy-Star-Nova-Recomp-0.1.0-beta.4-windows.zip` (from ec21fc7): 9638 files, 254,807,060 bytes, SHA-256 `4a1cecc1a36750e72e39893eda53801973ad1ff8d4dae1a05a57a78d5587318f`. Against the d0db61f ZIP only `source_version.txt`, `README.md` and the three Setup files differ. Kept beside it: the d0db61f ZIP (`6a5b6e1e…fb786`) as `-d0db61f-superseded.zip` and the 7b3aedc ZIP (`d4e8135e…af86d`) as `-7b3aedc-superseded.zip`.
+- The ec21fc7 Setup from the extracted ZIP opens with the Folder… button next to Browse… on the game row (`Nova Beta 4 QA\evidence\setup-ec21fc7-folder-button.png`). No build was run with it; the clean install and the play tests used d0db61f, whose engine is identical.
 
 ### Feed release 5 (prepared, not pushed)
 
