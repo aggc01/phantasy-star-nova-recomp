@@ -2,7 +2,8 @@
 
 The player can give setup a base-game PKG and an update PKG, one ZIP that holds both, or extracted folders. This
 module reads each selection's own metadata, decides which package is the 1.00 base and which is the 1.05 update, and
-checks the license, all before setup writes anything. It also streams ZIP members to scratch files for the importer.
+checks the license, all before setup writes anything. It also streams ZIP members to scratch files for the importer, and
+finds the game's add-ons (DLC) in and beside the same selections.
 Nothing here decrypts a game: a PKG's identity comes from its header and an unencrypted file table.
 """
 
@@ -237,7 +238,7 @@ def zip_folder_roots(archive: zipfile.ZipFile) -> list:
         unix = name.replace("\\", "/")
         if ("/" + unix.lower()).endswith("/sce_sys/param.sfo"):
             root = unix[:-len("sce_sys/param.sfo")]
-            if "addcont" not in root.lower().split("/"):   # add-on (DLC) folders: the game never needs them here
+            if "addcont" not in root.lower().split("/"):   # add-on (DLC) folders: installed on their own (find_addons)
                 roots.append(root)
     nova = [root for root in roots if root.rstrip("/").rsplit("/", 1)[-1].upper() == TITLE]
     return sorted(set(nova or roots))
@@ -514,11 +515,295 @@ def resolve(game, update, license_path) -> Sources:
                 founds.append(folder_found(path, field_name, role))
         base, patch = assign(founds)
         for found in founds:
-            if not found.ok and not found.explicit and found.package.form == "zip":
+            if not found.ok and not found.explicit and found.package.form == "zip" and found.rank != 4:   # (an add-on: find_addons)
                 notes.append(f"Skipped: {found.problem}")
     license_file, license_digest, license_notes = check_license(license_path, base)
     return Sources(base, patch, license_file, license_digest, notes + license_notes)
 
+
+# ---- add-on content (DLC)
+#
+# The game opens its add-ons as addcont0:<label> (DITM..., DQST..., DBCO..., DCSS...), and the runtime finds them in
+# <game fs>/addcont0/<label>. Setup looks for them in and beside what was chosen for the game and the update: a dump's
+# addcont\PCSG00351 folder, loose <label> folders, the ZIP, and DLC PKG files. An add-on is kept only when its own
+# param.sfo says it is an add-on (category "ac") of PCSG00351. Finding none is the normal install.
+
+ADDON_ID = re.compile(r"[A-Z]{2}[0-9]{4}-" + TITLE + r"_[0-9]{2}-([A-Z0-9]{16})")
+ADDON_LABEL = re.compile(r"[A-Z0-9]{16}")
+ADDON_FOLDERS = ("", "addcont/" + TITLE, "addcont0", "addcont", TITLE)   # where, under a folder, add-on folders sit
+ADDON_SCAN_LIMIT = 4000            # entries read from one folder: a big Downloads folder is skimmed, not walked
+SFO_LIMIT = 1024 * 1024
+
+
+@dataclass
+class AddOn:
+    """One add-on setup can install, and where it is."""
+    label: str                      # the folder name the game asks for (DITM000000000027)
+    content_id: str
+    form: str                       # "folder" | "pkg" | "zip-folder" | "zip-pkg"
+    path: Path                      # the folder, the PKG file, or the ZIP file
+    member: str = ""                # in a ZIP: the add-on's folder (ending "/") or the PKG member's name
+    index: int | None = None        # a ZIP PKG member's position in the listing
+    size: int = 0
+    encrypted: bool = False         # still PFS-encrypted: a PKG, or a NoNpDrm folder with sce_pfs
+    license: str = ""               # a license file beside it (a path, or a member of its ZIP); "" when it has its own
+    licensed: bool = True           # it can be decrypted: not encrypted, a work.bin inside, or a license beside it
+
+    @property
+    def where(self) -> str:
+        return f"{self.path} ({self.member})" if self.member else str(self.path)
+
+
+def addon_identity(sfo, folder_name: str = "") -> tuple:
+    """(label, content ID) when a param.sfo (its bytes, or parsed) is an add-on of this game; else (None, why not), the
+    reason "" when it is not an add-on at all (a game folder, a theme)."""
+    try:
+        info = SFO.get_app_info(SFO.parse_sfo(sfo) if isinstance(sfo, (bytes, bytearray)) else sfo)
+    except (ValueError, IndexError, KeyError, struct.error) as error:
+        return None, f"its param.sfo cannot be read ({error})"
+    if info.category != "ac":
+        return None, ""
+    if info.title_id != TITLE:
+        return None, f"it is an add-on of {info.title_id or '(missing)'}, not of {NAME} {TITLE}"
+    match = ADDON_ID.fullmatch(info.content_id or "")
+    if match:
+        return match.group(1), info.content_id
+    if ADDON_LABEL.fullmatch(folder_name.upper()):
+        return folder_name.upper(), info.content_id
+    return None, f"its content ID {info.content_id or '(missing)'} names no add-on"
+
+
+def license_names(label: str, content_id: str) -> list:
+    return [f"{name}{suffix}" for name in (content_id, label) if name for suffix in (".rif", ".bin")]
+
+
+def license_beside(places, label: str, content_id: str) -> str:
+    """A license for an encrypted add-on set beside it: <content id>.rif or .bin, or <label>.rif or .bin."""
+    for place in places:
+        for name in license_names(label, content_id):
+            if (place / name).is_file():
+                return str(place / name)
+    return ""
+
+
+def addon_from_folder(folder: Path) -> tuple:
+    """(AddOn, "") for a folder holding one of the game's add-ons, else (None, why not; "" when it is no add-on)."""
+    try:
+        sfo = (folder / "sce_sys/param.sfo").read_bytes()[:SFO_LIMIT]
+    except OSError as error:
+        return None, f"its param.sfo cannot be read ({error})"
+    label, detail = addon_identity(sfo, folder.name)
+    if label is None:
+        return None, detail
+    addon = AddOn(label, detail, "folder", folder, encrypted=(folder / "sce_pfs/files.db").is_file())
+    addon.size = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
+    if addon.encrypted and not (folder / PKG.LICENSE_NAME).is_file():
+        addon.license = license_beside((folder.parent, folder), label, detail)
+        addon.licensed = bool(addon.license)
+    return addon, ""
+
+
+def addon_from_pkg(path: Path) -> tuple:
+    """(AddOn, "") for a DLC PKG of this game, else (None, why not; "" when it is not an add-on PKG)."""
+    try:
+        view = PKG.inspect_pkg_file(str(path))
+    except (OSError, *DAMAGED) as error:
+        return None, f"it cannot be read as a PKG ({error})"
+    if view.info.kind != "dlc":
+        return None, ""
+    label, detail = addon_identity(view.info.sfo)
+    if label is None:
+        return None, detail
+    addon = AddOn(label, detail, "pkg", path, size=path.stat().st_size, encrypted=True)
+    if view.entry(PKG.LICENSE_NAME) is None:
+        addon.license = license_beside((path.parent,), label, detail)
+        addon.licensed = bool(addon.license)
+    return addon, ""
+
+
+def entries_of(folder: Path) -> list:
+    try:
+        with os.scandir(folder) as scan:
+            entries = []
+            for entry in scan:
+                entries.append(entry)
+                if len(entries) >= ADDON_SCAN_LIMIT:
+                    break
+            return sorted(entries, key=lambda e: e.name)
+    except OSError:
+        return []
+
+
+def addon_places(chosen: Path) -> list:
+    """The folders whose subfolders and PKG files may be add-ons, for a chosen game or update folder or PKG: its folder
+    and the two above it (a chosen app\\PCSG00351 sits two below the dump), each with its addcont\\PCSG00351, addcont0 and
+    addcont folders, and a PCSG00351 folder of add-ons."""
+    start = chosen if chosen.is_dir() else chosen.parent
+    places = []
+    for top in (start, start.parent, start.parent.parent):
+        for sub in ADDON_FOLDERS:
+            place = top / sub if sub else top
+            if place not in places and place.is_dir():
+                places.append(place)
+    return places
+
+
+def zip_addon_folder(archive, listing, path: Path, member) -> tuple:
+    root = member.filename.replace("\\", "/")[:-len("sce_sys/param.sfo")]
+    if member.file_size > SFO_LIMIT:
+        return None, ""
+    try:
+        sfo = archive.read(member)
+    except (RuntimeError, NotImplementedError, *DAMAGED) as error:
+        return None, f"its param.sfo cannot be read from the ZIP ({error})"
+    label, detail = addon_identity(sfo, root.rstrip("/").rsplit("/", 1)[-1])
+    if label is None:
+        return None, detail
+    names = {m.filename.replace("\\", "/"): m for m in listing if not m.is_dir()}
+    inside = [m for name, m in names.items() if name.startswith(root)]
+    addon = AddOn(label, detail, "zip-folder", path, root, size=sum(m.file_size for m in inside),
+                  encrypted=root + "sce_pfs/files.db" in names)
+    addon.licensed = not addon.encrypted or root + PKG.LICENSE_NAME in names
+    return addon, ""
+
+
+def zip_addon_pkg(archive, listing, path: Path, index: int, member) -> tuple:
+    try:
+        with archive.open(member) as stream:
+            if stream.read(4) != PKG_MAGIC:
+                return None, ""
+        with archive.open(member) as stream:
+            view = PKG.inspect_pkg(PrefixReader(stream, member.file_size), member.file_size)
+    except (RuntimeError, NotImplementedError, *DAMAGED):
+        return None, ""          # (a damaged game PKG is the game check's to name)
+    if view.info.kind != "dlc":
+        return None, ""
+    label, detail = addon_identity(view.info.sfo)
+    if label is None:
+        return None, detail
+    addon = AddOn(label, detail, "zip-pkg", path, member.filename, index, member.file_size, encrypted=True)
+    if view.entry(PKG.LICENSE_NAME) is None:
+        wanted = license_names(label, detail)
+        addon.license = next((m.filename for m in listing if not m.is_dir()
+                              and m.filename.replace("\\", "/").rsplit("/", 1)[-1] in wanted), "")
+        addon.licensed = bool(addon.license)
+    return addon, ""
+
+
+def addons_in_zip(path: Path) -> tuple:
+    """([AddOn], notes) for a ZIP: extracted add-on folders (a folder with sce_sys/param.sfo of category "ac") and DLC PKG
+    members."""
+    found, notes = [], []
+    try:
+        archive = zipfile.ZipFile(path)
+    except (zipfile.BadZipFile, OSError):
+        return found, notes          # (the game check names the problem)
+    with archive:
+        listing = archive.infolist()
+        for index, member in enumerate(listing):
+            unix = member.filename.replace("\\", "/")
+            if member.is_dir() or member.file_size < 4:
+                continue
+            if ("/" + unix.lower()).endswith("/sce_sys/param.sfo"):
+                addon, why = zip_addon_folder(archive, listing, path, member)
+            elif not is_dump_header(unix):
+                addon, why = zip_addon_pkg(archive, listing, path, index, member)
+            else:
+                continue
+            if addon:
+                found.append(addon)
+            elif why:
+                notes.append(f"Skipped add-on {path} ({member.filename}): {why}.")
+    return found, notes
+
+
+def find_addons(*chosen) -> tuple:
+    """({label: AddOn}, notes): the game's add-ons in or beside the chosen game and update (folders, PKG files or ZIPs).
+    The first copy of a label wins. Never raises: an add-on with a problem becomes a note."""
+    found, notes, looked = {}, [], set()
+
+    def keep(addon):
+        if not addon.licensed:
+            notes.append(f"Skipped add-on {addon.label} ({addon.where}): it is encrypted and no license was found for it. "
+                         f"Put its work.bin in its sce_sys\\package folder, or {addon.content_id}.rif beside it.")
+        else:
+            found.setdefault(addon.label, addon)
+
+    for path in chosen:
+        if not path:
+            continue
+        try:
+            path = Path(path).resolve()
+        except OSError:
+            path = Path(path)
+        if not path.exists():
+            continue
+        if path.is_file() and classify_quiet(path) == "zip":
+            addons, zip_notes = addons_in_zip(path)
+            notes.extend(zip_notes)
+            for addon in addons:
+                keep(addon)
+            continue
+        for place in addon_places(path):
+            if place in looked:
+                continue
+            looked.add(place)
+            for entry in entries_of(place):
+                item = Path(entry.path)
+                try:
+                    if entry.is_dir(follow_symlinks=False) and (item / "sce_sys/param.sfo").is_file():
+                        addon, why = addon_from_folder(item)
+                    elif entry.is_file() and entry.name.lower().endswith(".pkg"):
+                        addon, why = addon_from_pkg(item)
+                    else:
+                        continue
+                except OSError as error:
+                    addon, why = None, f"it cannot be read ({error})"
+                if addon:
+                    keep(addon)
+                elif why:
+                    notes.append(f"Skipped add-on {item}: {why}.")
+    return found, notes
+
+
+def classify_quiet(path: Path) -> str:
+    try:
+        return classify(path, "")
+    except SetupError:
+        return ""
+
+
+def stage_addon(addon: AddOn, scratch: Path) -> tuple:
+    """(a folder or PKG file holding the add-on, its license file or None), unpacking a ZIP's add-on to `scratch` first.
+    Raises SetupError."""
+    if addon.form in ("folder", "pkg"):
+        return addon.path, Path(addon.license) if addon.license else None
+    scratch.mkdir(parents=True, exist_ok=True)
+    try:
+        with zipfile.ZipFile(addon.path) as archive:
+            if addon.form == "zip-pkg":
+                target = scratch / "addon.pkg"
+                with archive.open(archive.infolist()[addon.index]) as source, target.open("wb") as output:
+                    shutil.copyfileobj(source, output, READ)
+                if not addon.license:
+                    return target, None
+                license_file = scratch / "addon.rif"
+                license_file.write_bytes(archive.read(addon.license))
+                return target, license_file
+            target = scratch / "folder"
+            for member in archive.infolist():
+                name = member.filename.replace("\\", "/")
+                if member.is_dir() or not name.startswith(addon.member):
+                    continue
+                out = safe_member_path(target, name[len(addon.member):])
+                out.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(member) as source, out.open("wb") as output:
+                    shutil.copyfileobj(source, output, READ)
+            return target, None
+    except SetupError:
+        raise
+    except (RuntimeError, NotImplementedError, OSError, *DAMAGED) as error:
+        raise SetupError(f"it could not be unpacked from the ZIP ({error})") from error
 
 # ---- reading and unpacking the packages
 

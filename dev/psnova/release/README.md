@@ -24,7 +24,7 @@ Other versions, other title IDs, and games that already carry a fan translation 
 - **About 14 GB of free space** on the drive where you extract the release. Setup compiles the game on your PC, so it takes a while, and the first run is the longest.
 - Your game, in **one of these layouts** (not a `.vpk`):
   - **Two PKG files**: the base-game package (version 1.00) and the official update package (version 1.05).
-  - **One ZIP file** that holds both PKG files. Make it with Windows ("Send to > Compressed (zipped) folder"), 7-Zip or similar, with the default Store or Deflate compression and **no password**. Other files in the ZIP, and add-on (DLC) packages, are ignored.
+  - **One ZIP file** that holds both PKG files. Make it with Windows ("Send to > Compressed (zipped) folder"), 7-Zip or similar, with the default Store or Deflate compression and **no password**. Add-ons (DLC) in the ZIP are installed too (see below); other files are ignored.
   - **One ZIP file of extracted folders** (`app\PCSG00351` and `patch\PCSG00351`). Setup unpacks it into `NovaData` while it builds and deletes the copy afterwards, so it needs that much more free space. You can also extract it yourself and choose the folder that holds `app` and `patch` with the **Folder…** button next to the game field.
 - Your game's **license**: the `work.bin` (or a `.rif`) for *Phantasy Star Nova*. Most PKG files do not carry one. If the base-game PKG already has a license inside it, setup uses that and you can leave the field empty.
 - **Vita system software 3.74** as `PSVUPDAT.PUP`. Setup uses it to prepare five system modules the game needs. [PlayStation's download page](https://www.playstation.com/en-us/support/hardware/psvita/system-software/)
@@ -47,6 +47,15 @@ The English font comes with the release: **Noto Sans ExtraCondensed Medium** (SI
 | One ZIP with both PKGs | the ZIP | leave empty | the same |
 
 Setup tells the packages apart by reading their headers, not their names, so a PKG chosen in the wrong field is still found. It needs exactly one *Phantasy Star Nova* base game 1.00 and one update 1.05: a second matching package, a different game, or a different version is reported by file name. Your files are only read. A PKG inside a ZIP is unpacked to `NovaData\scratch` while it is imported and deleted right after, so the drive needs room for that (the 14 GB above covers it). Whatever you select is remembered in `NovaData\setup-inputs.json` when setup starts, so after a stop, or after you extract a new release over the old folder, the window opens with the same files chosen. A remembered file that has moved stays in its field with a red "Not found" note: browse to it again or clear the field. A support report never includes these paths.
+
+**Add-ons (DLC).** They are optional: without them you get the same game. If you have the game's add-ons, keep them with your game files and Setup installs them as well. It looks in and next to what you chose for the game and the update:
+
+- an `addcont\PCSG00351` folder with one folder per add-on (`DITM000000000027`, `DQST000000000001` and so on), as in a dump;
+- add-on folders on their own, next to or inside the game folder;
+- add-on folders and add-on PKG files inside the game ZIP;
+- add-on PKG files next to the game PKG.
+
+Only add-ons that belong to *Phantasy Star Nova* (`PCSG00351`) are taken; anything else is skipped and named in the log. An encrypted add-on needs its license: its `sce_sys\package\work.bin`, or `<content ID>.rif` next to it. Setup decrypts each add-on into `NovaData\Addons` and gives every build a copy, and the log says how many were installed. Running Setup again, an update or a rollback keeps them: to add more later, run Setup again with them next to your game files.
 
 **Command line.** Setup also runs from a command prompt, which shows the same messages:
 
@@ -96,6 +105,7 @@ Everything that is yours lives in **`NovaData\Player`** inside the release folde
 | The latest setup attempt | `NovaData\setup-attempt.json` |
 | Support reports you exported | `NovaData\Reports` |
 | Downloaded updates (checked, then unpacked) | `NovaData\Updates` |
+| Installed add-ons (DLC) | `NovaData\Addons` |
 
 Your game files are only read, never changed. The saves use the game's own save format. To move to another PC, copy the `NovaData\Player` folder.
 

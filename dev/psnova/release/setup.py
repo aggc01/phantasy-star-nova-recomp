@@ -26,6 +26,7 @@ from setup_sources import CONTENT, TITLE, SetupError  # noqa: E402,F401
 ENGINE = ROOT / "engine"
 DATA = ROOT / "NovaData"
 PLAYER = DATA / "Player"
+ADDONS = DATA / "Addons"   # the add-ons (DLC) setup installed: outside the builds, so a rebuild or an update keeps them
 PYTHON = ENGINE / "python/python.exe"
 LOCALIZATION = ROOT / "localization"
 BRIDGE = ENGINE / "release/Play Nova.exe"
@@ -508,6 +509,10 @@ def run_build(b):
     atomic_text(english.parent / "default.txt", "en\n")
     data = json.loads((title / "analysis/eboot.data.json").read_text(encoding="utf-8"))
     atomic_text(recomp / "entry.txt", f"{data['functions']['module_start'] & ~1:x}\n")
+    try:
+        sync_addons(recomp / "fs", report)
+    except OSError as error:   # (add-ons are optional: the build itself is complete)
+        report(f"The add-ons could not be copied into the new build ({error}). Run Setup again to add them.")
     (PLAYER / "savedata0").mkdir(parents=True, exist_ok=True)
     (PLAYER / "captures").mkdir(exist_ok=True)
     settings = PLAYER / "settings.ini"
@@ -563,6 +568,98 @@ def activate_generation(b, generation, report):
     U.collect_components(DATA, keep)
     report(f"Setup complete. Start {GAME_EXE.name} from the release folder.")
     return old
+
+
+# ---- add-ons (DLC)
+
+def install_addons(chosen, report, attempt):
+    """Install the game's add-ons found in and beside the chosen game and update (setup_sources.find_addons) into
+    NovaData\\Addons\\<label>, decrypted. Returns how many were installed. Add-ons are optional: one that fails is skipped
+    with a note, and an add-on installed before is replaced only by a good new copy."""
+    addons, notes = setup_sources.find_addons(*chosen)
+    for note in notes:
+        report(note)
+    if not addons:
+        return 0
+    attempt.private(*[a.path.name for a in addons.values()], *[a.member for a in addons.values()],
+                    paths=[str(a.path) for a in addons.values()])
+    total = sum(addon.size for addon in addons.values())
+    if free_bytes(DATA) < 2 * total + 512 * 1024**2:
+        report(f"Skipped the {len(addons)} add-ons found: they need about {setup_sources.human(2 * total)} of free space "
+               "on the release drive. Free some space and run Setup again to install them.")
+        return 0
+    from vitadecrypt import game as decrypt_game   # (on the path setup_sources set up)
+    report(f"Installing {len(addons)} add-on{'s' if len(addons) != 1 else ''} ({setup_sources.human(total)})")
+    scratch = DATA / "scratch-addons"
+    ADDONS.mkdir(parents=True, exist_ok=True)
+    installed = 0
+    for label, addon in sorted(addons.items()):
+        try:
+            if scratch.exists():
+                G.remove_tree(scratch)
+            source, license_file = setup_sources.stage_addon(addon, scratch / "in")
+            out = scratch / "out"
+            if source.is_dir() and not addon.encrypted:
+                shutil.copytree(source, out)     # (a copy: never a link into your own files)
+            else:
+                decrypt_game.convert_game(str(source), str(out), license_path=str(license_file) if license_file else None)
+                (out / "game.json").unlink(missing_ok=True)
+            G.remove_tree(out / "sce_sys" / "package")      # (its license and package header: the game reads neither)
+            sfo = out / "sce_sys" / "param.sfo"
+            found, _detail = setup_sources.addon_identity(sfo.read_bytes() if sfo.is_file() else b"", label)
+            if found != label:
+                raise SetupError("its decrypted files are not the add-on its package said it is")
+            place_folder(out, ADDONS / label)
+            installed += 1
+        except Exception as error:   # noqa: BLE001 -- an add-on never stops setup
+            report(f"Skipped add-on {label} ({addon.where}): {error}")
+        finally:
+            if scratch.exists():
+                try:
+                    G.remove_tree(scratch)
+                except OSError:
+                    pass
+    report(f"Add-ons installed: {installed} of {len(addons)}")
+    return installed
+
+
+def place_folder(new, target):
+    """Put the folder `new` at `target`, replacing what is there only once `new` is in place beside it."""
+    old = target.with_name(f".{target.name}.old")
+    if old.exists():
+        G.remove_tree(old)
+    if target.exists():
+        target.replace(old)
+    new.replace(target)
+    if old.exists():
+        G.remove_tree(old)
+
+
+def same_tree(a, b):
+    """Whether folder b holds the same files as a, by relative name, size and modification time."""
+    def listing(root):
+        return {p.relative_to(root).as_posix(): (p.stat().st_size, p.stat().st_mtime_ns)
+                for p in root.rglob("*") if p.is_file()}
+    return b.is_dir() and listing(a) == listing(b)
+
+
+def sync_addons(fs, report):
+    """Give a build every add-on in NovaData\\Addons, at <its fs>\\addcont0\\<label>, where the game looks for them.
+    Add-ons already in the build stay, also ones copied there by hand. Returns how many the build gets from Addons."""
+    labels = sorted(p for p in ADDONS.iterdir() if p.is_dir() and not p.name.startswith(".")) if ADDONS.is_dir() else []
+    destination = fs / "addcont0"
+    for folder in labels:
+        target = destination / folder.name
+        if same_tree(folder, target):
+            continue
+        new = destination / f".{folder.name}.new"
+        if new.exists():
+            G.remove_tree(new)
+        G.copy_tree_independent(folder, new)
+        place_folder(new, target)
+    if labels:
+        report(f"Add-ons in the game: {len(labels)}")
+    return len(labels)
 
 
 # ---- normal setup: the player's own inputs
@@ -642,6 +739,7 @@ def unpack_game_zip(args, report, attempt, unzipped):
 
 
 def prepare_from_folders_or_packages(args, report, attempt, unzipped):
+    chosen = (args.game, args.update)   # (where add-ons are looked for: the ZIP itself, not its unpacked game folders)
     args = unpack_game_zip(args, report, attempt, unzipped)
     sources = setup_sources.resolve(args.game, args.update, getattr(args, "license", None))
     attempt.private(*[p.path.name for p in (sources.base, sources.update)], *[p.member for p in (sources.base, sources.update)],
@@ -670,6 +768,9 @@ def prepare_from_folders_or_packages(args, report, attempt, unzipped):
     family, style = check_font(font)
     font_sha = digest(font)
     report(f"English font: {family} {style} ({font.name})")
+
+    attempt.stage("installing add-ons")
+    install_addons(chosen, report, attempt)
 
     attempt.stage("fingerprinting the inputs")
     inputs = hashlib.sha256()
@@ -853,6 +954,10 @@ def roll_back(report):
             attempt.stage("rolling back")
             with G.game_lock(PLAYER):
                 now, _was = G.roll_back(DATA, lambda m: (attempt.line(m), report(m)))
+                try:
+                    sync_addons(G.recomp_dir(DATA, now) / "fs", lambda m: (attempt.line(m), report(m)))
+                except OSError as error:
+                    report(f"The add-ons could not be copied into the earlier build ({error}). Run Setup again to add them.")
             attempt.set(generation=now)
         except G.GameRunning as error:
             attempt.finish("failed", 1, str(error))

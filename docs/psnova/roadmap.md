@@ -131,8 +131,9 @@ Status: **open**.
 
 ## F. Research only
 
-**F1. DLC.** The runtime licenses every add-on, but add-on files are not imported. Find what Nova's DLC contains and
-whether Setup should take DLC packages. Status: **open**.
+**F1. DLC.** The runtime licenses every add-on. Setup now installs the add-on files too, from folders, the ZIP or DLC
+PKGs (see `setup-dlc.md`). Status: **done in Setup** (branch `setup-dlc`, ships with Beta 5); what each add-on adds in
+the game is not yet listed.
 
 **F2. Above 60 fps.** Studied 2026-11-30 (no code changed): the game's limiter divides 60 by the frame rate in whole
 numbers, so values above 60 fail. Advice: driver frame generation first (no code), then a 120 Hz logic prototype behind

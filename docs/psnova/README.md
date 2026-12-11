@@ -8,6 +8,8 @@ The work plan after Beta 2 (bugs, requests, each objective's status): [roadmap.m
 Optional PC controls (keyboard and mouse, weapon wheel, PC HUD) from caesarnothere's PSNova PC Overhaul mod, as a
 separate client that is off by default: [pc-overhaul.md](pc-overhaul.md).
 
+Setup installs the game's add-ons (DLC) from your folders, ZIP or DLC PKGs, ships with Beta 5: [setup-dlc.md](setup-dlc.md).
+
 The journey behind it (what was tried, the dead ends, the techniques and the traps): [journal-2026-11-18.md](journal-2026-11-18.md).
 Read that before debugging anything here.
 

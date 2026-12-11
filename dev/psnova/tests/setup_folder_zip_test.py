@@ -46,6 +46,10 @@ HEAD_BIN = HEADER.pack(0x7F504B47, 0, 1, 0xC0, 8, 0x400, 10, 1_500_000_000, 0x10
 EBOOT = b"SCE\0" + bytes(range(256)) * 40
 
 
+DLC = "DITM000000000001"
+DLC_SFO = build_sfo({"CATEGORY": "ac", "CONTENT_ID": f"JP0177-{S.TITLE}_00-{DLC}", "TITLE_ID": S.TITLE})
+
+
 def sfo(category, version):
     return build_sfo({"APP_VER": version, "CATEGORY": category, "CONTENT_ID": S.CONTENT, "TITLE_ID": S.TITLE})
 
@@ -57,7 +61,8 @@ def dump_members(top="", with_patch=True, sep="/"):
         root = f"{top}{folder}/{S.TITLE}/"
         members += [(root + "sce_sys/package/head.bin", HEAD_BIN), (root + "sce_sys/param.sfo", sfo(category, version)),
                     (root + "eboot.bin", EBOOT)]
-    members += [(f"{top}addcont/{S.TITLE}/DLC1/sce_sys/param.sfo", sfo("ac", "01.00")), ("readme.txt", b"hello")]
+    members += [(f"{top}addcont/{S.TITLE}/{DLC}/sce_sys/param.sfo", DLC_SFO), (f"{top}addcont/{S.TITLE}/{DLC}/{DLC}.cpk", b"CPK "),
+                ("readme.txt", b"hello")]
     return [(name.replace("/", sep), data) for name, data in members]
 
 
@@ -79,13 +84,17 @@ message = refused(lambda: S.resolve(z, None, None), "holds extracted game folder
 check(message is not None and "head.bin" not in message and "truncated" not in message,
       "resolve() on a folder ZIP gives the folder message, not head.bin 'truncated'")
 layout = S.folder_zip(z)
-check(layout is not None and layout["roots"] == [f"app/{S.TITLE}/", f"patch/{S.TITLE}/"], "roots: app and patch, DLC left out")
-check(layout is not None and not any(m.startswith(("addcont", "readme")) for m in layout["members"]), "only the game folders are unpacked")
+check(layout is not None and layout["roots"] == [f"app/{S.TITLE}/", f"patch/{S.TITLE}/"], "game roots: app and patch (the DLC is not a game root)")
+check(layout is not None and not any(m.startswith(("addcont", "readme")) for m in layout["members"]),
+      "only the game folders are unpacked as the game")
+addons, _notes = S.find_addons(z)
+check(list(addons) == [DLC] and addons[DLC].form == "zip-folder" and addons[DLC].member == f"addcont/{S.TITLE}/{DLC}/",
+      "the DLC in the ZIP is found as an add-on, to install on its own")
 progress = []
 game = S.unpack_folder_zip(z, layout, work / "out1", progress.append)
 check(game == work / "out1", "the game folder is the one that holds app and patch")
 check(sha(game / "app" / S.TITLE / "eboot.bin") == hashlib.sha256(EBOOT).hexdigest(), "unpacked bytes match the ZIP's")
-check(not (game / "addcont").exists() and not (game / "readme.txt").exists(), "nothing else is unpacked")
+check(not (game / "addcont").exists() and not (game / "readme.txt").exists(), "nothing else is unpacked with the game folders")
 percents = [int(p.rsplit(" ", 1)[-1].rstrip("%")) for p in progress]
 check(percents == sorted(percents) and all(0 <= p <= 90 for p in percents), f"progress only rises and stays below 100 ({percents})")
 sources = S.resolve(game, None, None)
@@ -124,7 +133,7 @@ check(message is not None and "holds extracted game folders" not in message and 
       "a ZIP of PKGs keeps its own messages (a truncated PKG is still reported)")
 z = make_zip("mixed.zip", dump_members() + [("base.pkg", HEAD_BIN)])
 check(S.folder_zip(z) is None, "folders plus a PKG: the PKG path wins")
-z = make_zip("dlc-only.zip", [(f"addcont/{S.TITLE}/DLC1/sce_sys/param.sfo", sfo("ac", "01.00"))])
+z = make_zip("dlc-only.zip", [(f"addcont/{S.TITLE}/{DLC}/sce_sys/param.sfo", DLC_SFO)])
 check(S.folder_zip(z) is None and refused(lambda: S.resolve(z, None, None), "contains no PKG files") is not None,
       "DLC folders alone are not the game")
 z = make_zip("lookalike.zip", [("xsce_sys/param.sfo", sfo("gd", "01.00")), ("foo_sce_sys/package/head.bin", HEAD_BIN)])
