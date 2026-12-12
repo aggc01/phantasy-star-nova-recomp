@@ -118,7 +118,8 @@ rebuild. Write-up: `docs/psnova/controls-confirm-icons-items-2026-12-07.md` .
 **E1. Widescreen.** The F10 Widescreen row (Off, 21:9, 32:9, Window) is shared by every game and is disabled for
 Nova. Make Nova's camera show more at the sides and keep the HUD at its own shape (edges or a 16:9 frame), as done for
 Killzone. Any resolution at that shape works (2560x1080, 3440x1440, 5120x2160, 3840x1080, 5120x1440). A player with
-an ultrawide offered to test. Size: about a week. Status: **open**.
+an ultrawide offered to test. Size: about a week. Status: **done, waits for a test on a real ultra-wide monitor**
+(`docs/psnova/widescreen.md`).
 
 **E2. HUD size.** A setting to scale the HUD, built on E1's HUD split. References: the MHGU and MH4U recomps.
 Status: **open** (after E1).
