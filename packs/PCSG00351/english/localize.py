@@ -129,6 +129,28 @@ def step(label, argv):
         raise Stop(f'{label} failed (exit {result.returncode}); its output is above.')
 
 
+def build_addons(title, english, paths, font, key):
+    """English text for the add-ons (DLC) installed in recomp/fs/addcont0: lang/en/addcont0/<id>/<id>.cpk, which the runtime
+    reads in place of the add-on's own archive. Rebuilt when the recipes or the installed add-ons change."""
+    addons = title / 'recomp' / 'fs' / 'addcont0'
+    archives = sorted(addons.glob('*/*.cpk')) if addons.is_dir() else []
+    if not archives:
+        return
+    stamp = hashlib.sha256((key + ''.join(f'{p.parent.name} {p.stat().st_size}\n' for p in archives)).encode()).hexdigest()
+    mark = english / 'addcont0' / MARK
+    try:
+        done = json.loads(mark.read_text(encoding='utf-8')).get('key')
+    except (OSError, ValueError):
+        done = None
+    if done == stamp:
+        print('English add-ons are up to date', flush=True)
+        return
+    mark.unlink(missing_ok=True)
+    step('Building English add-on (DLC) text',
+         [HERE / 'build_dlc.py', paths[BASE], paths[PATCH], addons, english / 'addcont0', '--font', font])
+    mark.write_text(json.dumps({'key': stamp}), encoding='utf-8')
+
+
 def localize(title, font, ffmpeg, force):
     english = title / 'lang' / 'en'
     mark = english / MARK
@@ -188,6 +210,7 @@ def localize(title, font, ffmpeg, force):
         (english / 'language.txt').write_text('English\n', encoding='utf-8')
         mark.write_text(json.dumps({'key': key, 'size': {p.name: p.stat().st_size for p in outputs}}, indent=1),
                         encoding='utf-8')
+    build_addons(title, english, paths, font, key)
     default = title / 'lang' / 'default.txt'
     if not default.is_file():
         default.write_text('en\n# The language a new player starts in (F10 > Language changes it): en, or original for the '

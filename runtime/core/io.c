@@ -83,12 +83,16 @@ const char *host_lang(void) {
 }
 void host_path_lang(char *buf, size_t n, size_t root_len) {   /* buf = <root>/app0/rest (already folded): the overlay's copy when it has one */
 	const char *code = host_lang();
-	if (!*code || strncasecmp(buf + root_len, "/app0/", 6)) return;   /* (the device as spelled: a case-insensitive host keeps "APP0") */
+	if (!*code) return;
+	/* (the device as spelled: a case-insensitive host keeps "APP0"). An add-on's own archive (addcont0/<id>/<id>.cpk) has its
+	 * copy under lang/<code>/addcont0/, the same way */
+	const int dev = !strncasecmp(buf + root_len, "/app0/", 6) ? 6 : !strncasecmp(buf + root_len, "/addcont0/", 10) ? 1 : 0;
+	if (!dev) return;
 	char alt[1024]; struct stat st;
 	int k = snprintf(alt, sizeof alt, "%.*s/lang/%s", (int)root_len, buf, code);
 	if (k <= 0 || (size_t)k >= sizeof alt) return;
 	size_t base = (size_t)k;
-	if (snprintf(alt + base, sizeof alt - base, "/%s", buf + root_len + 6) >= (int)(sizeof alt - base)) return;
+	if (snprintf(alt + base, sizeof alt - base, "%s%s", dev == 6 ? "/" : "", buf + root_len + (dev == 6 ? 6 : 0)) >= (int)(sizeof alt - base)) return;
 	host_path_fold(alt, base);
 	if (!stat(alt, &st) && S_ISREG(st.st_mode) && strlen(alt) < n) memcpy(buf, alt, strlen(alt) + 1);
 }
