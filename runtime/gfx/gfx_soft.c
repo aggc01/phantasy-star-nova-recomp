@@ -884,8 +884,28 @@ int gfx_texture_blocks(const GfxTexture *t, uint8_t *out) {
 	GfxTexture bt = *t; bt.width = (uint16_t)((t->width + 3) / 4); bt.height = (uint16_t)((t->height + 3) / 4);   /* block_index's view, built once */
 	uint32_t nbx = bt.width ? bt.width : 1, nby = bt.height ? bt.height : 1;
 	int layout = (t->u_mode >> 4) & 3;
+	/* For a swizzled level, step the Morton coordinates directly. The low
+	 * bits alternate y,x within the padded square. All higher bits belong
+	 * to the longer axis. Subtracting a mask increments just its bits
+	 * (borrow crosses the holes), so each row is a single linear write. */
+	if (layout == 1) {
+		uint32_t side = 1;
+		while (side < nbx && side < nby) side <<= 1;
+		uint32_t low = side * side - 1;
+		uint32_t xm = (0xaaaaaaaau & low) | (nbx > nby ? ~low : 0);
+		uint32_t ym = ~xm;
+		for (uint32_t by = 0, y = 0; by < nby; by++, y = (y - ym) & ym) {
+			for (uint32_t bx = 0, x = 0; bx < nbx; bx++, x = (x - xm) & xm) {
+				const uint8_t *src = G(t->data + bsz * (x | y));
+				if (bsz == 8) memcpy(out, src, 8);
+				else memcpy(out, src, 16);
+				out += bsz;
+			}
+		}
+		return (int)bsz;
+	}
 	for (uint32_t by = 0; by < nby; by++) {
-		if (layout != 1 && layout != 2) { memcpy(out, G(t->data + bsz * texel_index(&bt, 0, by)), (size_t)bsz * nbx); out += bsz * nbx; continue; }   /* linear: a row of blocks is contiguous */
+		if (layout != 2) { memcpy(out, G(t->data + bsz * texel_index(&bt, 0, by)), (size_t)bsz * nbx); out += bsz * nbx; continue; }   /* linear: a row of blocks is contiguous */
 		for (uint32_t bx = 0; bx < nbx; bx++, out += bsz) memcpy(out, G(t->data + bsz * texel_index(&bt, bx, by)), bsz);
 	}
 	return (int)bsz;
