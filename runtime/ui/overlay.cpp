@@ -100,6 +100,7 @@ int display_pstv_looked(void);   /* display.c: the game asked for a PS TV's pad 
 /* window.c: the swapchain's size in pixels (0 x 0 before the first frame); wider aspect support */
 void window_pixel_size(uint32_t *w, uint32_t *h);
 int window_aspect_supported(void);
+const char *window_aspect_default(void);
 float window_aspect_widen(void);
 /* metrics.c: the F1 overlay's level, direct (not just cycling) and F1's cycle, and the live fps for the Performance page */
 int metrics_osd_level(void); void metrics_osd_set(int level); void metrics_osd_cycle(void);
@@ -410,9 +411,9 @@ static void page_display(void) {
 	{ static const char *const names[7] = {"30##fr", "60##fr", "120##fr", "144##fr", "165##fr", "240##fr", "Unlimited##fr"}; int v = fr_index(P.fr); if (gl::choice(names, fr_count(), &v)) set_frame_rate(g_fr_vals[v]); }
 	gl::row("Picture fit", "How the picture fills the window: kept at its shape with bars (Fit), stretched to the window, or filling it with the edges cut (Fill).");
 	{ int am = window_get_aspect(); if (gl::choice(g_aspect_names, 3, &am)) window_set_aspect(am); }
-	gl::row("Widescreen", window_aspect_supported() ? "Shows more of the game at the sides." : "This game has no widescreen support yet.");
+	gl::row("Widescreen", window_aspect_supported() ? "Shows more of the game at the sides on a wider screen. Window follows your window's shape (a 16:9 screen plays as before); Off keeps the game's own shape with bars." : "This game has no widescreen support yet.");
 	{	static const char *const ids[4] = {"native", "21:9", "32:9", "window"}, *const names[4] = {"Off##ar", "21:9##ar", "32:9##ar", "Window##ar"};
-		char cur[16]; settings_str("aspect_ratio", "native", cur, sizeof cur);
+		char cur[16]; settings_str("aspect_ratio", window_aspect_default(), cur, sizeof cur);
 		int v = 0; for (int i = 0; i < 4; i++) if (!strcmp(cur, ids[i])) v = i;
 		ImGui::BeginDisabled(!window_aspect_supported());
 		if (gl::choice(names, 4, &v)) { settings_set_str("aspect_ratio", ids[v]); settings_save(); }

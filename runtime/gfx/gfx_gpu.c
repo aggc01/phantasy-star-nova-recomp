@@ -2765,6 +2765,27 @@ static int same_region_read(const GfxTexture *tex) {
 static volatile uint32_t presented_ring[4], presented_n;
 static int scene_hud;               /* this scene's target has been presented: its 2D draws are the HUD */
 static int hud_mode_cur = 2;        /* 0 stretch, 1 16:9, 2 edges: settings "hud_layout", read at each present */
+/* ---- flat frames on a wider aspect ratio (RECOMP_ASPECT_FLAT_2D=1, a game's RUN_ENV): a frame with no 3D world has
+ * nothing to show at the sides -- a title screen, a menu over a still, a movie. Drawn into the k-times wider target
+ * as usual, its 2D is stretched k times; shown at the native shape (window_frame_flat: the window pillarboxes it, black
+ * bars) the stretch is undone exactly, at the full render scale. Such a frame lays out no HUD (that would narrow it
+ * twice). A world frame: a scene into a target that is never presented, with a depth surface, the screen's full
+ * width (960 for Nova) and at least 20 draws. Flat after 6 frames in a row without one (a loading frame or two in
+ * the middle of play keep the world's shape), back to wide at the first world frame. The decision for a frame is made
+ * at the present before it, so its HUD layout and its picture's shape agree. */
+static int flat_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_ASPECT_FLAT_2D"); v = e && *e == '1'; } return v; }
+static int frame_flat, frame_world, frame_noworld, scene_ndraws;
+static void flat_note_scene(void) {   /* gfx_gpu_end_scene */
+	if (!scene_hud && scene_target.depth && scene_entry && scene_target.width >= 960 && scene_ndraws >= 20) frame_world = 1;
+	scene_ndraws = 0;
+}
+static void flat_next_frame(void) {   /* gfx_gpu_present, after this frame went to the window */
+	if (!flat_on() || window_aspect_widen() < 1.01f) { frame_flat = 0; frame_world = 0; frame_noworld = 0; return; }
+	if (frame_world) { frame_noworld = 0; frame_flat = 0; }
+	else if (++frame_noworld >= 6) frame_flat = 1;
+	frame_world = 0;
+}
+int gfx_gpu_frame_flat(void) { return frame_flat; }
 /* settings "ui_filter" (RECOMP_UI_FILTER): smooth (the game's own sampling) | sharp. sharp: the 2D draws of the displayed
  * buffer (the HUD, menus, message text: every vertex w = 1, as RECOMP_HUD_DRAWS=2d) magnify their textures point-sampled,
  * so a 21-px glyph or a 16-px icon drawn at the render scale keeps hard pixel edges instead of the linear blur of a 960 x 544
@@ -2809,9 +2830,12 @@ hit:
 static int hud_draws(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_DRAWS"); v = !e ? 0 : !strcmp(e, "scene") ? 2 : !strcmp(e, "2d") ? 1 : 0; } return v; }
 int gfx_gpu_hud_supported(void) { return hud_draws() != 0; }
 static int hud_classify(const GfxDraw *d, float out[4]) {   /* 1: a HUD draw, its NDC extent in out */
-	if (window_aspect_widen() < 1.01f || !hud_mode_cur || !hud_draws()) return 0;
+	if (window_aspect_widen() < 1.01f || !hud_mode_cur || !hud_draws() || frame_flat) return 0;
 	uint64_t t0 = us_now(); float b[6];
-	int ok = gfx_draw_clip_bounds(d, 16, b), hud = ok && (hud_draws() == 2 || (b[4] > 0.999f && b[5] < 1.001f)) && b[1] - b[0] < 1.8f && b[3] - b[2] < 1.8f;   /* (full height: a backdrop, see above) */
+	/* (with flat frames on, a strip running off one side of the screen -- Nova's loading banner slides in from the left, its
+	 * bar -1.5..1.02 and its text -0.5..1.02 -- is HUD too, so both parts go together; a strip over both sides stays a backdrop) */
+	const int ok = gfx_draw_clip_bounds(d, 16, b), slide = ok && flat_on() && ((b[0] < -1.1f && b[1] < 1.1f) || (b[1] > 1.1f && b[0] > -1.1f));
+	int hud = ok && (hud_draws() == 2 || (b[4] > 0.999f && b[5] < 1.001f)) && (b[1] - b[0] < 1.8f || slide) && b[3] - b[2] < 1.8f;   /* (full height: a backdrop, see above) */
 	t_hud += us_now() - t0;
 	static int log = -1; if (log < 0) log = getenv("RECOMP_HUD_LOG") != 0;
 	if (log) fprintf(stderr, "    hud: vprog %#x %u verts %s x %.3f..%.3f y %.3f..%.3f w %.3f..%.3f\n", d->vprog, d->count, !ok ? "no bounds" : hud ? "HUD" : "not HUD", b[0], b[1], b[2], b[3], b[4], b[5]);
@@ -3679,6 +3703,7 @@ int gfx_gpu_scene_open_on(uint32_t base) {   /* (under the lock) a scene into ba
 }
 void gfx_gpu_end_scene(void) {
 	scene_open = 0;
+	flat_note_scene();
 	if (scene_hud && scene_nrecs < SCENE_RECS) {   /* (disp_note's scene record) */
 		extern void plat_thread_name(char *buf, size_t n); SceneRec *r = &scene_recs[scene_nrecs++];   /* (a guest thread's host thread carries its name) */
 		r->base = scene_target.data; r->draws = (uint16_t)(scene_disp_draws > 65535 ? 65535 : scene_disp_draws);
@@ -4583,6 +4608,28 @@ static char fm_tag[320];   /* RECOMP_GPU_FENCE_TRACE: the tag of the next fence 
  * group about the centre keeps the centre (the crosshair's ticks); any other keeps its own centre -- objective markers
  * are drawn where the game projects their target (with the widened camera), so they stay on it. 16:9: the edge groups
  * close in to a centred 16:9 frame (their anchor the centre), the rest as in edges. */
+/* the HUD groups of the last finished frame as they land on screen (NDC x0 x1 y0 y1 in the wide picture, their anchor,
+ * k): window.c's mouse-to-touch maps a click on one back to where the game has it (the Subpalette at the right edge) */
+#define HUD_TOUCH_MAX 64
+static float hud_touch_w[HUD_TOUCH_MAX][6], hud_touch_r[HUD_TOUCH_MAX][6]; static int hud_touch_nw, hud_touch_nr;
+static uint64_t hud_touch_frame = 1, hud_touch_gen_w;
+static pthread_mutex_t hud_touch_mx = PTHREAD_MUTEX_INITIALIZER;
+static void hud_touch_present(void) {   /* gfx_gpu_present: this frame's groups become the ones a touch reads */
+	pthread_mutex_lock(&hud_touch_mx);
+	if (hud_touch_gen_w == hud_touch_frame) { memcpy(hud_touch_r, hud_touch_w, sizeof hud_touch_r); hud_touch_nr = hud_touch_nw; } else hud_touch_nr = 0;
+	hud_touch_frame++;
+	pthread_mutex_unlock(&hud_touch_mx);
+}
+int gfx_gpu_hud_touch_map(float xw, float yw, float *xn) {   /* 1: (xw, yw), NDC of the wide picture, is on a HUD group; *xn where the game has it */
+	int hit = 0;
+	pthread_mutex_lock(&hud_touch_mx);
+	for (int i = hud_touch_nr - 1; i >= 0 && !hit; i--) {   /* (the last drawn is on top) */
+		const float *t = hud_touch_r[i];
+		if (xw >= t[0] && xw <= t[1] && yw >= t[2] && yw <= t[3]) { *xn = t[4] + (xw - t[4]) * t[5]; hit = 1; }
+	}
+	pthread_mutex_unlock(&hud_touch_mx);
+	return hit;
+}
 static void hud_layout(void) {
 	const float k = window_aspect_widen();
 	int idx[256], n = 0;
@@ -4638,6 +4685,15 @@ static void hud_layout(void) {
 			int m = 0; for (int x = 0; x < n; x++) m += par[x] == a;
 			fprintf(stderr, "    hud group %d: %d draws, x %.3f..%.3f y %.3f..%.3f, edge %d, anchor %.3f\n", a, m, g[a][0], g[a][1], g[a][2], g[a][3], edge[a], anc[a]);
 		}
+	}
+	if (scene_hud) {   /* the groups as they land, for a touch on them (gfx_gpu_hud_touch_map) */
+		pthread_mutex_lock(&hud_touch_mx);
+		if (hud_touch_gen_w != hud_touch_frame) { hud_touch_gen_w = hud_touch_frame; hud_touch_nw = 0; }
+		for (int a = 0; a < n && hud_touch_nw < HUD_TOUCH_MAX; a++) if (par[a] == a) {
+			float *t = hud_touch_w[hud_touch_nw++]; const float A = anc[a];
+			t[0] = A + (g[a][0] - A) / k; t[1] = A + (g[a][1] - A) / k; t[2] = g[a][2]; t[3] = g[a][3]; t[4] = A; t[5] = k;
+		}
+		pthread_mutex_unlock(&hud_touch_mx);
 	}
 	for (int a = 0; a < n; a++) {
 		SDL_GPUViewport *vp = &batch.d[idx[a]].vp; const float A = anc[par[a]];
@@ -6356,6 +6412,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
 	b->pipe = pipe; b->stencil_ref = d->stencil_ref; b->indexed = indexed; b->nsbuf = vs->nldst || vs_layout_uniform() ? 2 : 1; b->ntsb = ntsb; b->qslot = -1;
 	b->hud = scene_hud && d->viewport_set && !d->viewport_disabled && vp2.w > 0 && hud_classify(d, b->hud_b);   /* the HUD at its native shape (hud_layout, at the flush) */
 	if (b->hud) disp_note(DISP_HUD);
+	scene_ndraws++;
 	b->mv = 0;
 	TargetEntry *mvt = lit_after ? (TargetEntry *)mv_main_entry : scene_entry;   /* (whose motion target: the main target's for a deferred renderer's later surfaces) */
 	if (mv_want && !b->hud && mv_target(mvt) && TSX(mvt, mvt->width) == TSX(scene_entry, scene_entry->width) && TSY(mvt, mvt->height) == TSY(scene_entry, scene_entry->height)) {
@@ -6790,6 +6847,7 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
 			if (fo && px) { fprintf(fo, "P6\n%u %u\n255\n", w, h); for (uint32_t i = 0; i < w * h; i++) fwrite(px + 4 * i, 1, 3, fo); }
 			if (fo) fclose(fo);
 			SDL_UnmapGPUTransferBuffer(gpu(), xb); SDL_ReleaseGPUTransferBuffer(gpu(), xb);
+			if (window_aspect_widen() > 1.01f) fprintf(stderr, "    present dump: %s %ux%u, shown %s\n", path, w, h, frame_flat ? "at the native shape (flat)" : "wide");
 		}
 		if (e->color && (e->kind == TK_U8 || e->kind == TK_U8S)) video_frame(e);   /* (RECOMP_VIDEO_DIR: a gameplay recording) */
 		extern int window_active(void); extern void window_present_gpu(void *tex, uint32_t w, uint32_t h, int raw);
@@ -6803,6 +6861,7 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
 			via_gpu = e->gpu_dirty || (e->present_pixels && e->present_pixels_gen == e->gen &&
 				!memcmp(G(e->addr), e->present_pixels, (size_t)e->width * e->height * 4));
 		}
+		{ extern void window_frame_flat(int); window_frame_flat(frame_flat); }   /* this frame's shape, for the window (flat_on) */
 		hist_record(base, e, TSX(e, width), TSY(e, height), via_gpu);
 		{ const int m = __atomic_exchange_n(&hist_save_mark, 0, __ATOMIC_ACQ_REL); if (m) hist_save(m); }
 		{ static long at = -2; if (at == -2) { const char *v = getenv("RECOMP_FRAME_HISTORY_SAVE_AT"); at = v ? atol(v) : -1; }   /* RECOMP_FRAME_HISTORY_SAVE_AT=frame: F5's save without a window (tests) */
@@ -6830,6 +6889,8 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
 	}
 	/* RECOMP_SHOT, RECOMP_USSE_PROFILE and (unless done above) window_present all live in gfx_soft_present */
 	gfx_soft_present(base, width, height, pitch, format);
+	flat_next_frame();   /* (the next frame's shape: flat_on) */
+	hud_touch_present();
 	{	/* RECOMP_RENDER_SCALE_SWITCH=frame:n,...: request scale n after that present -- F2 without a window, for tests */
 		static const char *sw = (const char *)1; if (sw == (const char *)1) sw = getenv("RECOMP_RENDER_SCALE_SWITCH");
 		for (const char *p = sw; p && *p; p += strcspn(p, ",") + (p[strcspn(p, ",")] != 0)) {

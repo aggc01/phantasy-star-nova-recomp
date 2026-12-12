@@ -330,17 +330,31 @@ int window_focused(void) { return win_focused; }
  * Only for a game whose conf declares such a hook (RECOMP_ASPECT_HOOK=1 in its RUN_ENV): without one the
  * picture would only be stretched. 1 = native (960:544, 1.765:1). */
 static volatile uint32_t win_pw, win_ph;   /* the swapchain's size in pixels, as the present loop last saw it */
+/* the setting's default: "native", or the game's RECOMP_ASPECT_DEFAULT (Phantasy Star Nova: "window", the screen's own
+ * shape -- a 16:9 screen is within 2% of native, so it plays exactly as before) */
+const char *window_aspect_default(void) {
+	static const char *d; if (!d) { const char *e = getenv("RECOMP_ASPECT_DEFAULT"); d = e && (!strcmp(e, "21:9") || !strcmp(e, "32:9") || !strcmp(e, "window")) ? e : "native"; }
+	return d;
+}
 int window_aspect_supported(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_ASPECT_HOOK"); v = e && *e == '1'; } return v; }
 float window_aspect_widen(void) {
 	if (!window_aspect_supported()) return 1.0f;
 	static const char *env = (const char *)-1; if (env == (const char *)-1) env = getenv("RECOMP_ASPECT");   /* (read once: this runs per draw) */
-	char b[16]; if (env) snprintf(b, sizeof b, "%s", env); else settings_str("aspect_ratio", "native", b, sizeof b);   /* RECOMP_ASPECT wins (headless tests) */
+	char b[16]; if (env) snprintf(b, sizeof b, "%s", env); else settings_str("aspect_ratio", window_aspect_default(), b, sizeof b);   /* RECOMP_ASPECT wins (headless tests) */
 	const float native = 960.0f / 544.0f;
 	float a = !strcmp(b, "21:9") ? 21.0f / 9.0f : !strcmp(b, "32:9") ? 32.0f / 9.0f : 0;
-	if (!strcmp(b, "window") && win_pw && win_ph) a = (float)win_pw / (float)win_ph;
+	const int win_shape = !strcmp(b, "window");
+	if (win_shape && win_pw && win_ph) a = (float)win_pw / (float)win_ph;
 	float k = a > 0 ? a / native : 1.0f;
+	if (win_shape && k < 1.10f) return 1.0f;   /* the window's shape: a 16:9 screen, and a maximised window under a taskbar (1920 x 1009: 1.08), keep the native picture */
 	return k < 1.02f ? 1.0f : k > 2.5f ? 2.5f : k;   /* narrower than native: native (letterboxed as before) */
 }
+/* the shape of the frame on screen: a flat frame (gfx_gpu.c RECOMP_ASPECT_FLAT_2D: no 3D world in it, its 2D drawn k
+ * times wide) shows at the native shape, pillarboxed. flat_in: the renderer's word for the frame it is presenting;
+ * gflat: each GPU frame's, kept with it; pic_flat: the one on screen, which present_rect and the touch mapping use */
+static volatile int flat_in, pic_flat;
+void window_frame_flat(int flat) { flat_in = flat != 0; }
+static float pic_widen(void) { return pic_flat ? 1.0f : window_aspect_widen(); }
 /* the visible source sub-rect (sx,sy,sw,sh: fit/stretch show it all; fill crops it, centred, to the
  * window's own aspect) and where it lands in the window (dx,dy,dw,dh) -- source and window sizes in
  * any consistent unit (window points for mouse_to_touch's 960x544; actual texture pixels, which may
@@ -355,14 +369,14 @@ static void present_rect(float ww, float wh, float sw, float sh,
 		*dx = 0; *dy = 0; *dw = ww; *dh = wh;
 		break;
 	case ASPECT_FILL: {
-		float wa = ww / wh, sa = (960.0f / 544.0f) * window_aspect_widen();   /* the picture's shape, whatever the frame's pixel ratio (gfx_gpu.c may render it wider) */
+		float wa = ww / wh, sa = (960.0f / 544.0f) * pic_widen();   /* the picture's shape, whatever the frame's pixel ratio (gfx_gpu.c may render it wider) */
 		if (wa > sa) { *sw_out = sw; *sh_out = sh * sa / wa; *sx = 0; *sy = (sh - *sh_out) * 0.5f; }
 		else { *sh_out = sh; *sw_out = sw * wa / sa; *sy = 0; *sx = (sw - *sw_out) * 0.5f; }
 		*dx = 0; *dy = 0; *dw = ww; *dh = wh;
 		break;
 	}
 	default: {   /* ASPECT_FIT: the whole frame, letterboxed, shown window_aspect_widen() times wider than native */
-		float ew = sh * (960.0f / 544.0f) * window_aspect_widen();   /* the picture's width at this height: its shape, not the frame's pixel ratio (gfx_gpu.c may render it wider) */
+		float ew = sh * (960.0f / 544.0f) * pic_widen();   /* the picture's width at this height: its shape, not the frame's pixel ratio (gfx_gpu.c may render it wider) */
 		float s = ww / ew < wh / sh ? ww / ew : wh / sh;
 		*sx = 0; *sy = 0; *sw_out = sw; *sh_out = sh;
 		*dw = ew * s; *dh = sh * s; *dx = (ww - *dw) * 0.5f; *dy = (wh - *dh) * 0.5f;
@@ -382,6 +396,11 @@ static int mouse_to_touch(float mx, float my, int clamp, int *tx, int *ty) {
 	if (!clamp && (u < 0 || u >= 1 || v < 0 || v >= 1)) return 0;
 	u = u < 0 ? 0 : u > 0.9999f ? 0.9999f : u; v = v < 0 ? 0 : v > 0.9999f ? 0.9999f : v;
 	float px = sx + u * sw, py = sy + v * sh;   /* a point in the 960x544 screen, inside the visible crop */
+	if (!pic_flat && window_aspect_widen() > 1.01f) {   /* a wide frame: a HUD element sits at its own shape (gfx_gpu.c hud_layout) -- the point on it, where the game has it */
+		extern int gfx_gpu_hud_touch_map(float xw, float yw, float *xn);
+		float xn; if (gfx_gpu_hud_touch_map(px / 480.f - 1.f, 1.f - py / 272.f, &xn)) px = (xn + 1.f) * 480.f;
+		px = px < 0 ? 0 : px > 959.99f ? 959.99f : px;
+	}
 	*tx = (int)(px * 2.f); *ty = (int)(py * 2.f);
 	return 1;
 }
@@ -719,7 +738,7 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
 
 /* the GPU backend's frame: blitted (on the game thread) into one of three RGBA8 textures here, the
  * present loop shows the latest; three so the one being written is never the one being shown */
-static SDL_GPUTexture *gtex[3]; static uint32_t gtw[3], gth[3]; static int gidx = -1, gshow = -1, gnew;
+static SDL_GPUTexture *gtex[3]; static uint32_t gtw[3], gth[3]; static int gidx = -1, gshow = -1, gnew; static int gflat[3];
 static uint32_t gtl[3];   /* each one's mip levels (window_present_gpu: more than one when it is over twice the window's size) */
 void window_pixel_size(uint32_t *w, uint32_t *h) { *w = win_pw; *h = win_ph; }
 static uint64_t gready_us[3];   /* when each was handed over (the game's flip, as the GPU backend presents it): RECOMP_LATENCY_LOG */
@@ -803,7 +822,7 @@ void window_present_gpu(void *src, uint32_t w, uint32_t h, int raw) {
 		pthread_mutex_unlock(&lock);
 		int done = osd_round_trip(src, dst, w, h);
 		pthread_mutex_lock(&lock);
-		if (done) { gidx = n; gnew = 1; new_frame = 0; gready_us[n] = now_us(); } else osd = 0;
+		if (done) { gidx = n; gnew = 1; new_frame = 0; gready_us[n] = now_us(); gflat[n] = flat_in; } else osd = 0;
 	}
 	if (!osd) {
 		SDL_GPUCommandBuffer *cmd = gtex[n] ? SDL_AcquireGPUCommandBuffer(gpu) : 0;
@@ -821,7 +840,7 @@ void window_present_gpu(void *src, uint32_t w, uint32_t h, int raw) {
 		if (cmd) {
 			if (gtl[n] > 1) SDL_GenerateMipmapsForGPUTexture(cmd, gtex[n]);
 			SDL_SubmitGPUCommandBuffer(cmd);
-			gidx = n; gnew = 1; new_frame = 0; gready_us[n] = now_us();
+			gidx = n; gnew = 1; new_frame = 0; gready_us[n] = now_us(); gflat[n] = flat_in;
 		}
 	}
 	if (gnew) notify_frame();
@@ -1079,7 +1098,9 @@ void window_run(void *(*fn)(void *), void *arg) {
 	}
 	int scale = getenv("RECOMP_SCALE") ? atoi(getenv("RECOMP_SCALE")) : 1;
 	if (scale < 1) scale = 1;
-	{ const char *name = getenv("RECOMP_GAME_NAME"); win = SDL_CreateWindow(name && *name ? name : "Project Nativ", 960 * scale, 544 * scale, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY); }
+	int ww0 = 960 * scale, wh0 = 544 * scale;
+	{ const char *e = getenv("RECOMP_WINDOW_SIZE"); int a, b; if (e && sscanf(e, "%dx%d", &a, &b) == 2 && a >= 320 && b >= 180) { ww0 = a; wh0 = b; } }   /* RECOMP_WINDOW_SIZE=<w>x<h> (points): a test window of another shape, e.g. 1280x540 for 21:9 */
+	{ const char *name = getenv("RECOMP_GAME_NAME"); win = SDL_CreateWindow(name && *name ? name : "Project Nativ", ww0, wh0, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY); }
 	{	/* the app icon (assets/brand): the install's, as vitarecomp run names it (an AppImage's moves on every start), else
 		 * the one the build saw */
 		const char *ip = getenv("RECOMP_ICON");
@@ -1639,6 +1660,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 		SDL_GPUTransferBuffer *up_xfer = 0;
 		if (gnew) { gshow = gidx; gnew = 0; }
 		SDL_GPUTexture *gsrc = gshow >= 0 ? gtex[gshow] : 0; uint32_t gw = gshow >= 0 ? gtw[gshow] : 0, gh = gshow >= 0 ? gth[gshow] : 0, gl = gshow >= 0 ? gtl[gshow] : 1;
+		pic_flat = gsrc ? gflat[gshow] : flat_in;   /* (the frame about to be shown: its shape) */
 		if (have_frame && gpu && ensure_src_texture(pw, ph)) {
 			void *dst = SDL_MapGPUTransferBuffer(gpu, xfer, true);
 			/* the overlay goes on AFTER the game frame, into this upload copy -- never into
