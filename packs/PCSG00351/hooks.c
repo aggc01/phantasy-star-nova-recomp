@@ -292,6 +292,19 @@ static void psn_act_trace(Cpu *c) {
  * took frames of 1-7 s. RECOMP_PSN_JOB_IDLE=0: no yield, as before.
  */
 #include <sched.h>
+static void psn_job_yield(void) {
+#ifdef _WIN32
+	/* A runnable thread that yields can sit behind a CPU-bound program for
+	 * a whole time slice. A short timer wait lets Windows wake it again
+	 * promptly. Only wait outside the queue lock or at a stalled barrier.
+	 * (The high-resolution timer rounds 50 us up to about 0.5 ms.) Measured 12-12: 4 cores shared with
+	 * 4 busy programs, base 47.9 -> 55.7 / 59.6 fps (two runs); 2 busy 59.97 -> 59.99; normal runs
+	 * unchanged, +0.06-0.17 ms median frame preparation, no missed refresh. */
+	plat_sleep_ns(50000);
+#else
+	sched_yield();
+#endif
+}
 static _Thread_local int psn_job_was_empty;
 static int psn_job_idle_on(void) { static int on = -1; if (on < 0) { const char *e = getenv("RECOMP_PSN_JOB_IDLE"); on = !(e && *e == '0'); } return on; }
 void recomp_ihook_psn_job_empty(Cpu *c, int reg) { (void)c; (void)reg; psn_job_was_empty = 1; }
@@ -299,7 +312,7 @@ void recomp_ihook_psn_job_idle(Cpu *c, int reg) {
 	(void)c; (void)reg;
 	if (!psn_job_was_empty) return;
 	psn_job_was_empty = 0;
-	if (psn_job_idle_on()) sched_yield();
+	if (psn_job_idle_on()) psn_job_yield();
 }
 
 /*
@@ -325,5 +338,5 @@ void recomp_ihook_psn_barrier_wait(Cpu *c, int reg) {
 	uint64_t t = psn_now_us();
 	if (t - psn_barrier_last > 2000) psn_barrier_since = t;
 	psn_barrier_last = t;
-	if (t - psn_barrier_since >= 1000) sched_yield();
+	if (t - psn_barrier_since >= 1000) psn_job_yield();
 }
