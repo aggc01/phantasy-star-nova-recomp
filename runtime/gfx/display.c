@@ -243,13 +243,18 @@ static int overlay_paused(void) { extern int overlay_game_paused(void); return o
  * it had waited for, and the frame after a light one started that late: at 60 fps about one presented
  * frame in 25 logged 20-24 ms with one edge. Sleeping half of what remains, over and over, never
  * passes the edge (half plus its leeway is at most ~0.8 of the remainder) and converges in ~7 wakes
- * from a whole period; the last RECOMP_VBLANK_SPIN us (default 200) are sched_yield polls, which land
+ * from a whole period. On macOS the last RECOMP_VBLANK_SPIN us (default 200) are sched_yield polls, which land
  * within ~20 us. Costs the display thread ~0.2 ms of polling a frame; a fixed lead before the edge did
  * not work (the first sleep's leeway alone overshot it). RECOMP_VBLANK_SPIN=0: the single sleep, as
  * before. */
 static uint64_t vb_spin_us(void) {
-	static long v = -1;
-	if (v < 0) { const char *e = getenv("RECOMP_VBLANK_SPIN"); v = e && *e ? atol(e) : 200; if (v == 1) v = 200; if (v < 0) v = 0; }
+#ifdef _WIN32
+	const long lead = 600;   /* one high-resolution timer tick plus wake latency */
+#else
+	const long lead = 200;
+#endif
+	static __thread long v = -1;
+	if (v < 0) { const char *e = getenv("RECOMP_VBLANK_SPIN"); v = e && *e ? atol(e) : lead; if (v == 1) v = lead; if (v < 0) v = 0; }
 	return (uint64_t)v;
 }
 static void vb_sleep_until(uint64_t at) {   /* at: now_us() time; the thread is blocked for RECOMP_SCHED the whole way (a vblank wait gives the core up) */
@@ -260,7 +265,21 @@ static void vb_sleep_until(uint64_t at) {   /* at: now_us() time; the thread is 
 	else for (;;) {
 		t = now_us(); if (t >= at) break;
 		uint64_t left = at - t;
+#ifdef _WIN32
+		/* Repeated sub-tick sleeps overshoot the edge. Sleep once on the
+		 * high-resolution timer, then keep this short tail on the CPU.
+		 * Yielding here can give a busy thread a full slice just before
+		 * the flip. The paused clock must never leave us spinning. */
+		if (left > spin) usleep((useconds_t)(left - spin));
+		else if (__atomic_load_n(&pause_at, __ATOMIC_ACQUIRE)) usleep(2000);
+#if defined(__x86_64__) || defined(__i386__)
+		else __builtin_ia32_pause();
+#elif defined(__aarch64__)
+		else __asm__ __volatile__("yield");
+#endif
+#else
 		if (left > spin) usleep((useconds_t)(left / 2)); else sched_yield();
+#endif
 	}
 	if (b) sched_block_end();
 }
