@@ -105,15 +105,23 @@ void waitstats_present(void) {   /* display.c, each present: the report every ws
 		rows[nr].busy = 100.0 * (used < span ? used : span) / span; rows[nr].i = i; nr++;
 	}
 	qsort(rows, (size_t)nr, sizeof rows[0], by_busy);
-	fprintf(stderr, "    waits: %.0f presents in %.2f s (%.1f fps); per thread, busiest first: CPU busy%% | waits/frame, blocked ms/frame | sleeps ms/frame | renderer lock: queued/frame ms/frame, held/frame ms/frame max ms | wake latency avg/max us\n",
+	/* This runs on the flip thread. Formatting directly to unbuffered stderr
+	 * can take several milliseconds on Windows. Write the whole report once,
+	 * after releasing the thread list lock. */
+	char report[4096];
+	int used = snprintf(report, sizeof report, "    waits: %.0f presents in %.2f s (%.1f fps); per thread, busiest first: CPU busy%% | waits/frame, blocked ms/frame | sleeps ms/frame | renderer lock: queued/frame ms/frame, held/frame ms/frame max ms | wake latency avg/max us\n",
 	        nf, win / 1e9, nf / (win / 1e9));
 	for (int k = 0; k < nr && k < 14; k++) {
 		WsThread *t = ws_threads[rows[k].i];
-		fprintf(stderr, "    waits:   %-24s %5.1f%% | %6.1f %6.2f | %6.2f | %5.1f %6.2f, %6.1f %6.2f %6.2f | %6.1f %7.1f\n", t->name, rows[k].busy,
+		if (used < 0 || (size_t)used >= sizeof report) break;
+		int n = snprintf(report + used, sizeof report - used, "    waits:   %-24s %5.1f%% | %6.1f %6.2f | %6.2f | %5.1f %6.2f, %6.1f %6.2f %6.2f | %6.1f %7.1f\n", t->name, rows[k].busy,
 		        t->waits / nf, t->wait_ns / nf / 1e6, t->sleep_ns / nf / 1e6, t->locks / nf, t->lock_ns / nf / 1e6, t->holds / nf, t->hold_ns / nf / 1e6, t->hold_max / 1e6,
 		        t->lat_n ? t->lat_ns / (double)t->lat_n / 1e3 : 0.0, t->lat_max / 1e3);
+		if (n < 0 || (size_t)n >= sizeof report - used) break;
+		used += n;
 	}
 	for (int i = 0; i < ws_n; i++) { WsThread *t = ws_threads[i]; t->waits = t->wait_ns = t->lat_n = t->lat_ns = t->lat_max = t->sleeps = t->sleep_ns = t->locks = t->lock_ns = t->holds = t->hold_ns = t->hold_max = 0; }
 	pthread_mutex_unlock(&ws_m);
 	__atomic_store_n(&ws_start, now, __ATOMIC_RELAXED);
+	if (used > 0 && (size_t)used < sizeof report) fwrite(report, 1, (size_t)used, stderr);
 }
