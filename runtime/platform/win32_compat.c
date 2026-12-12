@@ -47,8 +47,10 @@ ssize_t pread(int fd, void *buf, size_t n, off_t off) { return rw_at(fd, buf, n,
 ssize_t pwrite(int fd, const void *buf, size_t n, off_t off) { return rw_at(fd, (void *)buf, n, off, 1); }
 
 int win32_nanosleep(const struct timespec *req, struct timespec *rem) {
-	if (rem) rem->tv_sec = rem->tv_nsec = 0;
+	/* DelayThread retries with nanosleep(&ts, &ts). Consume the request before
+	 * writing the remainder, or every such call sleeps for zero nanoseconds. */
 	plat_sleep_ns((uint64_t)req->tv_sec * 1000000000u + (uint64_t)req->tv_nsec);
+	if (rem) rem->tv_sec = rem->tv_nsec = 0;
 	return 0;
 }
 int utimes(const char *path, const struct timeval tv[2]) {
