@@ -70,6 +70,7 @@
 #include <mutex>
 
 extern "C" {
+int gfx_gpu_ui_filter_default_hd(void);
 #include "online/m2.h"   /* (online_status: the Game page's Online now) */
 int net_online(void); const char *net_online_needs(void);
 /* display.c */
@@ -520,6 +521,13 @@ static void page_graphics(void) {
 	{	static const int an[5] = {1, 2, 4, 8, 16}; static const char *const names[5] = {"Off##af", "2\xc3\x97##af", "4\xc3\x97##af", "8\xc3\x97##af", "16\xc3\x97##af"};
 		int cur = settings_int("anisotropy", 16), v = 4; for (int i = 0; i < 5; i++) if (an[i] == cur) v = i;
 		if (gl::choice(names, 5, &v)) { settings_set_int("anisotropy", an[v]); settings_save(); }
+	}
+	gl::row("UI and text", "How the menus, HUD and text look at 2\xc3\x97 and up. HD: redrawn larger, sharp and smooth. Original: the game's own pictures enlarged (soft). Pixels: enlarged with hard pixel edges. 1\xc3\x97 always shows the original.", "free");
+	{
+		static const char *const names[3] = {"HD##uif", "Original##uif", "Pixels##uif"}; static const char *const keys[3] = {"hd", "smooth", "sharp"};
+		char cur[16]; settings_str("ui_filter", gfx_gpu_ui_filter_default_hd() ? "hd" : "smooth", cur, sizeof cur);
+		int v = !strcmp(cur, "sharp") || !strcmp(cur, "nearest") ? 2 : !strcmp(cur, "hd") ? 0 : 1;
+		if (gl::choice(names, 3, &v)) { settings_set_str("ui_filter", keys[v]); settings_save(); }
 	}
 	gl::row("Shadow edges", "Original: the Vita's own hard, stair-stepped shadow edges. Soft and Softer average more samples of the shadow map.", "small");
 	{	static const char *const names[3] = {"Original##sf", "Soft##sf", "Softer##sf"}; int v = settings_int("shadow_filter", 1);

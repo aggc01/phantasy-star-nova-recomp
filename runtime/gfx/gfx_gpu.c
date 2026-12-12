@@ -2786,11 +2786,17 @@ static void flat_next_frame(void) {   /* gfx_gpu_present, after this frame went 
 	frame_world = 0;
 }
 int gfx_gpu_frame_flat(void) { return frame_flat; }
-/* settings "ui_filter" (RECOMP_UI_FILTER): smooth (the game's own sampling) | sharp. sharp: the 2D draws of the displayed
- * buffer (the HUD, menus, message text: every vertex w = 1, as RECOMP_HUD_DRAWS=2d) magnify their textures point-sampled,
- * so a 21-px glyph or a 16-px icon drawn at the render scale keeps hard pixel edges instead of the linear blur of a 960 x 544
- * texture stretched 2-6 times. 3D draws and textures the game rendered itself (targets, views) keep linear filtering. */
-static int ui_sharp_cur, ui_sharp_draw;
+/* settings "ui_filter" (RECOMP_UI_FILTER): smooth (the game's own sampling) | sharp | hd; the default smooth, or a game's
+ * RECOMP_UI_FILTER_DEFAULT (Phantasy Star Nova: hd). They act on the 2D
+ * draws of the displayed buffer (the HUD, menus, message text: every vertex w = 1, as RECOMP_HUD_DRAWS=2d) at render scale 2
+ * and up; at 1x every mode draws what the game draws. 3D draws and textures the game rendered itself (targets, views) are
+ * left alone.
+ *   sharp: those draws magnify their textures point-sampled, so a 21-px glyph or a 16-px icon keeps hard pixel edges instead
+ *     of the linear blur of a 960 x 544 texture stretched 2-6 times (a pixel-art look).
+ *   hd: they sample a copy of the texture made 2x (render scale 2-3) or 4x (4 and up) larger by uiscale.c -- message text
+ *     redrawn with smooth sharp outlines, art and icons with an edge-directed upscale -- which also ends the half-texel
+ *     bleed of bilinear magnification at each sprite's edge (ui_twin, below). */
+static int ui_sharp_cur, ui_sharp_draw, ui_hd_cur, ui_hd_draw;
 static uint32_t n_hud_draws; static uint64_t t_hud;
 static void hud_note_present(uint32_t base) {
 	for (int i = 0; i < 4; i++) if (presented_ring[i] == base) goto mode;
@@ -2799,8 +2805,9 @@ mode:;
 	char b[16]; settings_str("hud_layout", "edges", b, sizeof b);
 	hud_mode_cur = !strcmp(b, "stretch") ? 0 : !strcmp(b, "16:9") ? 1 : 2;
 	const char *uf = getenv("RECOMP_UI_FILTER"); char f[16];
-	if (!uf) { settings_str("ui_filter", "smooth", f, sizeof f); uf = f; }
+	if (!uf) { const char *d = getenv("RECOMP_UI_FILTER_DEFAULT"); settings_str("ui_filter", d ? d : "smooth", f, sizeof f); uf = f; }
 	ui_sharp_cur = !strcmp(uf, "sharp") || !strcmp(uf, "nearest");
+	ui_hd_cur = !strcmp(uf, "hd");
 }
 void gfx_gpu_hud_note_present(uint32_t base) { hud_note_present(base); }   /* gfxreplay: a one-frame capture presents after its scenes, so they are noted up front */
 static int hud_scene(uint32_t addr) { for (int i = 0; i < 4; i++) if (addr && presented_ring[i] == addr) return 1; return 0; }
@@ -2829,6 +2836,7 @@ hit:
  * have its world squeezed */
 static int hud_draws(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_DRAWS"); v = !e ? 0 : !strcmp(e, "scene") ? 2 : !strcmp(e, "2d") ? 1 : 0; } return v; }
 int gfx_gpu_hud_supported(void) { return hud_draws() != 0; }
+int gfx_gpu_ui_filter_default_hd(void) { const char *d = getenv("RECOMP_UI_FILTER_DEFAULT"); return d && !strcmp(d, "hd"); }
 static int hud_classify(const GfxDraw *d, float out[4]) {   /* 1: a HUD draw, its NDC extent in out */
 	if (window_aspect_widen() < 1.01f || !hud_mode_cur || !hud_draws() || frame_flat) return 0;
 	uint64_t t0 = us_now(); float b[6];
@@ -4323,6 +4331,108 @@ static uint32_t snap_scale(uint32_t snap_mask) {   /* the block snap_fetch steps
 	for (int u = 0; u < 16 && pick < 0; u++) if (unit_sx[u]) pick = u;
 	return pick < 0 ? (uint32_t)rscale_x | (uint32_t)rscale << 16 : (uint32_t)unit_sx[pick] | (uint32_t)unit_sy[pick] << 16;
 }
+/* ---- ui_filter hd: the 2x / 4x copies of UI textures (uiscale.c), by the texture's address, format, size and uploaded
+ * content (TexEntry.chash) and the factor. A texture a UI draw binds that has none yet is decoded and handed to uiscale.c's
+ * workers; the draw samples the original meanwhile, and the copy goes up over the next frames (twin_collect). Kept least-recently-used within UI_TWIN_BUDGET. */
+int uiscale_pending(uint64_t key); int uiscale_submit(uint64_t key, uint8_t *rgba, int w, int h, int f, int bc);
+int uiscale_take(uint64_t *key, uint8_t **px, int *w, int *h, int *mask);
+#define NTWIN 256
+#define UI_TWIN_BUDGET (384ull << 20)
+typedef struct { uint64_t key, used, bytes; SDL_GPUTexture *tex; } UiTwin;   /* tex 0: the upscale failed (not asked again) */
+static UiTwin twins[NTWIN]; static int ntwins; static uint64_t twin_bytes, twin_clock, twin_frame;
+static uint64_t n_twins_made, n_twins_hit;
+static int twin_log(void) { static int v = -1; if (v < 0) v = getenv("RECOMP_UI_HD_LOG") != 0; return v; }
+static uint64_t twin_key(const TexEntry *e, int f) {
+	uint64_t k = e->chash * 0x9E3779B97F4A7C15ull ^ (uint64_t)e->addr << 17 ^ (uint64_t)e->format * 0xC2B2AE3D27D4EB4Full ^ (uint64_t)e->width << 40 ^ (uint64_t)e->height << 52;
+	return k ^ (uint64_t)f << 61;
+}
+static UiTwin *twin_slot(void) {   /* a free slot, the least recently used one released past the table or the budget */
+	if (ntwins < NTWIN && twin_bytes <= UI_TWIN_BUDGET) return &twins[ntwins++];
+	UiTwin *v = &twins[0];
+	for (int i = 1; i < ntwins; i++) if (twins[i].used < v->used) v = &twins[i];
+	if (v->tex) { batch_retire(v->tex, "UI copy released"); SDL_ReleaseGPUTexture(gpu(), v->tex); }
+	twin_bytes -= v->bytes; memset(v, 0, sizeof *v);
+	return v;
+}
+/* finished upscales up to the GPU, one at a time and at most ~6 MB a frame: a 4x copy of a 1024 x 1024 texture is 64 MB,
+ * which in one go cost a frame 6-9 ms and with a re-decode a 40-80 ms hitch. The copy is used once all of it is up */
+static struct { uint64_t key; uint8_t *px; int w, h, mask, row; SDL_GPUTexture *tex; uint64_t us; } twin_up;
+static void twin_collect(void) {
+	if (twin_frame == gpu_frame_no) return;   /* (once a frame) */
+	twin_frame = gpu_frame_no;
+	if (!twin_up.px) {
+		uint64_t key; uint8_t *px; int w, h, mask;
+		if (!uiscale_take(&key, &px, &w, &h, &mask)) return;
+		if (!px) { UiTwin *s = twin_slot(); s->key = key; s->used = ++twin_clock; return; }   /* (failed: not asked again) */
+		SDL_GPUTextureCreateInfo tci = { .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
+			.width = (Uint32)w, .height = (Uint32)h, .layer_count_or_depth = 1, .num_levels = 1, .sample_count = SDL_GPU_SAMPLECOUNT_1 };
+		SDL_GPUTexture *tx = SDL_CreateGPUTexture(gpu(), &tci);
+		if (!tx) { free(px); UiTwin *s = twin_slot(); s->key = key; s->used = ++twin_clock; return; }
+		twin_up.key = key; twin_up.px = px; twin_up.w = w; twin_up.h = h; twin_up.mask = mask; twin_up.row = 0; twin_up.tex = tx; twin_up.us = 0;
+	}
+	uint64_t t0 = us_now();
+	const int w = twin_up.w, h = twin_up.h, rows0 = (6 << 20) / (4 * w), rows = rows0 < 1 ? 1 : rows0 > h - twin_up.row ? h - twin_up.row : rows0;
+	SDL_GPUTransferBufferCreateInfo xci = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = 4u * (Uint32)w * (Uint32)rows };
+	SDL_GPUTransferBuffer *xb = SDL_CreateGPUTransferBuffer(gpu(), &xci);
+	void *map = xb ? SDL_MapGPUTransferBuffer(gpu(), xb, false) : 0;
+	if (map) {
+		memcpy(map, twin_up.px + 4u * (size_t)w * twin_up.row, 4u * (size_t)w * rows); SDL_UnmapGPUTransferBuffer(gpu(), xb);
+		SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(gpu()); SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cmd);
+		SDL_GPUTextureTransferInfo src = { .transfer_buffer = xb, .pixels_per_row = (Uint32)w, .rows_per_layer = (Uint32)rows };
+		SDL_GPUTextureRegion dst = { .texture = twin_up.tex, .y = (Uint32)twin_up.row, .w = (Uint32)w, .h = (Uint32)rows, .d = 1 };
+		SDL_UploadToGPUTexture(cp, &src, &dst, false); SDL_EndGPUCopyPass(cp); SDL_SubmitGPUCommandBuffer(cmd);
+		twin_up.row += rows;
+	}
+	if (xb) SDL_ReleaseGPUTransferBuffer(gpu(), xb);
+	twin_up.us += us_now() - t0;
+	if (!map && twin_up.row < h) return;   /* (no transfer memory now: the next frame tries again) */
+	if (twin_up.row < h) return;
+	UiTwin *s = twin_slot(); s->key = twin_up.key; s->used = ++twin_clock; s->tex = twin_up.tex; s->bytes = 4ull * w * h; twin_bytes += s->bytes; n_twins_made++;
+	if (twin_log()) fprintf(stderr, "    ui hd: %dx%d %s copy up in %.2f ms over frames (%d copies, %llu MB)\n", w, h, twin_up.mask ? "mask" : "art", twin_up.us / 1e3, ntwins, (unsigned long long)(twin_bytes >> 20));
+	free(twin_up.px); twin_up.px = 0; twin_up.tex = 0;
+}
+static SDL_GPUTexture *ui_twin(TexEntry *e, const GfxTexture *t) {
+	const uint64_t px = (uint64_t)e->width * e->height;
+	int f = rscale >= 4 ? 4 : 2;
+	if (px * f * f > (16u << 20)) f = 2;
+	if (px > (1u << 20) || e->width < 4 || e->height < 4) return 0;   /* (over 1024 x 1024: a font sheet the game keeps adding to, a full-screen picture -- its decode alone would cost a frame) */
+	twin_collect();
+	const uint64_t key = twin_key(e, f);
+	for (int i = 0; i < ntwins; i++) if (twins[i].key == key) { twins[i].used = ++twin_clock; if (twins[i].tex) n_twins_hit++; return twins[i].tex; }
+	if (uiscale_pending(key)) return 0;
+	static uint64_t dec_frame, dec_us;   /* decoding for the workers: at most ~1.5 ms a frame (a screen of new name labels waits a few frames) */
+	if (dec_frame != gpu_frame_no) { dec_frame = gpu_frame_no; dec_us = 0; }
+	if (dec_us > 1500) return 0;
+	/* a texture whose content keeps changing (a movie frame, a picture the game redraws) is left as it is: each change would be
+	 * another upscale and another upload. New content three times, each within 5 s of the last: not again for 30 s (a
+	 * single change is a load reusing the memory for another picture) */
+	{	static struct { uint32_t addr; int changes; uint64_t key, frame, quiet_until; } seen[64]; static int nseen;
+		int k = -1; for (int i = 0; i < nseen; i++) if (seen[i].addr == e->addr) { k = i; break; }
+		if (k < 0) { k = nseen < 64 ? nseen++ : (int)(gpu_frame_no % 64); memset(&seen[k], 0, sizeof seen[k]); seen[k].addr = e->addr; }
+		else if (gpu_frame_no < seen[k].quiet_until) return 0;
+		else if (seen[k].key != key && seen[k].frame && gpu_frame_no - seen[k].frame < 300 && ++seen[k].changes >= 3) {
+			seen[k].quiet_until = gpu_frame_no + 1800; seen[k].changes = 0;
+			if (twin_log()) fprintf(stderr, "    ui hd: texture %#x %ux%u keeps changing: left as it is\n", e->addr, e->width, e->height);
+			return 0;
+		}
+		if (seen[k].frame && gpu_frame_no - seen[k].frame >= 300) seen[k].changes = 0;
+		seen[k].key = key; seen[k].frame = gpu_frame_no;
+	}
+	GfxTexture l0; gfx_texture_level(t, 0, &l0);
+	/* the BC formats (the UI's own): the blocks copied out, decoded by the worker; anything else decoded here, small ones only
+	 * (the software decode is slow: 15 ms for a 512 x 512 BC texture, 55 for 1024 x 1024) */
+	const uint32_t base = t->format >> 24; const int bc = base >= 0x85 && base <= 0x87 && !((t->format >> 12) & 7) ? (int)base - 0x84 : 0;
+	if (!bc && px > 128u * 128u) return 0;
+	const size_t bytes = bc ? (size_t)((e->width + 3) / 4) * ((e->height + 3) / 4) * (bc == 1 ? 8 : 16) : 4u * (size_t)px;
+	uint8_t *buf = malloc(bytes);
+	if (!buf) return 0;
+	const uint64_t t0 = us_now();
+	if (bc) gfx_texture_blocks(&l0, buf); else gfx_decode_texture_rgba8(&l0, buf);
+	const uint64_t dt = us_now() - t0; dec_us += dt + 50;
+	if (twin_log()) fprintf(stderr, "    ui hd: texture %#x fmt %#x %ux%u -> %dx (frame %llu, %s in %.2f ms)\n", t->data, t->format, t->width, t->height, f, (unsigned long long)gpu_frame_no, bc ? "blocks copied" : "decoded", dt / 1e3);
+	uiscale_submit(key, buf, (int)e->width, (int)e->height, f, bc);
+	return 0;
+}
 static void bind_unit(const GfxTexture *tex, int unit, SDL_GPUTextureSamplerBinding *b, uint32_t *srgb_dec, uint32_t *srgb_enc, uint32_t *scaled_units, const char *stage, uint32_t prog, int slot) {
 	/* render-to-texture: a texture over memory a GPU scene has rendered into (offscreen
 	 * then composite; or, as Unit 13 does, a surface read back in other formats and
@@ -4353,9 +4463,13 @@ static void bind_unit(const GfxTexture *tex, int unit, SDL_GPUTextureSamplerBind
 		if (!tg && st) *srgb_enc |= 1u << unit;
 	}
 	if (trace_sync() && tex) fprintf(stderr, "gpu trace: draw %u %s %#x slot %d unit %d tex %#x fmt %#x %ux%u u%#x -> %s%s\n", n_gpu_draws, stage, prog, slot, unit, tex->data, tex->format, tex->width, tex->height, tex->u_mode, src_target ? "target" : te && te->view_src ? "view" : te ? "texture" : "dummy", te && !te->view_src && tex_wide(tex->format) ? " (wide)" : "");
-	int magf = tex ? tex->mag_filter : 0;
+	int magf = tex ? tex->mag_filter : 0, minf = tex ? tex->min_filter : 0;
 	if (ui_sharp_draw && te && !src_target && !te->view_src) magf = 0;   /* (ui_filter sharp, above) */
-	b->sampler = te ? tex_sampler(te, tex->min_filter, magf, tex->u_mode & 15, tex->v_mode & 15, (int)GFX_TEX_MIP_LINEAR(tex->format))
+	if (ui_hd_draw && te && !src_target && !te->view_src && te->tex && te->layout != 3 && te->levels == 1 && !tex_wide(tex->format)) {
+		SDL_GPUTexture *up = ui_twin(te, tex);   /* (ui_filter hd, above): the larger copy, filtered linearly */
+		if (up) { b->texture = up; magf = minf = 1; }
+	}
+	b->sampler = te ? tex_sampler(te, minf, magf, tex->u_mode & 15, tex->v_mode & 15, (int)GFX_TEX_MIP_LINEAR(tex->format))
 	                : tex_sampler(&textures[0], tex ? tex->min_filter : 0, tex ? tex->mag_filter : 0, tex ? (tex->u_mode & 15) : 2, tex ? (tex->v_mode & 15) : 2, tex ? (int)GFX_TEX_MIP_LINEAR(tex->format) : 0);
 }
 /* ---------------------------------------------------------------- the draw batch
@@ -6360,8 +6474,11 @@ void gfx_gpu_draw(const GfxDraw *d) {
 	uint32_t srgb_dec = 0, srgb_enc = 0;   /* UsseDrawUniforms.tex_srgb: units the shader decodes / re-encodes (usse_spirv.c srgb_fixup) */
 	memset(unit_sx, 0, sizeof unit_sx); memset(unit_sy, 0, sizeof unit_sy);
 	uint32_t scaled_units = 0;             /* tex_srgb word 2: units bound to a texture at the render scale (a view, the target itself) -- snap_fetch */
-	ui_sharp_draw = 0;
-	if (ui_sharp_cur && scene_hud && pipe->nsmp && rscale > 1) { float cb[6]; ui_sharp_draw = gfx_draw_clip_bounds(d, 16, cb) && cb[4] > 0.999f && cb[5] < 1.001f; }
+	ui_sharp_draw = ui_hd_draw = 0;
+	if ((ui_sharp_cur || ui_hd_cur) && scene_hud && pipe->nsmp && rscale > 1) {
+		float cb[6]; const int ui = gfx_draw_clip_bounds(d, 16, cb) && cb[4] > 0.999f && cb[5] < 1.001f;
+		ui_sharp_draw = ui && ui_sharp_cur; ui_hd_draw = ui && ui_hd_cur;
+	}
 	if (pipe->nsmp || pipe->fetch) {
 		for (int i = 0; i < pipe->nsmp; i++) {
 			int unit = pipe->smp_units[i];
