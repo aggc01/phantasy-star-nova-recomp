@@ -1,0 +1,20 @@
+# Loads slot 1 at the base and then leaves the game running (about 40 minutes) for hands-on checks, such as the DLC
+# quests in the planet map and a costume at the costume shop. Close the game window when done.
+# Run: python dev/psnova/route.py run dlc-play
+description = "slot 1: load to the base, then free play (no scripted input after the load)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 140000
+shots = []
+min_fps = 0
+gfx = "gpu"
+clock = "real"
+timeout = 2400
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8",
+  "1580-1600:2000", "1820-1850:2000",
+]
+
+[settings]
+frame_rate = 60

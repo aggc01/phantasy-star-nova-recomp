@@ -160,6 +160,7 @@ def cmd_run(a):
     fs = run / "fs"; fs.mkdir()
     make_junction(fs / "app0", out / "fs" / "app0")
     if (out / "fs" / "lang").is_dir(): make_junction(fs / "lang", out / "fs" / "lang")
+    if (out / "fs" / "addcont0").is_dir(): make_junction(fs / "addcont0", out / "fs" / "addcont0")   # the add-ons (DLC)
     shutil.copytree(fixture, fs / "savedata0")
     if (out / "shader_cache").is_dir(): shutil.copytree(out / "shader_cache", run / "shader_cache")
     settings = dict(BASE_SETTINGS); settings.update(r.get("settings", {}))
@@ -218,7 +219,7 @@ def cmd_run(a):
             except KeyboardInterrupt:
                 p.kill(); p.wait(); rc = "interrupted"
     finally:
-        remove_junction(fs / "app0"); remove_junction(fs / "lang")
+        remove_junction(fs / "app0"); remove_junction(fs / "lang"); remove_junction(fs / "addcont0")
         live_changed = live.is_dir() and sha_dir(live) != live_before
     meta["exit"] = rc; meta["live_save_unchanged"] = not live_changed
     (run / "meta.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")

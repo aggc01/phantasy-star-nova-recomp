@@ -1,0 +1,31 @@
+# Load slot 1 at the base, walk to the departure terminal (the base-walk inputs), pick a mission on the planet map and
+# walk and turn the camera in its open field: the scene where the 11-22 slowdown was seen.
+# The inputs are the Lv7 base test of 2026-11-22 (dump/codex-fps-20261122/moving.py), which held 60 fps at 4x.
+# Run: python dev/psnova/route.py run base-walk     Compare: python dev/psnova/route.py compare base-walk
+description = "slot 1: base -> planet map -> mission field, walk and pan (60 fps setting)"
+fixture = "base-2026-11-22"
+save_row = 1          # the save list's row (0-based); the runtime's auto-answered picker takes it
+expect_slot = 1
+end = 14100            # the run exits at this frame (RECOMP_SHOT_LAST)
+shots = [10400, 10520, 10640, 10760, 10880, 11000, 11120, 11240, 11360, 11480, 11600, 11720, 11840, 11960, 12080, 12200, 12320, 12440, 12560, 12680, 12800, 12920, 13040, 13160, 13280, 13400, 13520, 13640, 13760, 13880]            # only the last frame: RECOMP_SHOT below takes the timing shots
+min_fps = 58          # a window whose mean falls below this fails the run
+gfx = "gpu"
+clock = "real"
+
+# Title: Start pressed every ~260 frames until the menu takes it; Circle confirms Continue and the load.
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  
+  "7900-7920:2000", "8100-8120:2000", "8300-8320:2000", "9700-9720:2000", "10300-10315:200", "10500-10515:40", "10700-10715:40", "10900-10915:2000", "11300-11315:2000", "11700-11715:2000", "12100-12115:2000", "12500-12515:2000"
+]
+# lx,ly,rx,ry (128 centred, ly 0 = forward): walk forward, walk while turning right, walk, turn left, ...
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "7300-7520:128,0", "7570-7790:128,0,200,128", "7840-8060:128,0", "8110-8330:128,128,0,128", "8380-8600:128,0",
+  "8650-8870:128,0,200,128", "8920-9140:128,0", "9190-9410:128,128,0,128", "9460-9680:128,0",
+]
+
+[settings]
+frame_rate = 60
