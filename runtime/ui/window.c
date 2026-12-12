@@ -53,6 +53,12 @@ void (*window_f6)(void);   /* F6: set by a VERIFY build (verify.c's 60/30 A/B ca
 static uint64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }   /* metrics.c: the window loop's own upload/blit cost */
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+/* One window thread, latest frame wins. Producers hold lock, so at most
+ * one notification builds up even while the window is minimized. */
+static SDL_Semaphore *frame_ready;
+static void notify_frame(void) {
+	if (frame_ready && !SDL_GetSemaphoreValue(frame_ready)) SDL_SignalSemaphore(frame_ready);
+}
 static uint8_t *frame;                 /* RGBA, the latest presented frame */
 static uint32_t fw, fh, new_frame;
 static volatile uint32_t buttons;
@@ -818,6 +824,7 @@ void window_present_gpu(void *src, uint32_t w, uint32_t h, int raw) {
 			gidx = n; gnew = 1; new_frame = 0; gready_us[n] = now_us();
 		}
 	}
+	if (gnew) notify_frame();
 	pthread_mutex_unlock(&lock);
 }
 /* RECOMP_OVERLAY_DUMP=path.ppm (a verification aid, no window needed): the first time this frame
@@ -917,6 +924,7 @@ void window_present(uint32_t base, uint32_t w, uint32_t h, uint32_t pitch) {
 	if (!frame || fw != w || fh != h) { free(frame); frame = malloc(4 * w * h); fw = w; fh = h; }
 	for (uint32_t y = 0; y < h; y++) memcpy(frame + 4 * w * y, G(base + 4 * pitch * y), 4 * w);
 	new_frame = 1;
+	notify_frame();
 	pthread_mutex_unlock(&lock);
 }
 
@@ -1119,6 +1127,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 	SDL_Gamepad *pad = pad_open(0);
 	int pad_back = 0, pad_start = 0, pad_combo_latch = 0;
 	uint64_t last_overlay_t = 0;
+	if (self_paced) frame_ready = SDL_CreateSemaphore(0);
 	active = 1;
 	Game g = {fn, arg};
 	pthread_t t;
@@ -1578,7 +1587,17 @@ void window_run(void *(*fn)(void *), void *arg) {
 		if (self_paced) {   /* no vsync wait paces this loop: a present once the game has a new frame, else once a refresh (menus, the overlay); spinning presented ~1200 times a second and slowed the game */
 			const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win));
 			const uint64_t period = (uint64_t)(1e6 / (dm && dm->refresh_rate > 1 ? dm->refresh_rate : 60.0f));
-			while (!__atomic_load_n(&gnew, __ATOMIC_ACQUIRE) && !__atomic_load_n(&new_frame, __ATOMIC_ACQUIRE) && now_us() - last_paced_us < period) SDL_DelayPrecise(250000);
+			/* Wake on publication and keep the refresh deadline for the UI
+			 * while paused. Recheck after a stale wake or an early timeout. */
+			for (;;) {
+				pthread_mutex_lock(&lock);
+				int pending = gnew || new_frame;
+				pthread_mutex_unlock(&lock);
+				uint64_t elapsed = now_us() - last_paced_us;
+				if (pending || elapsed >= period) break;
+				if (frame_ready) SDL_WaitSemaphoreTimeout(frame_ready, (Sint32)((period - elapsed + 999) / 1000));
+				else SDL_DelayPrecise(250000);
+			}
 			last_paced_us = now_us();
 		}
 		uint64_t t_blit0 = now_us();
