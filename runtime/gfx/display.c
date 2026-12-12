@@ -164,6 +164,13 @@ float display_frame_period_ms(void) { return frame_period_ms; }
 static void load_mark(void);   /* below, with the input replay */
 static void (*frame_hook)(uint64_t);   /* display_set_frame_hook: called once per presented frame (verify.c's F6 capture steps its phases on it) */
 void display_set_frame_hook(void (*f)(uint64_t)) { frame_hook = f; }
+/* display_set_present_free(1): a game whose own hooks pace its frames above 60 (Phantasy Star Nova's RECOMP_PSN_FPS,
+ * packs/PCSG00351/hooks.c) presents each flip at once instead of at the next 60 Hz edge; the guest's vblank grid, its
+ * callbacks and its waits stay at 60 Hz. The WaitVblankStart that follows the flip on the same thread still returns at
+ * once (the latch), and a pad or touch Read returns at once (read_wait: it held the game's frame to the next 60 Hz
+ * sample edge). */
+static volatile int present_free;
+void display_set_present_free(int on) { present_free = on; }
 static void h_set_frame_buf(Cpu *c) {
 	metrics_game_frame();   /* once per presented game frame: frame-time stats, last frame's renderer/GPU-draw counts, the ~1 Hz RECOMP_METRICS line (metrics.c) */
 	frames++;
@@ -190,7 +197,8 @@ static void h_set_frame_buf(Cpu *c) {
 	 * (headless runs and the gate pace as before); RECOMP_PRESENT_AT_VBLANK=0|1 overrides. */
 	{ static int at_vb = -1; if (at_vb < 0) { extern int window_active(void); const char *e = getenv("RECOMP_PRESENT_AT_VBLANK"); at_vb = e && *e ? atoi(e) != 0 : window_active(); }
 	  uint32_t hold = swap_seen ? swap_seen : 1; swap_seen = 0;
-	  if (at_vb) { uint64_t edge = vb_setbuf + 1; if (present_edge && present_edge + hold > edge) edge = present_edge + hold; vb_sleep_to_edge(edge); present_edge = edge; setbuf_latched = edge; }
+	  if (at_vb && present_free) { present_edge = 0; setbuf_latched = vb_now(); }
+	  else if (at_vb) { uint64_t edge = vb_setbuf + 1; if (present_edge && present_edge + hold > edge) edge = present_edge + hold; vb_sleep_to_edge(edge); present_edge = edge; setbuf_latched = edge; }
 	  static int ptrace = -1; if (ptrace < 0) ptrace = getenv("RECOMP_PRESENT_TRACE") != 0;   /* RECOMP_PRESENT_TRACE=1: each present's distance from the one before (the cadence the window gets) */
 	  static uint64_t plast; uint64_t pnow = raw_us(); if (ptrace && plast) fprintf(stderr, "    present: +%.1f ms (set +%.1f ms)\n", (pnow - plast) / 1e3, hitch_dur / 1e3); plast = pnow; }
 	int b = sched_block_begin();   /* presenting is the display hardware's work: no run slot meanwhile (RECOMP_SCHED) */
@@ -349,8 +357,8 @@ static void vb_wait_setbuf(uint64_t target, uint32_t count) {
  * menu's choice applies at once. */
 static int forced_rate = -1;   /* display_force_frame_rate: a capture's switch (verify.c's F6), over everything else */
 void display_force_frame_rate(int fr) { forced_rate = fr; }
-static int frame_rate_60(void) {
-	if (forced_rate >= 0) return forced_rate >= 60;
+static int frame_rate_now(void) {   /* the frame rate asked for: 30, 60, above 60 (a pack that supports it), 1000+ Unlimited */
+	if (forced_rate >= 0) return forced_rate;
 	static int env = -2; static long from = -2;
 	if (env == -2) { const char *e = getenv("RECOMP_FRAME_RATE"); env = e && *e ? atoi(e) : -1; }
 	/* RECOMP_FRAME_RATE_AT="frame:rate,...": the rate from each presented frame on (the last entry at or before the frame
@@ -359,19 +367,21 @@ static int frame_rate_60(void) {
 	if (at) {
 		int r = 30;
 		for (const char *q = at; *q; ) { unsigned long f = strtoul(q, (char **)&q, 10); int v = 30; if (*q == ':') v = (int)strtol(q + 1, (char **)&q, 10); if (frames >= f) r = v; if (*q == ',') q++; else break; }
-		return r >= 60;
+		return r;
 	}
 	/* RECOMP_FRAME_RATE_FROM=n: 60 from presented frame n on (a recorded session plays its frame-keyed
 	 * input at 30 into a level, then the measurement runs at 60) */
 	if (from == -2) { const char *e = getenv("RECOMP_FRAME_RATE_FROM"); from = e && *e ? atol(e) : -1; }
-	if (from >= 0) return frames >= (uint64_t)from;
+	if (from >= 0) return frames >= (uint64_t)from ? 60 : 30;
 	/* RECOMP_FRAME_RATE_UNTIL=n: 60 up to presented frame n, 30 from there (a recorded 60 fps session
 	 * replayed to a frame-rate bug, then the same moment at 30: Uncharted's companion stuck on a log) */
 	static long until = -2;
 	if (until == -2) { const char *e = getenv("RECOMP_FRAME_RATE_UNTIL"); until = e && *e ? atol(e) : -1; }
-	if (until >= 0) return frames < (uint64_t)until;
-	return (env >= 0 ? env : settings_int("frame_rate", 30)) >= 60;
+	if (until >= 0) return frames < (uint64_t)until ? 60 : 30;
+	return env >= 0 ? env : settings_int("frame_rate", 30);
 }
+static int frame_rate_60(void) { return frame_rate_now() >= 60; }
+int display_frame_rate(void) { return frame_rate_now(); }
 int display_frame_rate_60(void) { return frame_rate_60(); }
 float display_frame_dt(void) { uint64_t e = __atomic_load_n(clock_fixed() ? &frame_edges_g : &frame_edges, __ATOMIC_RELAXED); return (float)(e < 1 ? 1 : e > 2 ? 2 : e) / 60.0f; }   /* 1/60..1/30 s (hooks.c: a game's fixed 1/30 steps at 60 fps) */
 static uint32_t swap_interval(uint32_t n) { if (!n) n = 1; if (n > 8) n = 8; return n > 1 && frame_rate_60() ? 1 : n; }
@@ -845,7 +855,7 @@ static void h_ctrl_peek(Cpu *c) { ctrl_peek(c, 0); }
 static __thread uint64_t ctrl_read_edge[4], touch_read_edge[2];
 static void read_wait(uint64_t *last) {
 	static int nowait = -1; if (nowait < 0) nowait = getenv("RECOMP_READ_NOWAIT") != 0;
-	if (nowait) return;
+	if (nowait || present_free) return;   /* (present_free: a game whose hooks pace it above 60 -- the read once a frame isn't held to a 60 Hz edge) */
 	uint64_t now = vb_now();
 	if (*last == now) { vb_wait_until(now + 1, 0); now = vb_now(); }   /* count 0: paces the thread, doesn't advance the fixed clock (a polling pad thread made guest time run 8x fast) */
 	*last = now;

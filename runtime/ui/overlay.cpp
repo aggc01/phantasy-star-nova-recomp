@@ -340,6 +340,12 @@ static bool game_option(const char *name) {
 	return false;
 }
 static void set_frame_rate(int fr) { P.fr = fr; settings_set_int("frame_rate", fr); settings_save(); }
+/* Frame rates above 60: only for a game whose pack says it can (RUN_ENV RECOMP_FPS_MAX, Phantasy Star Nova's hooks run its
+ * own step at the rate); the rest keep 30 and 60. 1000 in the setting is Unlimited. */
+static int fps_max(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_FPS_MAX"); v = e && *e ? atoi(e) : 60; if (v < 60) v = 60; } return v; }
+static const int g_fr_vals[7] = {30, 60, 120, 144, 165, 240, 1000};
+static int fr_count(void) { int n = 0; for (int i = 0; i < 7; i++) if (g_fr_vals[i] <= fps_max()) n++; return n; }
+static int fr_index(int fr) { int k = 0; for (int i = 0; i < fr_count(); i++) if (g_fr_vals[i] <= fr) k = i; return k; }
 static void set_tcs(float v) { P.tcs = v; settings_set_float("touch_cursor_speed", v); settings_save(); }
 static void set_gyro(int on) { P.gyro = on != 0; settings_set_int("gyro", P.gyro); settings_save(); }
 static void set_gyro_pose(int flat) { P.gyro_flat = flat != 0; settings_set_str("gyro_pose", flat ? "flat" : "upright"); settings_save(); }
@@ -399,8 +405,9 @@ static void page_display(void) {
 		ImGui::EndDisabled();
 	}
 	prefs_load();
-	gl::row("Frame rate", "60 doubles the game's own 30, and doubles the work. Parts of a game timed in fixed 1/30 s steps can run fast.", "2\xc3\x97 work at 60");
-	{ static const char *const names[2] = {"30##fr", "60##fr"}; int v = P.fr >= 60; if (gl::choice(names, 2, &v)) set_frame_rate(v ? 60 : 30); }
+	if (fps_max() > 60) gl::row("Frame rate", "60 doubles the game's own 30, and doubles the work. Above 60 the game runs its own step that many times a second; it needs a strong PC, and at high render scales the graphics card sets the limit. Unlimited runs as fast as the PC allows.", P.fr > 60 ? "a strong PC" : "2\xc3\x97 work at 60");
+	else gl::row("Frame rate", "60 doubles the game's own 30, and doubles the work. Parts of a game timed in fixed 1/30 s steps can run fast.", "2\xc3\x97 work at 60");
+	{ static const char *const names[7] = {"30##fr", "60##fr", "120##fr", "144##fr", "165##fr", "240##fr", "Unlimited##fr"}; int v = fr_index(P.fr); if (gl::choice(names, fr_count(), &v)) set_frame_rate(g_fr_vals[v]); }
 	gl::row("Picture fit", "How the picture fills the window: kept at its shape with bars (Fit), stretched to the window, or filling it with the edges cut (Fill).");
 	{ int am = window_get_aspect(); if (gl::choice(g_aspect_names, 3, &am)) window_set_aspect(am); }
 	gl::row("Widescreen", window_aspect_supported() ? "Shows more of the game at the sides." : "This game has no widescreen support yet.");
@@ -431,7 +438,7 @@ static void page_display(void) {
 }
 /* the GPU line under the presets: this PC's last measurement (the auto-pick's, presets.c), projected to the scale now picked */
 static void gpu_gauge(void) {
-	const int fr = P.fr >= 60 ? 60 : 30; const double budget = 1000.0 / fr;
+	const int fr = P.fr >= 1000 ? 240 : P.fr > 60 && fps_max() > 60 ? P.fr : P.fr >= 60 ? 60 : 30; const double budget = 1000.0 / fr;
 	const double ms = gfx_preset_gpu_ms(gfx_gpu_render_scale_wanted());
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	const float h = ImGui::GetFrameHeight(), w = ImGui::GetContentRegionAvail().x; ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + w, a.y + h);
@@ -1244,8 +1251,9 @@ static void menu_view(void) {
 	if (game_option("scenery_detail")) { ImGui::TextDisabled("Scenery detail"); ImGui::SetNextItemWidth(170); if (ImGui::SliderFloat("##scen", &P.scen, 1.0f, 8.0f, "%.1fx")) set_scen(P.scen); }
 	if (game_option("character_detail")) { ImGui::TextDisabled("Character detail"); ImGui::SetNextItemWidth(170); if (ImGui::SliderFloat("##chr", &P.chr, 1.0f, 8.0f, "%.1fx")) set_chr(P.chr); }
 	if (ImGui::BeginMenu("Frame rate")) {
-		if (ImGui::MenuItem("30", nullptr, P.fr < 60)) set_frame_rate(30);
-		if (ImGui::MenuItem("60 (experimental)", nullptr, P.fr >= 60)) set_frame_rate(60);
+		static const char *const labels[7] = {"30", "60", "120", "144", "165", "240", "Unlimited"};
+		const int cur = fr_index(P.fr);
+		for (int i = 0; i < fr_count(); i++) if (ImGui::MenuItem(labels[i], nullptr, i == cur)) set_frame_rate(g_fr_vals[i]);
 		ImGui::EndMenu();
 	}
 	if (ImGui::BeginMenu("On-screen stats")) {

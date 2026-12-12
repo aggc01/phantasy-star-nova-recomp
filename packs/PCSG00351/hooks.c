@@ -165,6 +165,76 @@ static void psn_slot_frame(void) {
  * the setting every frame, so the F10 menu (or RECOMP_FRAME_RATE / RECOMP_FRAME_RATE_FROM) applies at once. At 30, until
  * a switch, it writes nothing: the game's own code runs untouched.
  */
+/*
+ * Above 60 fps (2026-12-12): with the frame_rate setting above 60 (the F10 Display page offers 120, 144, 165, 240 and
+ * Unlimited for this game: RUN_ENV RECOMP_FPS_MAX) the game's own step runs that many times a second, or as fast as it
+ * goes; at 60 and below nothing here changes. RECOMP_PSN_FPS=<R|0> overrides the setting for tests. The game's limiter
+ * fn_81a24692 waits uidiv(60, T+0xcc) whole 60 Hz vblanks, which is 0 above 60. Three IHOOKs in it, and the rest stays:
+ * - psn_fps_wait, after its uidiv (`bl` at 0x81a246c4, the per-frame call's path only): the interval becomes 0, so the
+ *   game's own wait returns at once (it still posts the renderer's command 0xa), and the host sleeps to the next 1/R
+ *   slot instead. The overlay's pause holds the game here, as the vblank waits do.
+ * - psn_fps_once, after `movs r0, #1` at 0x81a246fc: that 1 is the final wait's 5th argument (fn_81a24408's [sp]): with it
+ *   the wait first registers with the vsync object's tick list (fn_81acda22) and sleeps to the next 60 Hz vblank whatever
+ *   the target, so every frame took at least one vblank. 0 skips that.
+ * - psn_fps_dt, after the vdiv at 0x81a24762 that makes +0xb0 (elapsed vblanks / 59.94): the real seconds since the
+ *   last frame instead. Elapsed (+0x8c) stays the real 60 Hz vblank count, 0 or 1 a frame at 120, so everything that
+ *   counts vblanks (timers, the x1/30 and x0.5 accumulators) keeps 60 a second without a patch of its own.
+ * psn_frame_rate (below) writes T+0xcc = R (the 1/fps "fixed" animation mode) and keeps the cloth step 0x82474334 at 0.016 (60's),
+ * and asks the display to present each flip without waiting for a 60 Hz edge (display_set_present_free).
+ */
+int overlay_game_paused(void); int sched_block_begin(void); void sched_block_end(void); void display_set_present_free(int on); int display_frame_rate(void);
+static uint64_t psn_now_us(void);   /* (below, with the job-idle yield) */
+static int psn_fps(void) {   /* -1 off (60 and below), 0 unlimited, else the rate */
+	/* RECOMP_PSN_FPS=<R|0> wins (a test switch; RECOMP_PSN_FPS_FROM=<frame>: off until that presented frame, for a route's
+	 * frame-keyed inputs). Otherwise the frame rate display.c resolves (the F10 Display page's frame_rate setting,
+	 * RECOMP_FRAME_RATE, RECOMP_FRAME_RATE_AT for a run that switches it live): above 60 is the
+	 * rate, 1000 or more is Unlimited. Read once a presented frame, so a change in the menu applies at once. */
+	static int v = -2; static long from;
+	if (v == -2) { const char *e = getenv("RECOMP_PSN_FPS"); v = e && *e ? atoi(e) : -3; if (v > 1000) v = 1000; if (v > 0 && v <= 60) v = -1; if (v < -1 && v != -3) v = -1;
+	               e = getenv("RECOMP_PSN_FPS_FROM"); from = e && *e ? atol(e) : 0; }
+	if (v != -3) return from && display_frames() < (uint64_t)from ? -1 : v;
+	static uint64_t at = ~0ull; static int s = -1; const uint64_t f = display_frames();
+	if (f != at) {
+		at = f; const int r = display_frame_rate();   /* (the setting, RECOMP_FRAME_RATE, RECOMP_FRAME_RATE_AT -- display.c) */
+		s = r >= 1000 ? 0 : r > 60 ? r : -1;
+	}
+	return s;
+}
+static void psn_sleep_until(uint64_t at) {   /* half of what is left, over and over, then a yield poll for the last 200 us (display.c vb_sleep_until) */
+	int b = sched_block_begin();
+	for (;;) { uint64_t t = psn_now_us(); if (t >= at) break; uint64_t left = at - t; if (left > 200) usleep((useconds_t)(left / 2)); else sched_yield(); }
+	if (b) sched_block_end();
+}
+static float psn_fps_dt_s = 1.0f / 60;   /* the real seconds of the frame the limiter just ended (psn_fps_dt) */
+static int psn_fps_armed;                  /* psn_fps_wait ran in this call of the limiter */
+static float psn_fps_avg = 60;             /* frames a second, smoothed (unlimited's T+0xcc) */
+void recomp_ihook_psn_fps_wait(Cpu *c, int reg) {
+	(void)reg;
+	const int r = psn_fps(); if (r < 0) return;
+	c->r[0] = 0;   /* the interval: the game's wait for target = last returns at once */
+	static uint64_t next, prev;
+	if (r > 0) {
+		const uint64_t period = 1000000u / (uint64_t)r, t = psn_now_us();
+		next = next && t < next + period ? next + period : t + 0;   /* the next slot on the grid; a late frame restarts it from now */
+		if (next > t) psn_sleep_until(next);
+	}
+	if (overlay_game_paused()) { int b = sched_block_begin(); while (overlay_game_paused()) usleep(2000); if (b) sched_block_end(); prev = 0; }
+	const uint64_t now = psn_now_us();
+	if (prev && now - prev > 250000) prev = 0;   /* (the first frame after a switch, a load or a pause: one nominal step, not the gap) */
+	float dt = prev ? (now - prev) / 1e6f : (r > 0 ? 1.0f / r : 1.0f / 60);
+	if (dt > 1.0f) dt = 1.0f; if (dt < 0.0005f) dt = 0.0005f;   /* (the game clamps elapsed at 60 vblanks: 1 s) */
+	prev = now; psn_fps_dt_s = dt; psn_fps_armed = 1;
+	psn_fps_avg += (1.0f / dt - psn_fps_avg) * 0.05f;
+}
+void recomp_ihook_psn_fps_once(Cpu *c, int reg) {   /* after `movs r0, #1` at 0x81a246fc: the final wait's 5th argument ([sp]), "wait for the next vblank first", becomes 0 */
+	if (psn_fps_armed && reg >= 0) c->r[reg] = 0;
+}
+void recomp_ihook_psn_fps_dt(Cpu *c, int reg) {
+	(void)reg;
+	if (!psn_fps_armed) return;
+	psn_fps_armed = 0;
+	c->vfp.f[0] = psn_fps_dt_s;   /* stored to +0xb0 next */
+}
 void psn_icons_frame(void);   /* buttons.c */
 void recomp_hook_psn_frame_rate(Cpu *c) {
 	(void)c;
@@ -172,12 +242,15 @@ void recomp_hook_psn_frame_rate(Cpu *c) {
 	psn_slot_frame();
 	psn_cursor_frame();
 	static int last = 30;
-	const int want = display_frame_rate_60() ? 60 : 30;
+	const int fps = psn_fps();
+	int want = display_frame_rate_60() ? 60 : 30;
+	if (fps >= 0) { want = fps > 0 ? fps : (int)(psn_fps_avg + 0.5f); if (want < 61) want = 61; display_set_present_free(1); }
+	else display_set_present_free(0);   /* (back at 60 or 30: flips present at the 60 Hz edge again) */
 	{	/* RECOMP_PSN_FPS_TRACE=1: every 300th frame, what the game's clock measured for the frame before (T+0x8c vblanks, T+0xb0 seconds) */
 		static int tr = -1; if (tr < 0) tr = getenv("RECOMP_PSN_FPS_TRACE") != 0;
 		static unsigned n; const uint32_t t0 = RD32(0x82474314u);
 		if (tr && t0 && n++ % 300 == 0) { uint32_t s = RD32(t0 + 0xb0); float f; memcpy(&f, &s, 4);
-			fprintf(stderr, "    psn clock: frame %llu target %u fps, last frame %u vblanks = %.4f s\n", (unsigned long long)display_frames(), RD32(t0 + 0xcc), RD16(t0 + 0x8c), f); }
+			fprintf(stderr, "    psn clock: frame %llu target %u fps, last frame %u vblanks = %.4f s, step %.5f, avg %.1f fps\n", (unsigned long long)display_frames(), RD32(t0 + 0xcc), RD16(t0 + 0x8c), f, rdf(0x82474334u), psn_fps_avg); }
 	}
 	if (want == 30 && last == 30) return;
 	const uint32_t t = RD32(0x82474314u);
@@ -185,8 +258,11 @@ void recomp_hook_psn_frame_rate(Cpu *c) {
 	WR32(t + 0xcc, (uint32_t)want);
 	static uint32_t step60 = 0;   /* RECOMP_PSN_60_STEP=<hex float bits>: the step written at 60 instead of 0.016 (a test switch: 0x3d042108 keeps the game's 1/31) */
 	if (!step60) { const char *e = getenv("RECOMP_PSN_60_STEP"); step60 = e && *e ? (uint32_t)strtoul(e, 0, 16) : 0x3c83126fu; if (!step60) step60 = 0x3c83126fu; }
-	WR32(0x82474334u, want == 60 ? step60 : 0x3d042108u);   /* 0.016 (the data default) / 1/31 (the game's 30 fps value) */
-	if (want != last) fprintf(stderr, "    psn frame rate: %d fps (frame %llu)\n", want, (unsigned long long)display_frames());
+	static float step_over = -1; if (step_over < 0) { const char *e = getenv("RECOMP_PSN_FPS_STEP"); step_over = e && *e ? (float)atof(e) : 0; }   /* (a test switch: the cloth step above 60, seconds) */
+	if (want > 60) wrf(0x82474334u, step_over > 0 ? step_over : 0.016f);   /* above 60 (RECOMP_PSN_FPS): the 60 fps step. 0.96/R (the count kept at 1) made hair swing at
+	                                                                         * 120/144 (Lutina standing: motion 1.05-1.23 against 0.74 at 60); 0.016 keeps it as at 60 (0.66). watch pass 12-12 */
+	else WR32(0x82474334u, want == 60 ? step60 : 0x3d042108u);   /* 0.016 (the data default) / 1/31 (the game's 30 fps value) */
+	if (want != last && (want <= 60 || last <= 60 || fps > 0)) fprintf(stderr, "    psn frame rate: %d fps (frame %llu)\n", want, (unsigned long long)display_frames());
 	last = want;
 }
 
