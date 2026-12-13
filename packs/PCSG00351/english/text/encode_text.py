@@ -159,7 +159,7 @@ class Encoder:
 
     def _slices(self, items, maxw):
         """cut every drawn picture wider than maxw into slices of at most maxw px (_cuts: between letters),
-        each a glyph of its own with advance = width, so they join seamlessly (2026-11-19, docs/psnova/text-render-faults.md):
+        each a glyph of its own with advance = width, so they join seamlessly (2026-11-19):
         the game draws each glyph's 4 shadow copies offset by 5 % of the glyph's width (a 60-px word picture got a shadow
         3 px off to the side), and the cutscene subtitle drawer fits every glyph into its 21-px cell (wide pictures were
         squeezed, narrow ones stretched). Slices of about the game's own 21 px behave like its own glyphs in both."""

@@ -34,7 +34,7 @@ TEST_TIMEOUT = 600
 [versions."1.05"]
 sha256 = "abb45e179726d3021de144a900f912534fa6879061e068228cc0cd55286edcf3"
 status = "recommended"
-# FUNCTION_SEEDS: functions the analysis misses (2026-11-19 evening, docs/psnova/external-fix-list-check.md). 0x81e53e70: a
+# FUNCTION_SEEDS: functions the analysis misses (2026-11-19 evening). 0x81e53e70: a
 # varargs prologue (mov ip, sp; push.w {r0-r3}) after bx lr; its pointer is built in FUN_814ef956 through a register copy
 # the movw/movt tracker doesn't follow, and stored in a Function object (the push.w at 0x81e53e76 was found). The ARM five:
 # two switch heads (uxth ...; after pop {r4, pc} / bx lr) and three bx ip thunks. Another port of the game (on 1.00) seeds

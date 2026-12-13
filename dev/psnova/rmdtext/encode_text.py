@@ -197,7 +197,7 @@ class Encoder:
 
     def _slices(self, items, maxw):
         """cut every drawn picture wider than maxw into slices of equal width (at most maxw px),
-        each a glyph of its own with advance = width, so they join seamlessly (2026-11-19, docs/psnova/text-render-faults.md):
+        each a glyph of its own with advance = width, so they join seamlessly (2026-11-19):
         the game draws each glyph's 4 shadow copies offset by 5 % of the glyph's width (a 60-px word picture got a shadow
         3 px off to the side), and the cutscene subtitle drawer fits every glyph into its 21-px cell (wide pictures were
         squeezed, narrow ones stretched). Slices of the game's own 21 px behave like its own glyphs in both."""
@@ -354,7 +354,7 @@ class Encoder:
         rtl = RTL_MARK if rtl is None else rtl   # False: no 0x8095 mark, the box keeps its own alignment (labels beside an icon)
         if lang == 'ar':
             # RTL_MARK first: the no-op control code 0x8095 tells the alignment hook "Arabic, align right"
-            # (docs/psnova/right-alignment-research.md); the game itself ignores it
+            # (the game itself ignores it)
             mode = 'phrase' if arabic_mode in ('phrase', 'word') else arabic_mode
             drawn = ([('ctl', 0x8095, '')] if rtl else []) + self._arabic(items, mode)
         elif lang == 'en' and self.latin is not None:    # English in fonts.json's game_english font (2026-11-19)

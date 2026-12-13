@@ -3,7 +3,7 @@
 I saw ルティナ / フィルディア in Japanese over characters, in the party HUD and in the portrait message window with
 English selected. Those names are not messages: they are Shift-JIS strings in two tables of Sega's update archive that
 the game turns into BasicCharSet glyphs (fn_8157e7d0: Shift-JIS -> UTF-16; the font has ASCII, kana and full-width
-letters, no Arabic -- docs/psnova/ui-strings-research.md):
+letters, no Arabic):
   uireferenceparameter.csv  StringFix_NameRut,,,,ルティナ  ...  (the 15 character names)
   NpcBaseParameter.csv      column 27 of the character rows (key5001 ... ,ルティナ,530001,...)
 This writes copies with the English names (from the sheet's name messages, group 30000, Japanese -> English) in plain

@@ -1,5 +1,5 @@
 """Measure Japanese subtitle text LEFT in cleaned Phantasy Star Nova story movies, per line and per frame, including the fade /
-edge frames of each line (written 2026-11-19 for v3; docs/psnova/movie-cleaning-v3.md).
+edge frames of each line (written 2026-11-19 for v3).
 
 Reference = the ORIGINAL movie. Its lines are found with remove_jp_subs_v3's detector (same bands, thresholds and fan-copy
 English timing as the cleaners). For every line:

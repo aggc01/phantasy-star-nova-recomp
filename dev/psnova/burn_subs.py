@@ -169,7 +169,7 @@ def main():
                 g = min(1.0, (k - s0 + 1) / FADE, (s1 - k + 1) / FADE)
                 part = f[r0:r1].astype(np.float32) / 255.0
                 # over a bright frame (a white flash, a sunlit sky) the strip darkens up to ~90 % so the text stays
-                # readable (the recomp session saw MP00_000_000's line at frame ~3450 hard to read, 2026-11-19)
+                # readable (MP00_000_000's line at frame ~3450 was hard to read, 2026-11-19)
                 under = sa[:, :, 0] > 0.3
                 lum = float(part[under].mean()) if under.any() else 0.0
                 sf = 1.0 + 0.55 * min(1.0, max(0.0, (lum - 0.45) / 0.35))

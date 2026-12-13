@@ -1572,7 +1572,7 @@ static uint32_t fsel(Gen *g, uint32_t cond, uint32_t a, uint32_t b) { Spv *s = &
 /* RECOMP_PROJ_BEHIND=out (experiment, 2026-11-20): a projective non-dependent read (mode 2/3) whose divisor is <= 0 -- a
  * point behind the projector -- reads outside the texture (u = v = -4) instead of the mirrored coordinate x/w gives.
  * Phantasy Star Nova projects its character-shadow image with a perspective projector; ground behind it took the
- * mirrored silhouette: long dark bands from the character's feet (docs/psnova/picture-faults.md) */
+ * mirrored silhouette: long dark bands from the character's feet */
 static int proj_behind_out(void) {
 	static int v = -1;
 	if (v < 0) { const char *e = getenv("RECOMP_PROJ_BEHIND"); v = e && !strcmp(e, "out"); }

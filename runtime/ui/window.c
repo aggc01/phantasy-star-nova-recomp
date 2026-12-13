@@ -926,7 +926,7 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
 	/* RECOMP_AUDIO_LOG=1: each port's handover every 5 s -- buffers, the silence the delay top-up below put in
 	 * (each top-up is a gap in the sound), the times the port was found empty, and the longest wait between two
 	 * buffers (Phantasy Star Nova's CRI port hands over 256 samples, 5.3 ms: a top-up whenever it was a little
-	 * late chopped its sound every ~21 ms, 2026-11-19, docs/psnova/audio.md) */
+	 * late chopped its sound every ~21 ms, 2026-11-19) */
 	static int alog = -1; if (alog < 0) { const char *e = getenv("RECOMP_AUDIO_LOG"); alog = e && *e && *e != '0'; }
 	static uint64_t al_t0[8], al_last[8], al_calls[8], al_pads[8], al_padf[8], al_dry[8], al_late[8], al_max[8];
 	/* RECOMP_AUDIO_PAD=dip: the old top-up (whenever the queue held less than the delay); default: only when the port

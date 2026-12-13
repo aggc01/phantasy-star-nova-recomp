@@ -1398,7 +1398,7 @@ int kernel_callback_valid(uint32_t uid) { return by_uid(uid, CALLBACK) != 0; }
  * WaitVblankStartCB returns came 2-16 ms late (test62), and an overshoot past the tail skipped the precise part. With
  * 20 ms a vblank wait (16.7 ms) never enters the timed wait, and a longer sleep's overshoot lands inside the tail.
  * Slices of at most 1 ms there (250 us in the last 1.25 ms): a callback notified meanwhile runs within ~1 ms
- * (another port of Phantasy Star Nova found the same and uses 20 ms; docs/psnova/external-fix-list-check.md). */
+ * (another port of Phantasy Star Nova found the same and uses 20 ms). */
 static uint64_t cb_sleep_tail_us(void) {
 	static long v = -1;
 	if (v < 0) { const char *e = getenv("RECOMP_CB_SLEEP_TAIL_US"); v = e && *e ? atol(e) : 20000; if (v < 0) v = 0; }

@@ -2344,7 +2344,7 @@ static void render_points_interp(const GfxDraw *d, const UsseProgram *vp, DrawRe
  * four lines at its edge pixels every frame (draw 12 of its shadow pass, white = lit) so that the ground the projected
  * image doesn't reach repeats a lit edge texel (the sampler clamps); with lines dropped the edge kept the character's
  * head and feet, and the shadow ran on as long straight dark bands across the ground (2026-11-20, user's F12 captures
- * frame_5110/5908, docs/psnova/picture-faults.md). */
+ * frame_5110/5908). */
 static void render_lines_interp(const GfxDraw *d, const UsseProgram *vp, DrawRec *r) {
 	const UsseVertexLayout *vl = r->vlayout;
 	r->d.cull = 0;   /* a line has no winding */

@@ -3,7 +3,7 @@ usage: python make_batches.py <short_rows.json> <glossary.json> <out dir> [batch
 
 Rows with the same (Japanese, English) pair become one item (key k); items stay in id order inside their id group so a
 batch holds one kind of label. Each batch file carries the glossary entries whose English term occurs in its items, so a
-translator needs only its batch file and docs/psnova/arabic-style.md.
+translator needs only its batch file.
   out/batches/b_NN.json = {"batch": NN, "glossary": [{en, ar}], "items": [{k, ids, jp, en, tags}]}
   out/items.json        = {k: [ids]}  (to spread results back to every id)"""
 import sys, os, json, re, collections

@@ -1,6 +1,6 @@
 """Where are the burned-in subtitle lines? For each movie, sample every Nth frame, mark 'text-like' pixels
 (near-white with a dark pixel within 2 px = outlined subtitle fill) and print which rows hold them.
-Usage: python subs_rows.py movie.mp4 [...]   (written 2026-11-18, docs/psnova/localization-notes.md)"""
+Usage: python subs_rows.py movie.mp4 [...]   (written 2026-11-18)"""
 import sys, cv2, numpy as np
 from multiprocessing import Pool
 

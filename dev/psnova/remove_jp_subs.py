@@ -1,7 +1,6 @@
 """Remove the Japanese subtitle line burned into a Phantasy Star Nova story movie (written 2026-11-18).
 
 Why: the English fan patch burned its subtitles into the movies *under* Sega's burned-in Japanese line.
-Notes: docs/psnova/localization-notes.md ("Native English").
 
 How: pass 1 counts, per frame, the strong thin strokes (|gray - 9x9 median| > 28) inside the Japanese band;
 frames over a threshold hold subtitle text, smoothed in time (gaps filled, specks dropped, a few frames added

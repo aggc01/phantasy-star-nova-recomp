@@ -429,7 +429,7 @@ def repatch_keep(g, game, rp, out):
     that archive dropped, carried over into a merged copy (pipeline/cri/cpk_merge.py) that replaces the rePatch's in the
     layer. A rePatch replaces whole files, so an entry an official update added and the translators' archive lacks is
     found nowhere: Phantasy Star Nova's English rePatch has no tex_nova_ui_common.aif (only the 1.05 update's patch archive
-    does), and the game drew noise on Filldia and its NOW LOADING screen (2026-11-18, docs/psnova/journal-2026-11-18.md).
+    does), and the game drew noise on Filldia and its NOW LOADING screen (2026-11-18).
     The merged archive is kept in $W/repatch_merged/ and rebuilt only when an input is newer."""
     want = {}
     for item in (g.REPATCH_KEEP or "").split():

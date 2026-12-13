@@ -6,7 +6,7 @@ ui_tut_6013_0001..0002 (attachments: slot cards, ability/core/shape selection wi
 All base-archive textures. Boxes measured on the rendered PNGs (dump/psnova-l10n/scratch/research/uitex/png/base/) with
 bright/red-pixel bounding boxes and row profiles (dump/psnova-l10n/uitex/crops/tight.py, prof.py, core.py) plus zoomed
 crops (crops/zoom.py). Wording from dump/psnova-l10n/sheet/psnova_text_v5.tsv for the same Japanese (ids in comments);
-Arabic per docs/psnova/arabic-style.md. Conventions as make_spec_tut_10054_10057.py: white text with a 1 px dark
+Conventions as make_spec_tut_10054_10057.py: white text with a 1 px dark
 outline, list rows size 10 (Arabic 9, 8 with a hamza on alef), left-aligned rows (Arabic right, apply_spec flips
 "left"), centred headers and sort tabs; red callouts red with a 2 px white outline. Row boxes start 1-2 px left of the
 first Japanese glyph (x profiles) and stay inside the row frames (inpaint, default telea). Checked with apply_spec into

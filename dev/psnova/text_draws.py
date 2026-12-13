@@ -5,7 +5,7 @@ usage: python -I dev/psnova/text_draws.py <draw dump.txt> <verts log> [atlas WxH
   draw dump.txt : gfxreplay's RECOMP_REPLAY_DUMP=1 output (one "draw N: ..." line per draw)
   verts log     : gfxreplay's stderr with RECOMP_REPLAY_VERTS=<the draws listed by --list>
 Run with --list <draw dump.txt> first: prints the draw numbers to pass to RECOMP_REPLAY_VERTS.
-(2026-11-19, docs/psnova/text-render-faults.md)
+(2026-11-19)
 """
 import re, sys
 

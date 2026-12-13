@@ -2,7 +2,7 @@
 
 Why v2: v1 (remove_jp_subs.py) keyed on the English line the fan patch burned in under Sega's Japanese line; the Japanese-only
 build has no English line, and v1's white-with-dark-outline test misses the text on bright backgrounds (it has only a soft
-shadow there). Notes and the lessons: docs/psnova/localization-notes.md ("v2").
+shadow there).
 
 What the subtitle looks like: near-white (desaturated), thin strokes (glyphs <= ~22 px), pixel-static for the whole line (it
 appears and disappears with a short fade), with a soft shadow. Backgrounds can be golden/red glow lines (saturated, so not

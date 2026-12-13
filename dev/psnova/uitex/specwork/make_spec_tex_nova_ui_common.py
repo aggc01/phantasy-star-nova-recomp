@@ -2,7 +2,7 @@
 
 Three groups, 22 labels:
   * button guide column (x852-1023, y574-699): white with a dark outline on transparent; boxes = the Cast_Camera
-    sprite cells of update ui_common.crbpj (docs/psnova/ui-textures-research.md), right-aligned like the Japanese.
+    sprite cells of update ui_common.crbpj, right-aligned like the Japanese.
   * orange touch buttons (two rows): orange text on a flat (24,24,24) rounded button; boxes = button interior minus
     2 px at the sides and the rounded rows (alpha runs measured on the texture), cleared with that flat colour.
   * small tags with a leader dot: yellow 装着/右装着/左装着/装備, cyan ステルス, red 装備不可; the tag body is an opaque

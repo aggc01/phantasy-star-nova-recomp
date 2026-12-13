@@ -1,5 +1,5 @@
-"""Join the core term table of docs/psnova/arabic-style.md with the agent-made term list into one glossary (2026-11-19).
-usage: python make_glossary.py <arabic-style.md> <glossary_terms.json> <out glossary.json>
+"""Join the core term table of the Arabic style guide with the agent-made term list into one glossary (2026-11-19).
+usage: python make_glossary.py <style guide .md> <glossary_terms.json> <out glossary.json>
 Core terms win over the term list. Table cells with several terms ("Fire / Ice / ...") are paired by position."""
 import sys, json, re
 

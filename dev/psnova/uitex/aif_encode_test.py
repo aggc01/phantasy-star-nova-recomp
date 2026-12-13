@@ -1,7 +1,7 @@
 """aif_encode_test.py <in.aif> <out.aif> [png]  - re-encode an .aif BC2 texture from RGBA (Pillow's DDS DXT3 encoder),
 put the blocks back in Vita Morton order, keep the 0x1e0 header bytes (size, format, texture ID) unchanged, and
 compare the decode with the source. With [png], encode that picture (same size) instead of the original pixels.
-Research prototype 2026-11-19 (ui-textures-research.md); not a production tool.
+Research prototype 2026-11-19; not a production tool.
 """
 import io, os, sys
 import numpy as np

@@ -3,7 +3,7 @@
 usage: aiftex.py <out_dir> <file.aif>...   (writes <name>.png, RGBA; prints name W H format texid size)
 Header (same chunk set as the .rmd atlases): data at 0x1e0, format byte at 0xa0 (0x10 BC1, 0x12 BC2/DXT3,
 0x14 BC3/DXT5), width u16 at 0xa8, height u16 at 0xaa, 24-bit texture id at 0x91..0x93.
-Research scratch 2026-11-19 (ui-textures-research.md).
+Research scratch 2026-11-19.
 """
 import sys, os, struct
 import numpy as np

@@ -3,8 +3,8 @@
 Why v3: v2 (remove_jp_subs_v2.py) built its mask PER FRAME from pixels that are white in >= 8 of the 11 frames around the
 frame. At the first and last 2-3 frames of every line (and during any fade) fewer than 8 of the 11 frames hold the text, so
 the mask there was empty or partial and the text stayed: I saw "the Japanese subtitles showing for a split second"
-(docs/psnova/localization-notes.md, "Movies v2 installed and tested", flaw 1). v2 also filled every mask with Telea, which
-smears (flaw 2). Notes: docs/psnova/movie-cleaning-v3.md.
+(flaw 1). v2 also filled every mask with Telea, which
+smears (flaw 2).
 
 What v3 does:
 1. Detection is v2's (top-hat 9x9 of the per-pixel MIN of B,G,R in rows y0-3..y1+3; persistent = above the threshold in

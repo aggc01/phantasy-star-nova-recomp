@@ -1,5 +1,5 @@
 """rmdlib.py - read Phantasy Star Nova message files (.rmd, FontConverterDll_1.0.1.3_rc6) and the message dictionary
-(.mdic). Written 2026-11-18 (localization session); format notes in docs/psnova/text-format.md.
+(.mdic). Written 2026-11-18; format notes in docs/psnova/text-format.md.
 
 .rmd layout (little-endian):
   0x00 " DMR", 0x04 u32 header size (= offset of the texture chunk list), 0x10 producer string
@@ -115,8 +115,7 @@ class Rmd:
         return self.atlas[y0:y1, x0:x1]
 
     def tokens(self):
-        """byte-level parse of the text, as the game reads it (decoder fn_817e65fc and four more; found 2026-11-19,
-        docs/psnova/right-alignment-research.md): a byte b < 0x80 is a one-byte code (0 = end of the text); b >= 0x80
+        """byte-level parse of the text, as the game reads it (decoder fn_817e65fc and four more; found 2026-11-19): a byte b < 0x80 is a one-byte code (0 = end of the text); b >= 0x80
         starts a two-byte code (b & 0x7f) | (next byte << 7); bit 0x4000 = a control code (u16 0x80XX).
         Returned codes keep the u16 form the maps use (low byte | high byte << 8; a one-byte code b as 0x80 | b), and
         this file's own glyph i (game code 401 + i) as LOCAL_BASE + i, whatever its bytes.

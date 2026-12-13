@@ -1,6 +1,6 @@
 # Load slot 1 at the base, walk to the departure terminal (the base-walk inputs), pick a mission on the planet map and
 # walk and turn the camera in its open field: the scene where the 11-22 slowdown was seen.
-# The inputs are the Lv7 base test of 2026-11-22 (dump/codex-fps-20261122/moving.py), which held 60 fps at 4x.
+# The inputs are the Lv7 base test of 2026-11-22, which held 60 fps at 4x.
 # Run: python dev/psnova/route.py run base-walk     Compare: python dev/psnova/route.py compare base-walk
 description = "slot 1: base -> planet map -> mission field, walk and pan (60 fps setting)"
 fixture = "base-2026-11-22"

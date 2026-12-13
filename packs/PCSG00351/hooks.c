@@ -200,7 +200,7 @@ static void psn_slot_frame(void) {
 }
 
 /*
- * 60 fps (2026-11-19; docs/psnova/60fps-sites.md, docs/psnova/frame-rate.md). The engine is built for 60: its vsync
+ * 60 fps (2026-11-19; docs/psnova/frame-rate.md). The engine is built for 60: its vsync
  * object T = *0x82474314 is constructed with T+0xcc = 60 (fn_81a242bc), and the frame limiter fn_81a24692 waits
  * uidiv(60, T+0xcc) vblanks. One boot-time function, fn_8178c3e4, sets this game to 30 (`movs r1,#0x1e; str.w r1,
  * [r0,#0xcc]` at 0x8178c5f2) and its cloth/physics step 0x82474334 to 1/31 (0x3d042108; the data default is 0.016,
@@ -338,7 +338,7 @@ void recomp_hook_psn_tree_insert(Cpu *c) {
 
 
 /*
- * Arabic right alignment (localization session, 2026-11-19; docs/psnova/right-alignment-research.md). Every UI text box
+ * Arabic right alignment (2026-11-19). Every UI text box
  * has an alignment at box+0x94 (0 left, 1 centre, 2 right) that the line-placement routine fn_81905ae0 reads at
  * 0x81905b10 (x = 0 / (box - line) / 2 / box - line); most boxes have no Align in their .crbpj and stay left. Our encoder
  * starts every Arabic message with the control code 0x8095 (bytes 95 80), a no-op in all five text decoders.

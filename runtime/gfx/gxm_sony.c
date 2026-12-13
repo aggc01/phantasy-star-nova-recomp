@@ -479,7 +479,7 @@ static void o_draw(Cpu *c) {   /* sceGxmDraw(context, primitive, index format, i
  * streams moved on by i strides. Until 2026-11-20 it was one draw of all `count` indices: Phantasy Star Nova draws its
  * particles as instanced 4-vertex strips (one quad each, the per-particle data an instance stream), and the one long
  * strip joined every particle to the next -- orange striped panels and wedges of glow across the screen (user's F12
- * captures, frame_41509 draw 292; docs/psnova/picture-faults.md). RECOMP_GXM_ONE_INSTANCE=1: the old single draw. */
+ * captures, frame_41509 draw 292). RECOMP_GXM_ONE_INSTANCE=1: the old single draw. */
 static void o_draw_instanced(Cpu *c) {
 	uint32_t s[16]; streams_of(A0, s);
 	const uint32_t cx = A0, prim = A1, ifmt = A2, idx = A3, count = STK(0), wrap = STK(1);

@@ -1,7 +1,7 @@
 # Redrawing Japanese inside UI textures (2026-11-19)
 
 Japanese drawn as pictures in the game's UI textures (`.aif`) is replaced per language by redrawing labels from a
-**spec** (one JSON per texture) with `dev/psnova/uitex/apply_spec.py`. Research: `docs/psnova/ui-textures-research.md`.
+**spec** (one JSON per texture) with `dev/psnova/uitex/apply_spec.py`.
 
 ## Inputs
 

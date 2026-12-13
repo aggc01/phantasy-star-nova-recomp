@@ -1,5 +1,5 @@
 # Load slot 1 (Force, Steel Giants chapter, at the base) and walk and turn the camera around the base for ~40 s.
-# The inputs are the Lv7 base test of 2026-11-22 (dump/codex-fps-20261122/moving.py), which held 60 fps at 4x.
+# The inputs are the Lv7 base test of 2026-11-22, which held 60 fps at 4x.
 # Run: python dev/psnova/route.py run base-walk     Compare: python dev/psnova/route.py compare base-walk
 description = "slot 1 at the base: load, then walk and pan the camera (60 fps setting)"
 fixture = "base-2026-11-22"

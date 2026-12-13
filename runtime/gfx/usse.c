@@ -77,7 +77,7 @@ static uint32_t param_at(uint32_t base, int i) { return base + 16 * i; }
  * reads it), and at most `cap` entries. The counts were looped over as they stood, and some GXP-shaped blobs in a game's
  * files carry absurd ones: Phantasy Star Nova's disc1/f00001.bin has a "program" with 2,702,302,092 uniform buffer
  * entries. The predicted-pipelines pass decoded those blobs on the render thread under gfx_lock, ~18 billion loop steps
- * over 9 of them: the 16-18 s black screen at every start (2026-11-19, docs/psnova/external-fix-list-check.md; another
+ * over 9 of them: the 16-18 s black screen at every start (2026-11-19; another
  * port of the game found the same). Real programs' tables are small and inside the program, so nothing real changes. */
 enum { H_CAP_PARAMS = 1024, H_CAP_LITERALS = 512, H_CAP_UBINFO = 256, H_CAP_DEPSAMP = 256, H_CAP_CONTAINERS = 64 };
 static uint32_t h_table_count_at(const uint8_t *b, uint32_t size, int count_field, int off_field, uint32_t entry, uint32_t cap) {
