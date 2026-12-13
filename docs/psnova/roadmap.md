@@ -12,7 +12,7 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - **B2. Sharp menus, HUD and text** at 2× and up ([ui-upscale.md](ui-upscale.md)).
 - **E1. Widescreen** 21:9 and 32:9, with the HUD kept at the edges ([widescreen.md](widescreen.md)). Still to do: a test
   on a real ultra-wide monitor.
-- **F1. Add-ons (DLC)** installed by Setup ([setup-dlc.md](setup-dlc.md)).
+- **F1. Add-ons (DLC)** installed by Setup ([setup-dlc.md](setup-dlc.md)), with the add-on quests in English.
 - Graphics presets in F10 → Graphics, picked for your PC on the first start.
 - Fixed: a freeze of up to 80 seconds when the game loads certain shaders.
 - Smoother frame pacing on Windows.
@@ -41,7 +41,7 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - **E4. More detail at a distance.**
 - Controls: controller button rebinding, the "Cursor" controller layout, Start / Select pictures for Xbox, button
   marks inside tutorial text, Nintendo button pictures.
-- Add-ons: English for the add-on quests, and a list of what each add-on adds.
+- Add-ons: a list of what each add-on adds.
 
 ## Ideas, not started
 
