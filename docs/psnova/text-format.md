@@ -1,8 +1,8 @@
-# Phantasy Star Nova: how the game stores its text (decoded 2026-11-18)
+# Phantasy Star Nova: how the game stores its text
 
-Tools: `dev/psnova/rmdtext/` (rmdlib.py reader, learn_map.py, ocr_kanji.py, make_review.py, build_sheet.py, check_sheet.py,
-xlsxw.py, map_manual.json). Earlier partial notes: `dev/psnova/rmd/RMD-FORMAT.md` (superseded by this file).
-Work files: `dump/psnova-l10n/text/` (extracted .rmd, maps, review sheets), the sheet in `dump/psnova-l10n/sheet/`.
+A reference for the message format, decoded on 2026-11-18. The English build reads and writes it with
+`packs/PCSG00351/english/text/` (`rmdlib.py` reader, `rmdwrite.py` writer, `encode_text.py` text to message file,
+`cpk_build.py` archive builder). The research tools that decoded it are in `dev/psnova/rmdtext/`.
 
 ## Where the text is
 
@@ -42,7 +42,7 @@ game code 401 + i, which equals u16 0x391 + i only for i < 111:
 | `0x0391 + i` | this file's own glyph i (kanji, some symbols like ※ →, a few kana in another style) |
 | `0x8080` | new line |
 | `0x8090 <reading bytes> 00 <base codes> 0x8091` | furigana: reading byte b = BasicRubySet glyph b-1 (惑星 = ほし `1e 0c`, 艦 = ふね, 相棒 = バディ) |
-| `0x8081 <1 byte>` | text colour: 03 red, 06 cyan, 07 yellow (found 2026-11-19, right-alignment-research.md) |
+| `0x8081 <1 byte>` | text colour: 03 red, 06 cyan, 07 yellow (found 2026-11-19) |
 | `0x8099 <1 byte>` | unknown (params like 1c, 65, 79) |
 | `0x8094 <2 bytes>` | a value slot filled in by the game (00 00, 01 00, ...) |
 | `0x8082` | **colour back to white; the text goes on** (until 2026-11-19 read as an end, which lost the text after it in 179 files). A 0x00 byte ends the text. |
@@ -56,17 +56,11 @@ dialogue ids +10000 (msg_100010020030008 -> 100010020040008). It is the answer k
 
 ## How the kanji were read
 
-Every per-file glyph is a 21x21 picture; the same kanji is the same picture everywhere (hash of its pixels), 2,527 distinct.
-1. Dictionary votes (learn_map.py): 1,743 pictures labelled from first lines. A first run that let pictures take kana
-   labels in relaxed rounds was 12 % wrong on those (caught by a font-match audit) and was replaced.
-2. Font matching (ocr_kanji.py, Yu Gothic Bold 32 px, ink box to 24x24, correlation): 75 % top-1 on known pictures; used
-   only to propose 5 candidates.
-3. Review (workflows psnova-kanji-review, -2): 898 pictures (784 unlabelled + 114 doubtful labels), each read by two
-   independent readers (picture-first and sentence-first) with the sentences and the fan English; a judge for the 8
-   disagreements. 813 high confidence; 85 medium/low are listed in the sheet's notes column ("check kanji reading").
-   112 of the 114 doubtful vote labels were confirmed (2 corrected: 昏, 徳).
-4. Spot check (workflow psnova-kanji-spotcheck): 100 unreviewed vote labels (50 where the font match disagreed, 50 at
-   random), two independent checkers each: **all 100 confirmed by both**. The vote labels are reliable.
+Every per-file glyph is a 21x21 picture; the same kanji is the same picture everywhere (hash of its pixels), 2,527
+distinct. 1,743 were labelled by lining up first lines with the dictionary (`learn_map.py`); font matching
+(`ocr_kanji.py`) proposed candidates for the rest, and each of those was read twice, independently, against the
+sentences it appears in. 85 readings with medium or low confidence are marked "check kanji reading" in the text
+sheet. A spot check of 100 dictionary labels confirmed all of them.
 
 ## Checks of the finished decode
 
@@ -74,11 +68,7 @@ Every per-file glyph is a 21x21 picture; the same kanji is the same picture ever
 - 21,254 decoded first lines (85 %) equal a dictionary entry character for character; the remaining ones are messages
   the dictionary does not hold (a sample read as normal Japanese).
 
-## Writing message files (the re-encoder, 2026-11-18 night)
-
-Tools in `dev/psnova/rmdtext/`: `rmdwrite.py` (writer), `encode_text.py` (sheet cell -> .rmd), `arabic.py` (shaping +
-right-to-left order), `build_l10n.py` (sheet column -> .rmd files -> overlay archive), `roundtrip.py` (proof), and
-`dev/psnova/cpk_build.py` (rebuilds Sega's update archive with replaced/added entries). Arabic test lines: `ar_test1.json`.
+## Writing message files
 
 Layout rules found from all 46,591 files (game + fan):
 - header size hs: the smallest value >= end of the glyph table with hs % 0x80 == 0x10 (Sega's tool; the fan tool used
@@ -97,25 +87,12 @@ Layout rules found from all 46,591 files (game + fan):
 Proofs: rebuilding every Japanese file from its parts gives byte-identical files (apart from those leftovers) with the
 same font pixels; every sheet cell (25,483 Japanese, 20,055 English) encodes and decodes back to the same text; the
 archive builder's no-change rebuild of the update archive reads back entry for entry (and keeps Sega's shared data).
-A code review (workflow psnova-encoder-review, 30 passes; dump/psnova-l10n/build/encoder_review.json) confirmed 24
-problems in the first version; all fixed (atlas packing limits, control codes inside Arabic lines, bidi neutrals and
-brackets, hamza joining, extra letters پ چ گ ڤ ک ی ٱ, tag checks, text height with furigana, same-path guard).
 
-Arabic in the game (test 1, 2026-11-18 23:30): letters join and lines read right to left in menus, help lines and
-dialogue boxes (Segoe UI Bold 16 px, our own shaping; drawn as each file's own glyph pictures). Two drawing modes:
-'form' (one picture per joined letter piece, <= 21 px, in the game's slots) and 'word' (one picture per word). Results
-were mixed in test 1 only because of the shared texture IDs above.
+Arabic works the same way: the letters are shaped and ordered right to left by the encoder and drawn as each
+file's own glyph pictures, one picture per word (or per joined letter piece when the pictures don't fit a 256x128
+atlas).
 
-**Test 2 (2026-11-19, unique texture IDs; shots in dump/psnova-l10n/ingame_text2/): both modes work everywhere seen.**
-Menu rows (500001 form, 500002 word), help lines (170111 form, 170112 word, 170113 form), the name-confirmation dialog
-(500111 word, two centred lines), the speaker label (30008 form, "ريتيا" above every dialogue box) and a 3-line dialogue
-(100010020040008 word) all show joined, right-to-left Arabic. The English of the rest of the route (menus, descriptions,
-dialogue, through our encoder) shows correctly. Not caught by the 100-frame screenshots: 100010020050008 (form) and
-100010020070008 (word), short lines between shots. Default mode: 'word' (falls back to 'form' when the pictures do
-not fit a 256x128 atlas).
+## Not known yet
 
-## Not done yet
-
-- What 0x8081 / 0x8099 do; whether the game needs the furigana readings for Arabic (no: drop them in translations).
-- Writing .rmd files back (the re-encoder): needs the code table (done), new glyph pictures in each file's own atlas
-  (DXT3 + Morton, known), and the glyph table records. Arabic needs joined letter forms drawn as pictures.
+- What 0x8099 does.
+- The furigana readings aren't needed for translations: the English and Arabic builds drop them.

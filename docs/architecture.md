@@ -12,7 +12,7 @@ differently.
   program. The translation is exact by construction, down to flags, rounding and vector lanes, and it can be checked
   against the original instruction by instruction.
 - **Sony's libraries run as they are.** The user-mode libraries a game loads, such as libgxm (graphics), libc and
-  libfios2 (files), are translated the same way, from the player's own firmware. Their behaviour is Sony's, not our
+  libfios2 (files), are translated the same way, from your own firmware. Their behaviour is Sony's, not our
   reimplementation of it.
 - **Only the bottom layer is rewritten.** Below Sony's libraries sit the system calls into the Vita's kernel and
   hardware. That boundary is where Nativ's runtime takes over, and it follows the firmware's own semantics and error
@@ -26,7 +26,7 @@ the fast paths against.
 ```
  GAME PACK        our own text: versions, hooks, settings, shader recipes      packs/<title>/
  ─────────────────────────────────────────────────────────────────────────────────────────────
- GUEST CODE       the game and Sony's user-mode libraries, ARM translated to C  built from the player's copy
+ GUEST CODE       the game and Sony's user-mode libraries, ARM translated to C  built from your copy
  ── system-call boundary ─────────────────────────────────────────────────────────────────────
  RUNTIME          kernel and threads · memory · files · audio · video · input   runtime/core, audio, media,
                   · display and timing · networking and online play             input, net
@@ -64,7 +64,7 @@ The runtime implements the system calls the game and Sony's libraries make. Each
   semaphores and event flags wake their waiters exactly when the Vita's kernel would, with its error codes. An optional
   scheduler (`RECOMP_SCHED=vita`) reproduces the console's strict priorities on three cores.
 - **Memory** (`core/sysmem.c`): memory blocks, including the GPU's.
-- **Files** (`core/io.c`). Reads and writes go to the player's game folder and saves. Sony's libfios2 runs as recompiled
+- **Files** (`core/io.c`). Reads and writes go to your game folder and saves. Sony's libfios2 runs as recompiled
   code on top, so its archive reading and overlays are Sony's own; the runtime supplies the kernel's overlay table
   under it.
 - **Audio** (`audio/ngs.c`): the Vita's NGS audio engine, with ATRAC9 decoding through LibAtrac9.

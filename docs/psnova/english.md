@@ -9,10 +9,10 @@ applies to. No game file is in the repository. On your PC, Setup (or, in a sourc
 2. writes the English messages and redrawn UI images into a copy of the update's archive;
 3. removes the Japanese subtitles burned into the story movies, frame by frame, and draws English subtitles in their
    place;
-4. puts both archives in `dump\decrypted\PCSG00351\lang\en` and makes English the starting language.
+4. puts both archives in the game's `lang\en` folder and makes English the starting language.
 
-Your original archives stay untouched. **F10 → Game → Language** switches between English and the original Japanese
-at any time. A later run only rebuilds what changed.
+Your original archives stay untouched. **F10 → Game → Language** switches between English and the original Japanese;
+the change applies the next time you start the game. A later run only rebuilds what changed.
 
 If your copy already carries a fan translation (such as Arks-Layer's English patch, often found merged into a
 "v1.05 English" copy), the build removes it and builds this English in its place:
@@ -30,6 +30,6 @@ Japanese copy.
 ## The font
 
 The English is drawn with Noto Sans ExtraCondensed Medium (SIL Open Font License), which comes with the release and
-the repository. You can pick another in Setup (**Use Segoe UI**, or any `.ttf` or `.otf`): each font gets its own
-size, and a line that would be wider than the original layout is drawn smaller so it fits. Details:
-[english-font-2026-12-06.md](english-font-2026-12-06.md).
+the repository ([attribution](../../packs/PCSG00351/english/fonts/ATTRIBUTION.md)). You can pick another in Setup
+(**Use Segoe UI**, or any `.ttf` or `.otf`): each font gets its own size, and a line that would be wider than the
+original layout is drawn smaller so it fits. The font is part of the build, so a new font means running Setup again.

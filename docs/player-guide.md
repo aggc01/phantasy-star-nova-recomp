@@ -3,6 +3,12 @@
 Everything you need to play your PS Vita games with Project Nativ: what to bring, how to install it, the first run, the
 controls, online play, and what to do when something goes wrong.
 
+> **Playing Phantasy Star Nova from this repository's release?** It doesn't use the Project Nativ launcher this guide
+> describes. You install it with **Setup Phantasy Star Nova.exe** and play with **Phantasy Star Nova.exe**: follow the
+> [main page](../README.md) and the [release guide](../dev/psnova/release/README.md). Your saves and settings are in
+> `NovaData\Player`, the settings are in the game's **F10** menu, and a problem is reported with Setup's **Export
+> support report**. The controls, keys and F10 menu below still apply.
+
 ## What you need
 
 - **A computer:** a Mac with Apple silicon (any M-series) on macOS 11 Big Sur or newer, a Windows 10 or 11 PC on x86-64, or a
@@ -136,8 +142,9 @@ has a menu with that game's own options. Some worth knowing:
 - **Render scale**: draws the game at up to six times the Vita's resolution.
 - **Aspect ratio**: native, 21:9, 32:9 or your window's shape. The HUD keeps its own shape on wide screens.
 - **Frame rate**: 30 or 60. 60 is experimental: parts of a game timed in fixed 1/30 second steps can run fast.
-  Phantasy Star Nova also offers 120, 144, 165, 240 and Unlimited, at the game's normal speed. You only see the
-  difference on a screen that refreshes that fast, and high render scales need a strong graphics card.
+  Phantasy Star Nova sets it in F10 → Display, and also offers 120, 144, 165, 240 and Unlimited, at the game's
+  normal speed. You only see the difference on a screen that refreshes that fast, and high render scales need a
+  strong graphics card.
 - **Field of view** (Killzone, Unit 13 and Uncharted).
 
 ## Online play
@@ -168,7 +175,8 @@ The F10 menu's Game page shows whether you're linked to other players.
 ## Saves
 
 Each game's saves live in your library, at `decrypted/<title id>/recomp/fs/savedata0/`. Nativ keeps them when you
-update. Copy that folder somewhere safe to back them up.
+update. Copy that folder somewhere safe to back them up. Phantasy Star Nova's release keeps them in
+`NovaData\Player\savedata0`, with backups in its F10 menu ([save backups](psnova/save-backups.md)).
 
 ## Reporting a bug
 

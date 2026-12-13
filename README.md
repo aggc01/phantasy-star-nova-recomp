@@ -83,7 +83,8 @@ Change them in **F10 → Controls**, where you can also make Cross confirm.
 
 - [Build from source](docs/build-from-source.md): for changing the code.
 - [The English localization](docs/psnova/english.md): how it is built, and fan-translated copies.
-- [Nova notes](docs/psnova/README.md): current state, investigations and the [roadmap](docs/psnova/roadmap.md).
+- [Phantasy Star Nova pages](docs/psnova/README.md): where things stand, the player pages and the
+  [roadmap](docs/psnova/roadmap.md).
 - [Architecture](docs/architecture.md): how the recompiler and runtime work.
 
 ## Licence and credits

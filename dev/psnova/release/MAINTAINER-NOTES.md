@@ -4,7 +4,7 @@ These notes are for whoever builds and shares the release. They are not for play
 
 ## Beta 4 (9 December 2026)
 
-Feed release 5, version `0.1.0-beta.4`, built from `psnova` at ec21fc7 (first built from 7b3aedc, then refreshed twice: d0db61f makes the item cursor's own button the default and changes only `hooks.c`, `overlay.cpp`, `window.c` plus dev routes; ec21fc7 changes only the root Setup files and the documents). Not published yet.
+Feed release 5, version `0.1.0-beta.4`, built from `psnova` at ec21fc7 (first built from 7b3aedc, then refreshed twice: d0db61f makes the item cursor's own button the default and changes only `hooks.c`, `overlay.cpp`, `window.c` plus dev routes; ec21fc7 changes only the root Setup files and the documents). Published 2026-12-10: GitHub release `v0.1.0-beta.4` (tag at 240a3ee, which adds only this file's hash note on top of ec21fc7), marked latest, asset the ec21fc7 ZIP; psnova pushed to 240a3ee; feed commit 5d53fa8 on `update-feed` (release 5, the files exactly as signed on 2026-12-09). Verified: the downloaded ZIP's SHA-256 matches; the live manifest read through raw.githubusercontent.com is byte-identical to the signed one and `verify` with the main public key passes with all three payloads downloaded; an untouched Beta 3 install pointed at the live feed reports "release 5 is available, 0.1.0-beta.4, 4.5 MB, rebuild: full". The next feed release must be 6.
 
 ### What changed since Beta 3
 
@@ -21,7 +21,7 @@ Feed release 5, version `0.1.0-beta.4`, built from `psnova` at ec21fc7 (first bu
 - ZIP `Phantasy-Star-Nova-Recomp-0.1.0-beta.4-windows.zip` (from ec21fc7): 9638 files, 254,807,060 bytes, SHA-256 `4a1cecc1a36750e72e39893eda53801973ad1ff8d4dae1a05a57a78d5587318f`. Against the d0db61f ZIP only `source_version.txt`, `README.md` and the three Setup files differ. Kept beside it: the d0db61f ZIP (`6a5b6e1e…fb786`) as `-d0db61f-superseded.zip` and the 7b3aedc ZIP (`d4e8135e…af86d`) as `-7b3aedc-superseded.zip`.
 - The ec21fc7 Setup from the extracted ZIP opens with the Folder… button next to Browse… on the game row (`Nova Beta 4 QA\evidence\setup-ec21fc7-folder-button.png`). No build was run with it; the clean install and the play tests used d0db61f, whose engine is identical.
 
-### Feed release 5 (prepared, not pushed)
+### Feed release 5 (published 2026-12-10, feed commit 5d53fa8)
 
 Signed with the main key into a local folder and verified with the main public key. All three components (from d0db61f, published 2026-12-09T14:11:45Z): `engine-28a4216ea4b5995e.zip` (3,384,825 bytes), `text-41913963a2458921.zip` (1,043,320 bytes; `font_fit.py` changed), `movies-62c8b0d8481d3c75.zip` (75,961 bytes; the publisher's `sync_movie_fit.py --check` passed). Movies are in this release for the first time since Beta 2: a movies-only update with this builder passed on 2026-12-07 (8.4 min).
 
@@ -123,7 +123,7 @@ The release engine matches the development tree for the UI, input, graphics, ove
 
 ### Default settings
 
-On first setup, `NovaData\Player\settings.ini` is created once with: `input_mode = auto`, `render_scale = 4`, `frame_rate = 60`, `sharpen = 0.507067`, `fullscreen = 0`. Setup never overwrites an existing file. The 4× scale and the 60 FPS target are what the 22 November 60 FPS investigation ran with on an RTX 5060 Ti (`docs/psnova/fps-investigation-2026-11-22.md`). I could not trace where the sharpen value 0.507067 (51%) came from. The code default is 0.35 and the development library's own settings files do not set it, so decide whether to keep it. **4× is heavy for weaker GPUs.** To ship a gentler default, change `render_scale` in `setup.py` (search for `render_scale = 4`) to 2. The pack's rendering fixes (sRGB, deferred draws, depth clip) are compiled in through `RUN_ENV` in `pack.toml`.
+On first setup, `NovaData\Player\settings.ini` is created once with `input_mode = auto`, `frame_rate = 60` and `fullscreen = 0` (`setup.py`). Setup never overwrites an existing file. It sets no `render_scale` or `sharpen`: from 0.2.0 Beta the game measures the PC at its first start and picks a graphics preset (`runtime/gfx/presets.h`). Beta 4 and older wrote `render_scale = 4` and `sharpen = 0.507067`. The pack's rendering fixes (sRGB, deferred draws, depth clip) are compiled in through `RUN_ENV` in `pack.toml`.
 
 ## How setup works
 
@@ -211,7 +211,7 @@ All checks ran on 24 November 2026 on the development PC (Windows 11 Pro, Ryzen 
 
 **English localization**
 - Text archive: 804,933,368 bytes, SHA-256 `760c458e2137407d5c20feb4a3da37f51b5aa1d17b92736127b55011f5d4fc4b`, 27,817 entries. Compared entry by entry with the English archive that the development library uses today, every entry is byte-identical except the two listed under Known limits.
-- Movie archive: 430,478,568 bytes, SHA-256 `c5452b81eebc23de32f96023e62aee71c37f8491099a21205aa179d8a1b03567`. All 21 entries read back. The 11 movies that are not subtitled are byte-identical to the originals. The 10 rebuilt ones have the recipe's frame counts at 960 × 544 and an audio stream whose SHA-256 equals the original's. Three are byte-identical to the dev build's. In the other seven, only the subtitle backing bar differs from the 23 November dev archive: it is centered on the caption, as in the 23 November `MP00_000_010` fix (`docs/psnova/subtitle-backing-2026-11-23.md`). The caption text and the rest of each frame are the same (sampled-frame comparison, mean difference 0.2 to 1.1 of 255).
+- Movie archive: 430,478,568 bytes, SHA-256 `c5452b81eebc23de32f96023e62aee71c37f8491099a21205aa179d8a1b03567`. All 21 entries read back. The 11 movies that are not subtitled are byte-identical to the originals. The 10 rebuilt ones have the recipe's frame counts at 960 × 544 and an audio stream whose SHA-256 equals the original's. Three are byte-identical to the dev build's. In the other seven, only the subtitle backing bar differs from the 23 November dev archive: it is centered on the caption, as in the 23 November `MP00_000_010` fix. The caption text and the rest of each frame are the same (sampled-frame comparison, mean difference 0.2 to 1.1 of 255).
 - In the game: the boot notice, the title screen (NEW GAME, CONTINUE, OPTION), the opening story movie's subtitles, the PC load picker with English class and chapter names, and the game's own start menu (Items, Equipment, Until Next Level, Gran Energy) all show English. The F10 Language row offers exactly **Original** and **English**. Arabic does not appear anywhere.
 
 **Localization pass: 40 text entries and the Chapter 9 movies (24 November 2026, evening)**
