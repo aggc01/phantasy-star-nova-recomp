@@ -187,7 +187,11 @@ def cmd_run(a):
     if r.get("headless"): env["RECOMP_HEADLESS"] = "1"
     shipped = REPO / "packs" / TITLE / "shaders.txt"
     if shipped.is_file(): env["RECOMP_SHADER_RECIPES_SHIPPED"] = str(shipped)
-    env.update(shot_env(shots))
+    # RECOMP_SHOT_LAST always captures the end, even outside the interval.
+    # Letting it shrink the stride forces extra synchronous GPU readbacks
+    # (2000, 3000, 4400 would capture every 200 frames). Keep a nonzero
+    # stride for an end-only run so the GPU syncs its last frame too.
+    env.update(shot_env(shots[:-1] if len(shots) > 1 and shots[-2] > 0 else shots))
     env.update({k: str(v) for k, v in r.get("env", {}).items()})
     env.update(kv.split("=", 1) for kv in (a.env or []))
     timeout = int(r.get("timeout", 90 + end / (20 if clock == "real" else 4)))
