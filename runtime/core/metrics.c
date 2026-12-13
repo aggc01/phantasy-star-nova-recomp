@@ -243,7 +243,7 @@ static const Rows7 *glyph_for(char ch) {
 #define CHAR_H (GLYPH_H * OSD_SCALE + 3)         /* +3px between lines */
 #define OSD_MARGIN 6
 #define OSD_MAX_COLS 34
-#define OSD_MAX_ROWS 6
+#define OSD_MAX_ROWS 9                           /* = OSD_LINES below: the buffers are sized for every line at once */
 #define OSD_MAX_W (OSD_MARGIN * 2 + OSD_MAX_COLS * CHAR_W)
 #define OSD_MAX_H (OSD_MARGIN * 2 + OSD_MAX_ROWS * CHAR_H)
 
@@ -264,7 +264,9 @@ static void draw_glyph(uint8_t *buf, int stride_px, char ch, int x, int y) {
  * rules that out, this is belt and suspenders for a buffer that's cheap to keep */
 static uint8_t *osd_buf[2]; static int osd_live, osd_w, osd_h;
 static int osd_level_v = -1;   /* -1: RECOMP_OSD not read yet */
-static char line_full[6][40]; static int n_full;
+#define OSD_LINES 9
+#define OSD_BASIC 4   /* level 1 ("FPS"): fps, its average/min/max, RAM, GPU; level 2 adds the rest */
+static char line_full[OSD_LINES][40]; static int n_full;
 
 int metrics_osd_level(void) {   /* F1 (the window's event thread) writes it, every present reads it: atomic */
 	int v = __atomic_load_n(&osd_level_v, __ATOMIC_RELAXED);
@@ -288,11 +290,11 @@ void metrics_osd_set(int level) {
  * the frame's pixels -- on the GPU path that composite meant a fence wait for the whole frame's GPU work
  * plus a download and re-upload of the frame, every frame (window_present_gpu's round trip: at render
  * scale 2 an 8 MB frame each way, and the CPU/GPU overlap lost). Level 1: the first line; 2: all; 0:
- * none. Returns how many were copied, each NUL-terminated in 40 bytes. */
+ * none. Returns how many were copied, each NUL-terminated in 40 bytes. Level 1 is the first OSD_BASIC lines. */
 int metrics_osd_lines(char (*out)[40], int max) {
 	int level = metrics_osd_level(), n = 0;
 	pthread_mutex_lock(&mx);
-	int want = level >= 2 ? n_full : level == 1 ? (n_full ? 1 : 0) : 0;
+	int want = level >= 2 ? n_full : level == 1 ? (n_full < OSD_BASIC ? n_full : OSD_BASIC) : 0;
 	for (; n < want && n < max; n++) snprintf(out[n], 40, "%s", line_full[n]);
 	pthread_mutex_unlock(&mx);
 	return n;
@@ -300,7 +302,7 @@ int metrics_osd_lines(char (*out)[40], int max) {
 /* rebuilds the overlay bitmap for `level` (0 clears it, 1 just the FPS/frame-time line, 2 all of
  * line_full) into the off-screen buffer and publishes it; caller holds mx */
 static void rebuild_osd(int level) {
-	int nlines = level >= 2 ? n_full : (level == 1 ? 1 : 0);
+	int nlines = level >= 2 ? n_full : (level == 1 ? (n_full < OSD_BASIC ? n_full : OSD_BASIC) : 0);
 	if (!nlines) { osd_w = osd_h = 0; return; }
 	int maxlen = 0;
 	for (int i = 0; i < nlines; i++) { int l = (int)strlen(line_full[i]); if (l > maxlen) maxlen = l; }
@@ -370,6 +372,38 @@ static void maybe_dump_osd(void) {
 	if (level < 2) rebuild_osd(level);   /* restore what's actually meant to be on screen */
 }
 
+/* ---- fps over the last minute (the F1 "AVG MIN MAX" line): one sample per tick (~2 a second) of the ~1.5 s fps, kept for
+ * FPS_HIST ticks. Ticks with no game frames (a load, a pause) are left out, so a load doesn't pin the minimum at 0. */
+#define FPS_HIST 120
+static float fps_hist[FPS_HIST]; static int fps_hist_n, fps_hist_head;
+static void fps_hist_push(double fps) { if (fps < 1) return; fps_hist[fps_hist_head] = (float)fps; fps_hist_head = (fps_hist_head + 1) % FPS_HIST; if (fps_hist_n < FPS_HIST) fps_hist_n++; }
+static void fps_hist_stats(double *avg, double *mn, double *mxv) {
+	double s = 0, lo = 1e9, hi = 0;
+	for (int i = 0; i < fps_hist_n; i++) { double v = fps_hist[i]; s += v; if (v < lo) lo = v; if (v > hi) hi = v; }
+	*avg = fps_hist_n ? s / fps_hist_n : 0; *mn = fps_hist_n ? lo : 0; *mxv = hi;
+}
+
+/* ---- RAM and GPU (platform.h's plat_mem_stats / plat_gpu_stats): their own thread, once a second, as soon as anything
+ * shows or logs the numbers; the tick only copies the last values. -1: not known (no counters on this system). */
+static volatile double sys_ram_mb = -1, sys_ram_total = -1, sys_gpu_pct = -1, sys_vram_mb = -1, sys_vram_total = -1;
+static void *sys_sampler(void *arg) {
+	(void)arg;
+	for (;;) {
+		double a, b, c, d, e;
+		if (plat_mem_stats(&a, &b)) { sys_ram_mb = a; sys_ram_total = b; }
+		if (plat_gpu_stats(&c, &d, &e)) { sys_gpu_pct = c; sys_vram_mb = d; sys_vram_total = e; }
+		plat_sleep_ns(1000000000ull);
+	}
+	return 0;
+}
+static void sys_sampler_start(void) {
+	static int started; if (started) return; started = 1;
+	pthread_t th; if (!pthread_create(&th, 0, sys_sampler, 0)) pthread_detach(th);
+}
+static void fmt_pct(char *out, size_t n, double part, double whole) {   /* " 12.3%" of the whole, or "" when unknown */
+	if (part >= 0 && whole > 0) snprintf(out, n, " %.0f%%", 100.0 * part / whole); else out[0] = 0;
+}
+
 /* ---- the shared ~2 Hz recompute (title + overlay content) and ~1 Hz stderr report; either driver
  * (a game frame or a window-loop iteration) can trigger it, whichever crosses the gate first --
  * see this file's header comment for why there are two drivers */
@@ -400,14 +434,29 @@ static void maybe_tick(uint64_t now) {
 	        "vitarecomp - %.1f fps  frame %.1f/%.1f/%.1f ms  speed %.2fx  %s %u scn %u dr%s  cpu %.0f%%  win %.1f fps",
 	        fps, avg_ms, max_ms, low1_ms, speed, backend, scenes, draws, (gpu && fd) ? " (sw fallback)" : "", cpu, wfps);
 
+	sys_sampler_start();
+	fps_hist_push(fps);
+	double favg, fmin, fmax; fps_hist_stats(&favg, &fmin, &fmax);
+	double ram = sys_ram_mb, ram_t = sys_ram_total, gpct = sys_gpu_pct, vram = sys_vram_mb, vram_t = sys_vram_total;
+	char ram_pct[12], vram_pct[12]; fmt_pct(ram_pct, sizeof ram_pct, ram, ram_t); fmt_pct(vram_pct, sizeof vram_pct, vram, vram_t);
+
 	/* the overlay's own lines, in its font's upper-case + digits + ". : / - %" charset only */
 	snprintf(line_full[0], sizeof line_full[0], "FPS %.1f FRAME %.1f/%.1f/%.1f MS", fps, avg_ms, max_ms, low1_ms);
-	snprintf(line_full[1], sizeof line_full[1], "SPEED %.2fX WINDOW %.1f FPS", speed, wfps);
-	snprintf(line_full[2], sizeof line_full[2], "%s%s %uSCN %uDR %uSW", gpu ? "GPU" : "SOFT", gpu && rs == 2 ? " 2X" : gpu && rs == 3 ? " 3X" : gpu && rs == 4 ? " 4X" : "", scenes, draws, fd);
-	snprintf(line_full[3], sizeof line_full[3], "RENDER %.1fMS PRESENT %.1fMS", render_ms, present_ms);
-	snprintf(line_full[4], sizeof line_full[4], "CPU %.0f%% THREADS %d", cpu, threads);
-	snprintf(line_full[5], sizeof line_full[5], "AUDIO %uMS Q %u UNDERRUN", am, au);
-	n_full = 6;
+	snprintf(line_full[1], sizeof line_full[1], "1 MIN: AVG %.1f MIN %.1f MAX %.1f", favg, fmin, fmax);
+	if (ram >= 0) snprintf(line_full[2], sizeof line_full[2], "RAM %.0f MB%s OF %.1f GB", ram, ram_pct, ram_t / 1024.0);
+	else snprintf(line_full[2], sizeof line_full[2], "RAM -");
+	if (gpct >= 0 || vram >= 0) {
+		char g[16] = "-", v[32] = "-";
+		if (gpct >= 0) snprintf(g, sizeof g, "%.0f%%", gpct);
+		if (vram >= 0) snprintf(v, sizeof v, "%.0f MB%s", vram, vram_pct);
+		snprintf(line_full[3], sizeof line_full[3], "GPU %s VRAM %s", g, v);
+	} else snprintf(line_full[3], sizeof line_full[3], "GPU -");
+	snprintf(line_full[4], sizeof line_full[4], "SPEED %.2fX WINDOW %.1f FPS", speed, wfps);
+	snprintf(line_full[5], sizeof line_full[5], "%s%s %uSCN %uDR %uSW", gpu ? "GPU" : "SOFT", gpu && rs == 2 ? " 2X" : gpu && rs == 3 ? " 3X" : gpu && rs == 4 ? " 4X" : "", scenes, draws, fd);
+	snprintf(line_full[6], sizeof line_full[6], "RENDER %.1fMS PRESENT %.1fMS", render_ms, present_ms);
+	snprintf(line_full[7], sizeof line_full[7], "CPU %.0f%% THREADS %d", cpu, threads);
+	snprintf(line_full[8], sizeof line_full[8], "AUDIO %uMS Q %u UNDERRUN", am, au);
+	n_full = OSD_LINES;
 
 	rebuild_osd(metrics_osd_level());
 	maybe_dump_osd();
@@ -415,8 +464,8 @@ static void maybe_tick(uint64_t now) {
 	static int metrics_env = -1; if (metrics_env < 0) { const char *e = getenv("RECOMP_METRICS"); metrics_env = e && *e && *e != '0'; }
 	if (metrics_env && (!last_report_us || now - last_report_us >= REPORT_US)) {
 		last_report_us = now;
-		fprintf(stderr, "    metrics: %.1f fps (frame %.1f/%.1f/%.1f ms avg/max/1%%low)  speed %.2fx  window %.1f fps  %s: %u scenes %u draws (%u gpu %u sw)  render %.1f ms present %.1f ms  cpu %.0f%% (%d threads)  audio %u ms queued (%u ports), %u underruns\n",
-		        fps, avg_ms, max_ms, low1_ms, speed, wfps, backend, scenes, draws, gd, fd, render_ms, present_ms, cpu, threads, am, ap, au);
+		fprintf(stderr, "    metrics: %.1f fps (frame %.1f/%.1f/%.1f ms avg/max/1%%low)  speed %.2fx  window %.1f fps  %s: %u scenes %u draws (%u gpu %u sw)  render %.1f ms present %.1f ms  cpu %.0f%% (%d threads)  audio %u ms queued (%u ports), %u underruns  ram %.0f/%.0f MB  gpu %.0f%%  vram %.0f/%.0f MB\n",
+		        fps, avg_ms, max_ms, low1_ms, speed, wfps, backend, scenes, draws, gd, fd, render_ms, present_ms, cpu, threads, am, ap, au, ram, ram_t, gpct, vram, vram_t);
 	}
 	pthread_mutex_unlock(&mx);
 }

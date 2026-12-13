@@ -38,6 +38,11 @@ uint64_t plat_now_us(void);                              /* a monotonic microsec
                                                           * compare with another module's clock: macOS counts uptime, without sleep) */
 void plat_random(void *buf, size_t n);                   /* n unpredictable bytes (an install's own ids: apputil.c's console id) */
 void plat_sleep_ns(uint64_t ns);                         /* as precise as the platform allows (Windows: a high-resolution waitable timer, not Sleep's 1-16 ms) */
+/* memory and GPU load for the F1 stats, as the system's own task manager counts them; each can take tens of ms (Windows' GPU
+ * counters enumerate every engine of every process), so metrics.c reads them on a thread of its own, once a second */
+int plat_mem_stats(double *proc_mb, double *total_mb);   /* this process's resident memory and the machine's physical memory, MB; 0 if unknown */
+int plat_gpu_stats(double *busy_pct, double *vram_mb, double *vram_total_mb);   /* this process's GPU load (the busiest engine type, as
+                                                          * Task Manager shows it), its video memory and the GPU's own; 0 where the system has no counters */
 
 /* the GPU driver's shader disk cache in a folder of this build's own, before the first Vulkan call (Windows: NVIDIA keeps one
  * 1 GiB cache per exe NAME and every game's program is game_host.exe; elsewhere nothing) */

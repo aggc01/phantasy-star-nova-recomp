@@ -5,6 +5,7 @@
 #include "platform.h"
 #include <pthread.h>
 #include <errno.h>
+#include <stdio.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,6 +64,26 @@ double plat_cpu_seconds(void) {
 	struct rusage ru; getrusage(RUSAGE_SELF, &ru);
 	return ru.ru_utime.tv_sec + ru.ru_utime.tv_usec / 1e6 + ru.ru_stime.tv_sec + ru.ru_stime.tv_usec / 1e6;
 }
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#endif
+int plat_mem_stats(double *proc_mb, double *total_mb) {   /* resident set and physical memory */
+#ifdef __APPLE__
+	mach_task_basic_info_data_t info; mach_msg_type_number_t n = MACH_TASK_BASIC_INFO_COUNT; uint64_t mem = 0; size_t len = sizeof mem;
+	if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &n) != KERN_SUCCESS || sysctlbyname("hw.memsize", &mem, &len, 0, 0)) return 0;
+	*proc_mb = info.resident_size / 1048576.0; *total_mb = mem / 1048576.0; return 1;
+#else
+	long pages = 0, rss = 0; FILE *f = fopen("/proc/self/statm", "r");
+	if (!f) return 0;
+	int ok = fscanf(f, "%ld %ld", &pages, &rss) == 2; fclose(f);
+	long pg = sysconf(_SC_PAGESIZE), phys = sysconf(_SC_PHYS_PAGES);
+	if (!ok || pg <= 0 || phys <= 0) return 0;
+	*proc_mb = (double)rss * pg / 1048576.0; *total_mb = (double)phys * pg / 1048576.0; return 1;
+#endif
+}
+int plat_gpu_stats(double *busy_pct, double *vram_mb, double *vram_total_mb) { *busy_pct = *vram_mb = *vram_total_mb = -1; return 0; }   /* no portable counters */
+
 /* macOS: the uptime counter (a register read). Its clock_gettime(CLOCK_MONOTONIC) also reads the boot time through
  * gettimeofday on every call: the renderer's per-draw timers were 9% of Uncharted's main thread in Low Power Mode
  * (2026-11-01). Linux's CLOCK_MONOTONIC is already a vDSO read. */

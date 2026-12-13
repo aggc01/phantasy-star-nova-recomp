@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <timeapi.h>
 #include <string.h>
+#include <stdlib.h>
 #include "platform.h"
 #include <pthread.h>   /* (winpthreads: kernel.c names threads through it, so it has the names) */
 
@@ -106,6 +107,74 @@ uint64_t plat_now_us(void) {   /* (QueryPerformanceCounter: what winpthreads' cl
 	QueryPerformanceCounter(&c);
 	return (uint64_t)(c.QuadPart / f.QuadPart) * 1000000u + (uint64_t)(c.QuadPart % f.QuadPart) * 1000000u / (uint64_t)f.QuadPart;
 }
+/* ---- memory and GPU load (the F1 stats): PSAPI for this process's working set, PDH's "GPU Engine" counters for the GPU
+ * load (what Task Manager's GPU column reads: per engine type, the sum over this process's engines, the busiest type
+ * shown), DXGI 1.4's QueryVideoMemoryInfo for the video memory this process holds on the GPU with the most of it. */
+#include <psapi.h>
+#include <pdh.h>
+#include <pdhmsg.h>
+#include <dxgi1_4.h>
+#include <wchar.h>
+int plat_mem_stats(double *proc_mb, double *total_mb) {
+	PROCESS_MEMORY_COUNTERS pmc; MEMORYSTATUSEX ms; ms.dwLength = sizeof ms;
+	if (!GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc) || !GlobalMemoryStatusEx(&ms)) return 0;
+	*proc_mb = pmc.WorkingSetSize / 1048576.0; *total_mb = ms.ullTotalPhys / 1048576.0;
+	return 1;
+}
+static const GUID iid_factory1 = {0x770aae78, 0xf26f, 0x4dba, {0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}};   /* IDXGIFactory1 */
+static const GUID iid_adapter3 = {0x645967a4, 0x1392, 0x4310, {0xa7, 0x98, 0x80, 0x53, 0xce, 0x3e, 0x93, 0xfd}};   /* IDXGIAdapter3 */
+int plat_gpu_stats(double *busy_pct, double *vram_mb, double *vram_total_mb) {
+	static int tried; static PDH_HQUERY q; static PDH_HCOUNTER c; static IDXGIAdapter3 *ad; static double ad_total;
+	if (!tried) {
+		tried = 1;
+		wchar_t path[96]; swprintf(path, 96, L"\\GPU Engine(pid_%lu_*)\\Utilization Percentage", (unsigned long)GetCurrentProcessId());
+		if (PdhOpenQueryW(0, 0, &q) != ERROR_SUCCESS || PdhAddEnglishCounterW(q, path, 0, &c) != ERROR_SUCCESS) q = 0;
+		else PdhCollectQueryData(q);   /* rates need two samples: the first read comes a second later */
+		IDXGIFactory1 *f = 0;
+		if (SUCCEEDED(CreateDXGIFactory1(&iid_factory1, (void **)&f)) && f) {
+			IDXGIAdapter1 *a; SIZE_T best = 0;
+			for (UINT i = 0; f->lpVtbl->EnumAdapters1(f, i, &a) != DXGI_ERROR_NOT_FOUND; i++) {
+				DXGI_ADAPTER_DESC1 d;
+				if (SUCCEEDED(a->lpVtbl->GetDesc1(a, &d)) && !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && d.DedicatedVideoMemory > best) {
+					IDXGIAdapter3 *a3 = 0;
+					if (SUCCEEDED(a->lpVtbl->QueryInterface(a, &iid_adapter3, (void **)&a3)) && a3) {
+						if (ad) ad->lpVtbl->Release(ad);
+						ad = a3; best = d.DedicatedVideoMemory; ad_total = d.DedicatedVideoMemory / 1048576.0;
+					}
+				}
+				a->lpVtbl->Release(a);
+			}
+			f->lpVtbl->Release(f);
+		}
+	}
+	int got = 0; *busy_pct = *vram_mb = *vram_total_mb = -1;
+	if (q && PdhCollectQueryData(q) == ERROR_SUCCESS) {
+		DWORD bytes = 0, n = 0;
+		if (PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, &bytes, &n, 0) == (PDH_STATUS)PDH_MORE_DATA && bytes) {
+			PDH_FMT_COUNTERVALUE_ITEM_W *items = malloc(bytes);
+			if (items && PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, &bytes, &n, items) == ERROR_SUCCESS) {
+				struct { wchar_t type[32]; double sum; } types[16]; int nt = 0; double top = 0;
+				for (DWORD i = 0; i < n; i++) {
+					if (items[i].FmtValue.CStatus != PDH_CSTATUS_VALID_DATA && items[i].FmtValue.CStatus != PDH_CSTATUS_NEW_DATA) continue;
+					const wchar_t *e = wcsstr(items[i].szName, L"engtype_"); if (!e) continue;
+					e += 8; int k = 0;
+					while (k < nt && wcsncmp(types[k].type, e, 31)) k++;
+					if (k == nt) { if (nt == 16) continue; wcsncpy(types[nt].type, e, 31); types[nt].type[31] = 0; types[nt].sum = 0; nt++; }
+					types[k].sum += items[i].FmtValue.doubleValue;
+				}
+				for (int k = 0; k < nt; k++) if (types[k].sum > top) top = types[k].sum;
+				*busy_pct = top > 100 ? 100 : top; got = 1;
+			}
+			free(items);
+		}
+	}
+	if (ad) {
+		DXGI_QUERY_VIDEO_MEMORY_INFO vi;
+		if (SUCCEEDED(ad->lpVtbl->QueryVideoMemoryInfo(ad, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &vi))) { *vram_mb = vi.CurrentUsage / 1048576.0; *vram_total_mb = ad_total; got = 1; }
+	}
+	return got;
+}
+
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
 #endif
