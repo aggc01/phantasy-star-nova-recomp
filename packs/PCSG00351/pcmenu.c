@@ -11,7 +11,8 @@
  *   a click no adapter took (window_game_touch_pass), frees the cursor outside the field (window_game_world_active) and
  *   adds the adapters' button presses to the pad (window_game_pad);
  * - what the mod's code asks of the rest of the mod (nova_actions.h, nova_world.h here): the PC layout leads, the field
- *   takes input (wheel.c's word), the menus' confirm and back buttons, and Esc / I / P / J / K for the menu and its pages.
+ *   takes input (wheel.c's word), the menus' confirm and back buttons, and the PC keys for the menu and its pages
+ *   (Esc / I / P / J / K by default; F10 > Controls > PC keys).
  */
 #include "hooks.h"
 #include "nova_menu.h"
@@ -21,6 +22,8 @@
 
 int window_pc_layout(void); int window_kbm_active(void); int psn_field_active(void);
 void window_touch_to_point(int tx, int ty, float *x, float *y);
+int window_pc_action_matches(int action, int scancode);   /* window.c: the PC keys (F10 rebinds them) */
+enum { PCA_MENU = 11, PCA_ITEMS, PCA_EQUIP, PCA_STORY, PCA_STATUS };   /* (window.c's PCA_* numbers) */
 extern int (*window_game_menu_event)(const SDL_Event *e, int x, int y);
 extern int (*window_game_touch_pass)(const SDL_Event *e);
 extern void (*window_game_pad)(uint32_t *b, uint8_t s[4]);
@@ -30,11 +33,11 @@ int nova_world_enabled(void) { return window_pc_layout() && window_kbm_active();
 int nova_world_active(void) { return psn_field_active() && !nova_menu_owns_input(); }
 int nova_action_matches(int action, int sc) {
 	switch (action) {
-	case NOVA_MENU: return sc == SDL_SCANCODE_ESCAPE;
-	case NOVA_INVENTORY: return sc == SDL_SCANCODE_I;
-	case NOVA_EQUIPMENT: return sc == SDL_SCANCODE_P;
-	case NOVA_JOURNAL: return sc == SDL_SCANCODE_J;
-	case NOVA_STATUS: return sc == SDL_SCANCODE_K;
+	case NOVA_MENU: return window_pc_action_matches(PCA_MENU, sc);
+	case NOVA_INVENTORY: return window_pc_action_matches(PCA_ITEMS, sc);
+	case NOVA_EQUIPMENT: return window_pc_action_matches(PCA_EQUIP, sc);
+	case NOVA_JOURNAL: return window_pc_action_matches(PCA_STORY, sc);
+	case NOVA_STATUS: return window_pc_action_matches(PCA_STATUS, sc);
 	default: return 0;
 	}
 }

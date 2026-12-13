@@ -68,7 +68,7 @@ static int load_face(void)
 }
 
 static const char *label_for(int kind, int menu);
-int window_pc_layout(void); int window_kbm_active(void);
+int window_pc_layout(void); int window_kbm_active(void); const char *window_pc_key_label(int action);   /* window.c: the PC keys, as rebound */
 
 // 0: the game's pictures; else 1 + a digest of the labels (the confirm setting moves Enter and Esc).
 int psn_key_icons_wanted(void)
@@ -98,11 +98,11 @@ static const char *label_for(int kind, int menu)
 {
     if (!menu) {
         switch (kind) {
-        case CIRCLE: return "F";
+        case CIRCLE: return *window_pc_key_label(5) ? window_pc_key_label(5) : NULL;     /* talk */
         case CROSS: return "Space";
-        case SQUARE: return "LMB";
-        case TRIANGLE: return "RMB";
-        case PILL_L: return "MMB";
+        case SQUARE: return *window_pc_key_label(0) ? window_pc_key_label(0) : NULL;     /* weapon action 1 */
+        case TRIANGLE: return *window_pc_key_label(1) ? window_pc_key_label(1) : NULL;   /* weapon action 2 */
+        case PILL_L: return *window_pc_key_label(6) ? window_pc_key_label(6) : NULL;     /* lock on */
         default: return NULL;
         }
     }

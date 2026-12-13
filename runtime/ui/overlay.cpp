@@ -297,9 +297,19 @@ extern "C" { int window_kb_count(void); const char *window_kb_label(int i); cons
              void window_kb_bind(int i, SDL_Keycode k); void window_kb_reset(void); int window_kbm_active(void);
              extern int window_item_cursor_offered; extern int window_ext_offered; }   /* (window.c: the game offers an item cursor of its own: the Controls page's row) */
 static int g_rebind = -1;   /* the Controls page's Rebind: the next key pressed goes to this action */
+extern "C" { int window_pc_count(void); const char *window_pc_label(int i); const char *window_pc_key_name(int i, int slot);
+             void window_pc_bind(int i, int slot, SDL_Keycode k); void window_pc_reset(void); }
+static int g_pc_rebind = -1, g_pc_mouse_up;   /* the PC keys' Change: action x 2 + slot; the next key or mouse button (after the click that asked) goes there */
 void overlay_process_event(const SDL_Event *event) {
 	if (!g_ctx || !g_has_window) return;
-	if (g_rebind >= 0 && event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) { window_kb_bind(g_rebind, event->key.key); g_rebind = -1; return; }   /* (Escape and F10 close the menu first: window.c) */
+	if (g_rebind >= 0 && event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) { window_kb_bind(g_rebind, event->key.key); g_rebind = -1; return; }
+	if (g_pc_rebind >= 0) {
+		if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) { window_pc_bind(g_pc_rebind / 2, g_pc_rebind % 2, event->key.key == SDLK_BACKSPACE ? 0 : event->key.key); g_pc_rebind = -1; return; }   /* (Backspace: none) */
+		if (event->type == SDL_EVENT_MOUSE_BUTTON_UP) g_pc_mouse_up = 1;
+		else if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN && g_pc_mouse_up && event->button.button >= 1 && event->button.button <= 5) {
+			window_pc_bind(g_pc_rebind / 2, g_pc_rebind % 2, 0x40000000 + event->button.button); g_pc_rebind = -1; return;
+		}
+	}   /* (Escape and F10 close the menu first: window.c) */
 	ImGui::SetCurrentContext(g_ctx);
 	ImGui_ImplSDL3_ProcessEvent(event);
 }
@@ -852,6 +862,27 @@ static void page_controls(void) {
 		ImGui::EndTable();
 	}
 	if (ImGui::Button("Reset keys to the defaults")) { window_kb_reset(); g_rebind = -1; }
+	if (window_ext_offered) {   /* (the PC keyboard layout's own keys, while you play: window.c pc_acts) */
+		section_label("PC keys (Keyboard layout: PC)");
+		ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextWrapped("While you play. A key or a mouse button: click Change, then press the key or click the button. Backspace clears it. Menus keep W A S D, Q / E, Enter, Esc, F, R and Tab."); ImGui::PopStyleColor();
+		if (ImGui::BeginTable("pcbinds", 5, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+			ImGui::TableSetupColumn("Action"); ImGui::TableSetupColumn("Key"); ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
+			ImGui::TableSetupColumn("Second"); ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
+			ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TableHeadersRow(); ImGui::PopStyleColor();
+			for (int i = 0, n = window_pc_count(); i < n; i++) {
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(window_pc_label(i));
+				for (int slot = 0; slot < 2; slot++) {
+					ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding();
+					const char *k = window_pc_key_name(i, slot);
+					if (g_pc_rebind == i * 2 + slot) ImGui::TextColored(gl::L().title, "Press a key or click…"); else ui::chip(k && *k ? k : "none", gl::L().text);
+					ImGui::TableNextColumn(); ImGui::PushID(1000 + i * 2 + slot); if (ImGui::Button("Change")) { g_pc_rebind = i * 2 + slot; g_pc_mouse_up = !ImGui::IsAnyMouseDown(); g_rebind = -1; }   /* (a button fires as it is let go: the next click is the binding) */ ImGui::PopID();
+				}
+			}
+			ImGui::EndTable();
+		}
+		if (ImGui::Button("Reset PC keys to the defaults")) { window_pc_reset(); g_pc_rebind = -1; }
+	}
 	section_label("The game's controls");
 	reference_table("controls", window_controls_count, window_controls_row);
 	section_label("Shortcuts");

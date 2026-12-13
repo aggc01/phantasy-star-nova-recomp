@@ -1,0 +1,48 @@
+# Controls: the PC keys rebound (settings pc_bind_*; F10 > Controls > PC keys). ctl5-pc's way in, with weapon action 3 on
+# Z (instead of Q) and talk on H (instead of F); then 7850 Z (back palette Square), 7950 Q (now nothing: no sample, and not
+# the Classic L), 8050 E (still weapon action 4), 8150 H (talk). The trace (RECOMP_PSN_PC_TRACE) lists the samples.
+# Run (test build): ROUTE_EXE=<worktree>/build/ctl/guest/game_host.exe python dev/psnova/route.py run ctl9-rebind
+description = "the PC keys rebound: Z and H (60 fps, 6x)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 8250
+shots = [7800, 7825, 7850, 7875, 7900, 7925, 7950, 7975, 8000, 8025, 8050, 8075, 8100, 8125, 8150, 8175, 8200, 8225, 8250]
+min_fps = 50
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+  "7710-7800:100",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "7300-7520:128,0", "7570-7690:128,0,200,128",
+]
+
+[settings]
+frame_rate = 60
+render_scale = 6
+item_cursor = "own"
+input_mode = "kbm"
+kb_layout = "pc"
+pc_bind_weapon3 = "Z"
+pc_bind_talk = "H"
+
+# The same screenshot timing as the exploration run that found the enemies (every 25 frames throughout).
+[env]
+RECOMP_SHOT = "25"
+RECOMP_SHOT_FROM = "7800"
+RECOMP_SHOT_TO = "8250"
+RECOMP_PSN_L_TRACE = "1"
+RECOMP_KEY_SCRIPT = "7850:down:Z;7856:up:Z;7950:down:Q;7956:up:Q;8050:down:E;8056:up:E;8150:down:H;8156:up:H"
+RECOMP_PSN_PC_TRACE = "1"
+
+[[windows]]
+name = "rebind tests"
+from = 7800
+to = 8250

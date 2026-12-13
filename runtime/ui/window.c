@@ -188,6 +188,64 @@ static int wheel_busy(void) { return window_wheel_busy && window_wheel_busy(); }
  * arrows the D-pad, Q / E L and R, Enter confirms, Escape and the right button go back, the left button confirms, F
  * Square, R Triangle, Tab Select. Keys and buttons it doesn't name keep their bindings (kb_binds). */
 static int pc_layout_set = 1;                 /* kb_layout (kb_reload) */
+/* The PC layout's actions while you play, each on two keys or mouse buttons (settings pc_bind_<name>, pc_bind_<name>_2: an SDL key
+ * name or Mouse Left / Right / Middle / X1 / X2; F10 > Controls > PC keys rebinds them). Mouse buttons are keycodes
+ * PC_MOUSE + button here. The menus' keys stay the fixed scheme (W A S D, Q / E, Enter, Esc, F, R, Tab). */
+enum { PCA_W1, PCA_W2, PCA_W3, PCA_W4, PCA_DODGE, PCA_TALK, PCA_LOCK, PCA_PAGE, PCA_CENTER, PCA_WHEEL, PCA_AUTORUN, PCA_MENU,
+       PCA_ITEMS, PCA_EQUIP, PCA_STORY, PCA_STATUS, PCA_N };
+#define PC_MOUSE 0x40000000
+static const struct { const char *key, *label, *def, *def2; } pc_acts[PCA_N] = {
+	{"pc_bind_weapon1", "Weapon action 1 (front palette, Square)", "Mouse Left", ""},
+	{"pc_bind_weapon2", "Weapon action 2 (front palette, Triangle)", "Mouse Right", ""},
+	{"pc_bind_weapon3", "Weapon action 3 (back palette, Square)", "Q", "Mouse X1"},
+	{"pc_bind_weapon4", "Weapon action 4 (back palette, Triangle)", "E", "Mouse X2"},
+	{"pc_bind_dodge", "Dodge", "Left Shift", ""}, {"pc_bind_talk", "Talk, use", "F", ""},
+	{"pc_bind_lock", "Lock on (the wheel then switches targets)", "Mouse Middle", ""}, {"pc_bind_page", "Next item palette page", "R", ""},
+	{"pc_bind_center", "Centre the camera", "V", ""}, {"pc_bind_wheel", "Weapon wheel (hold)", "Tab", ""},
+	{"pc_bind_autorun", "Autorun", "G", ""}, {"pc_bind_menu", "Main menu", "Escape", ""},
+	{"pc_bind_items", "Items", "I", ""}, {"pc_bind_equipment", "Equipment", "P", ""},
+	{"pc_bind_story", "Story", "J", ""}, {"pc_bind_status", "Status", "K", ""},
+};
+static SDL_Keycode pc_kc[PCA_N][2];
+static const char *const pc_mouse_names[6] = {"", "Mouse Left", "Mouse Middle", "Mouse Right", "Mouse X1", "Mouse X2"};
+static SDL_Keycode pc_code(const char *name) {   /* a binding's name to its code (0: none) */
+	if (!name || !*name) return 0;
+	for (int b = 1; b <= 5; b++) if (!strcmp(name, pc_mouse_names[b])) return PC_MOUSE + b;
+	return SDL_GetKeyFromName(name);
+}
+static const char *pc_code_name(SDL_Keycode k) { return !k ? "" : k > PC_MOUSE && k <= PC_MOUSE + 5 ? pc_mouse_names[k - PC_MOUSE] : SDL_GetKeyName(k); }
+static void pc_reload(void) {
+	for (int i = 0; i < PCA_N; i++) for (int j = 0; j < 2; j++) {
+		char key[48], b[48]; snprintf(key, sizeof key, j ? "%s_2" : "%s", pc_acts[i].key);
+		pc_kc[i][j] = pc_code(settings_str(key, j ? pc_acts[i].def2 : pc_acts[i].def, b, sizeof b));
+	}
+}
+static int pc_action(SDL_Keycode k) { if (k) for (int i = 0; i < PCA_N; i++) if (pc_kc[i][0] == k || pc_kc[i][1] == k) return i; return -1; }
+int window_pc_count(void) { return PCA_N; }
+const char *window_pc_label(int i) { return i >= 0 && i < PCA_N ? pc_acts[i].label : ""; }
+const char *window_pc_key_name(int i, int slot) { return i >= 0 && i < PCA_N && slot >= 0 && slot < 2 ? pc_code_name(pc_kc[i][slot]) : ""; }
+/* a short name for a picture or a chip: LMB / RMB / MMB / M4 / M5 for the mouse, the key's name otherwise ("" none) */
+const char *window_pc_key_label(int i) {
+	static const char *const m[6] = {"", "LMB", "MMB", "RMB", "M4", "M5"};
+	if (i < 0 || i >= PCA_N) return "";
+	const SDL_Keycode k = pc_kc[i][0] ? pc_kc[i][0] : pc_kc[i][1];
+	return k > PC_MOUSE && k <= PC_MOUSE + 5 ? m[k - PC_MOUSE] : pc_code_name(k);
+}
+/* F10's rebind: action i's key `slot` (0 or 1) becomes code k (0 clears it); another PC action that had it loses it */
+void window_pc_bind(int i, int slot, SDL_Keycode k) {
+	if (i < 0 || i >= PCA_N || slot < 0 || slot > 1) return;
+	for (int a = 0; a < PCA_N; a++) for (int j = 0; j < 2; j++) if (k && pc_kc[a][j] == k && (a != i || j != slot)) {
+		char key[48]; snprintf(key, sizeof key, j ? "%s_2" : "%s", pc_acts[a].key); pc_kc[a][j] = 0; settings_set_str(key, "");
+	}
+	char key[48]; snprintf(key, sizeof key, slot ? "%s_2" : "%s", pc_acts[i].key);
+	pc_kc[i][slot] = k; settings_set_str(key, pc_code_name(k)); settings_save();
+}
+void window_pc_reset(void) {
+	for (int i = 0; i < PCA_N; i++) for (int j = 0; j < 2; j++) { char key[48]; snprintf(key, sizeof key, j ? "%s_2" : "%s", pc_acts[i].key); settings_set_str(key, j ? pc_acts[i].def2 : pc_acts[i].def); }
+	settings_save(); pc_reload();
+}
+/* the menus with the mouse (pcmenu.c) ask whether a key (a scancode) is this action's */
+int window_pc_action_matches(int i, int scancode) { const int a = pc_action(SDL_GetKeyFromScancode((SDL_Scancode)scancode, SDL_KMOD_NONE, false)); return a >= 0 && a == i; }
 extern int window_ext_offered; static int game_in_play(void);
 int window_pc_layout(void) { return window_ext_offered && pc_layout_set; }
 int (*window_game_target_locked)(void); int (*window_game_weapons)(unsigned); int (*window_game_dodge)(void); int (*window_game_center)(void);
@@ -221,22 +279,20 @@ static void pc_release_all(void) { for (int i = 0; i < 16; i++) pc_held[i].k = 0
 /* a key or mouse button down with the PC layout (mouse buttons as keycodes 0x40000000 + button): 1 when the layout took it */
 static int pc_down(SDL_Keycode k) {
 	const int play = game_in_play();
-	if (play) switch (k) {
-	case SDLK_Q: return pc_hold(k, 0, 2);
-	case SDLK_E: return pc_hold(k, 0, 3);
-	case 0x40000000 + SDL_BUTTON_LEFT: return pc_hold(k, 0, 0);
-	case 0x40000000 + SDL_BUTTON_RIGHT: return pc_hold(k, 0, 1);
-	case 0x40000000 + SDL_BUTTON_X1: return pc_hold(k, 0, 2);
-	case 0x40000000 + SDL_BUTTON_X2: return pc_hold(k, 0, 3);
-	case 0x40000000 + SDL_BUTTON_MIDDLE: return pc_hold(k, LTRIG, -1);   /* lock-on: the game's L (its own Toggle / Hold option) */
-	case SDLK_LSHIFT: if (window_game_dodge) window_game_dodge(); return pc_hold(k, 0, -1);
-	case SDLK_F: pc_circle_until = SDL_GetTicksNS() + 50000000ull; return pc_hold(k, 0, -1);
-	case SDLK_V: if (window_game_center) window_game_center(); return pc_hold(k, 0, -1);
-	case SDLK_R: pc_pulse(RIGHT); return pc_hold(k, 0, -1);
-	case SDLK_G: return pc_hold(k, SELECT, -1);
-	case SDLK_ESCAPE: return pc_hold(k, START, -1);
-	case SDLK_TAB: if (window_wheel_request && !wheel_busy()) window_wheel_request(); return pc_hold(k, 0, -2);
-	default: return 0;
+	if (play) switch (pc_action(k)) {
+	case PCA_W1: return pc_hold(k, 0, 0);
+	case PCA_W2: return pc_hold(k, 0, 1);
+	case PCA_W3: return pc_hold(k, 0, 2);
+	case PCA_W4: return pc_hold(k, 0, 3);
+	case PCA_LOCK: return pc_hold(k, LTRIG, -1);   /* lock-on: the game's L (its own Toggle / Hold option) */
+	case PCA_DODGE: if (window_game_dodge) window_game_dodge(); return pc_hold(k, 0, -1);
+	case PCA_TALK: pc_circle_until = SDL_GetTicksNS() + 50000000ull; return pc_hold(k, 0, -1);
+	case PCA_CENTER: if (window_game_center) window_game_center(); return pc_hold(k, 0, -1);
+	case PCA_PAGE: pc_pulse(RIGHT); return pc_hold(k, 0, -1);
+	case PCA_AUTORUN: return pc_hold(k, SELECT, -1);
+	case PCA_MENU: return pc_hold(k, START, -1);
+	case PCA_WHEEL: if (window_wheel_request && !wheel_busy()) window_wheel_request(); return pc_hold(k, 0, -2);
+	default: return 0;   /* (Items / Equipment / Story / Status: the menus with the mouse open them, pcmenu.c) */
 	}
 	switch (k) {   /* menus and scenes */
 	case SDLK_W: case SDLK_UP: return pc_hold(k, UP, -1);
@@ -325,6 +381,7 @@ static void kb_reload(void) {   /* the bindings from settings (at start, and whe
 	}
 	char sb[16]; shoulders_swapped = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
 	char kl[16]; pc_layout_set = strcmp(settings_str("kb_layout", "pc", kl, sizeof kl), "classic") != 0;
+	pc_reload();
 	char pl[16]; settings_str("pad_layout", "recommended", pl, sizeof pl); pad_layout = !strcmp(pl, "classic") ? 0 : !strcmp(pl, "vitatv") ? 1 : 2;
 }
 int window_kb_count(void) { return window_slot_pos ? KB_N : window_item_cursor_offered ? KB_N - KB_SLOTS : window_ext_offered ? KB_ITEM_CURSOR : KB_WHEEL; }   /* (the game's own keys last: listed for a game that has them) */
@@ -1531,7 +1588,8 @@ void window_run(void *(*fn)(void *), void *arg) {
 				}
 				if (i >= 0) {
 					kb_binds[i].held = dn;
-					if (kb_binds[i].bit && !display_pstv_active()) { if (dn) buttons |= kb_binds[i].bit; else buttons &= ~kb_binds[i].bit; }   /* (the PS TV layout: a controller's only, kbm_used) */
+					const uint32_t pc_owned = window_pc_layout() ? CIRCLE | SQUARE | TRIANGLE | LTRIG | RTRIG | SELECT : 0;   /* (the PC layout's actions press these, not the Classic keys) */
+					if (kb_binds[i].bit && !(kb_binds[i].bit & pc_owned) && !display_pstv_active()) { if (dn) buttons |= kb_binds[i].bit; else buttons &= ~kb_binds[i].bit; }   /* (the PS TV layout: a controller's only, kbm_used) */
 					if (dn) { kbm_used(); kbm_auto = 1; snprintf(kbm_why, sizeof kbm_why, "the key %s", SDL_GetKeyName(e.key.key)); }
 				}
 			}
