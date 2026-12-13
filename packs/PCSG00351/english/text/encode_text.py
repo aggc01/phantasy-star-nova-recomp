@@ -141,28 +141,43 @@ class Encoder:
                     cell_glyph = (*cell_glyph, high_cell)
                 yield ('pic', key, cell_glyph)
 
+    @staticmethod
+    def _cuts(a, maxw):
+        """where to cut a run picture (alpha 21 x W) into slices of at most maxw px: in the gaps between letters. The game
+        draws each glyph's 4 black shadow copies before the glyph, about a pixel to each side, so the next slice's left
+        shadow falls on the previous slice's last two columns. Cut through a letter (the equal-width slices before
+        2026-12-12) that left a dark slit through it at every cut ("Unt|il", "N|ext"), crisp at high render scales.
+        Each cut is the column, past the first third of the allowed width, with the least ink in the two columns before it."""
+        W = a.shape[1]
+        ink = a.astype(np.int32).sum(axis=0)
+        cuts, k = [], 0
+        while W - k > maxw:
+            lo, hi = k + max(1, maxw // 3), k + maxw
+            best = min(range(lo, hi + 1), key=lambda c: (ink[c - 1] + ink[c - 2] // 2 if c >= 2 else ink[c - 1], -c))
+            cuts.append(best); k = best
+        return cuts + [W]
+
     def _slices(self, items, maxw):
-        """cut every drawn picture wider than maxw into slices of equal width (at most maxw px),
+        """cut every drawn picture wider than maxw into slices of at most maxw px (_cuts: between letters),
         each a glyph of its own with advance = width, so they join seamlessly (2026-11-19, docs/psnova/text-render-faults.md):
         the game draws each glyph's 4 shadow copies offset by 5 % of the glyph's width (a 60-px word picture got a shadow
         3 px off to the side), and the cutscene subtitle drawer fits every glyph into its 21-px cell (wide pictures were
-        squeezed, narrow ones stretched). Slices of the game's own 21 px behave like its own glyphs in both."""
+        squeezed, narrow ones stretched). Slices of about the game's own 21 px behave like its own glyphs in both."""
         out = []
         for x in items:
             if x[0] != 'pic' or x[2][0].shape[1] <= maxw:
                 out.append(x); continue
             glyph = x[2]
-            a = glyph[0]; W = a.shape[1]
-            n = -(-W // maxw)                        # slices of equal width <= maxw (no padding: a padded last slice
-            sw = -(-W // n)                          # left a gap before the next character, 2026-11-19)
-            for k in range(0, W, sw):
-                piece = a[:, k:k + sw]
+            a = glyph[0]; k = 0
+            for e in self._cuts(a, maxw):
+                piece = a[:, k:e]
                 key = 's:' + hashlib.sha1(bytes(piece.shape) + piece.tobytes()).hexdigest()[:16]
                 sliced = (piece.copy(), piece.shape[1], 10)
                 if len(glyph) == 4:
                     scale = self.english_atlas_scale
-                    sliced = (*sliced, glyph[3][:, k * scale:(k + sw) * scale].copy())
+                    sliced = (*sliced, glyph[3][:, k * scale:e * scale].copy())
                 out.append(('pic', key, sliced))
+                k = e
         return out
 
     def draw(self, s, baseline):
