@@ -3,6 +3,7 @@
 # Run: python dev/psnova/route.py run dlc-play
 description = "slot 1: load to the base, then free play (no scripted input after the load)"
 fixture = "base-2026-11-22"
+addons = true         # the 28 add-ons (fs/addcont0) are linked into the run
 save_row = 1
 expect_slot = 1
 end = 140000

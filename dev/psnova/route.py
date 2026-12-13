@@ -115,7 +115,7 @@ def load_route(name):
         if k not in r: die(f"{p.name}: '{k}' is required")
     # a key written after [settings] belongs to that table: base-walk's inputs sat there from 11-22 to 12-08, so its
     # runs never pressed a button and measured the opening movie instead of the base
-    stray = [k for k in ("buttons", "sticks", "shots", "end", "save_row", "expect_slot", "min_fps", "gfx", "clock", "env")
+    stray = [k for k in ("buttons", "sticks", "shots", "end", "save_row", "expect_slot", "min_fps", "gfx", "clock", "env", "addons")
              if k in r.get("settings", {})]
     if stray: die(f"{p.name}: {', '.join(stray)} sit under [settings]; move them above it")
     r["_name"] = p.stem; r["_path"] = p
@@ -160,7 +160,9 @@ def cmd_run(a):
     fs = run / "fs"; fs.mkdir()
     make_junction(fs / "app0", out / "fs" / "app0")
     if (out / "fs" / "lang").is_dir(): make_junction(fs / "lang", out / "fs" / "lang")
-    if (out / "fs" / "addcont0").is_dir(): make_junction(fs / "addcont0", out / "fs" / "addcont0")   # the add-ons (DLC)
+    # the add-ons (DLC) only for a route that says addons = true: with them the title opens all 28 archives and takes
+    # longer, so the standard routes' title presses (and their numbers) stay as they were without them
+    if r.get("addons") and (out / "fs" / "addcont0").is_dir(): make_junction(fs / "addcont0", out / "fs" / "addcont0")
     shutil.copytree(fixture, fs / "savedata0")
     if (out / "shader_cache").is_dir(): shutil.copytree(out / "shader_cache", run / "shader_cache")
     settings = dict(BASE_SETTINGS); settings.update(r.get("settings", {}))

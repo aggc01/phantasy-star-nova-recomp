@@ -4,6 +4,7 @@
 # Run: python dev/psnova/route.py run base-walk     Compare: python dev/psnova/route.py compare base-walk
 description = "slot 1: base -> planet map -> mission field, walk and pan (60 fps setting)"
 fixture = "base-2026-11-22"
+addons = true         # the 28 add-ons (fs/addcont0) are linked into the run
 save_row = 1          # the save list's row (0-based); the runtime's auto-answered picker takes it
 expect_slot = 1
 end = 14100            # the run exits at this frame (RECOMP_SHOT_LAST)
