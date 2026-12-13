@@ -146,6 +146,10 @@ static KbBind kb_binds[] = {
 	{"bind_start", "Start", "Return", START}, {"bind_select", "Select", "Tab", SELECT},
 	{"bind_up", "D-pad up", "Up", UP}, {"bind_down", "D-pad down", "Down", DOWN},
 	{"bind_left", "D-pad left", "Left", LEFT}, {"bind_right", "D-pad right", "Right", RIGHT},
+	/* a game that reads a PS TV's extra buttons for things it otherwise does by touch (window_ext_buttons; Phantasy Star Nova:
+	 * R3 switches the view, L3 the radar, R2 presses the item cursor's slot) */
+	{"bind_view", "Switch view (normal / over the shoulder)", "Left Ctrl", 0}, {"bind_radar", "Radar zoom", "M", 0},
+	{"bind_item_use", "Use the item under the cursor", "", 0},
 	/* a game's item cursor, when it has its own button (window_item_cursor_held; the mouse wheel does the same) */
 	{"bind_item_cursor", "Item cursor (when it has its own button)", "G", 0},
 	/* the item slots of a game that places them (window_slot_pos): a key taps its slot on the touch screen */
@@ -160,7 +164,16 @@ enum { KB_SLOTS = 10 };   /* (the slot keys last, the item cursor's key just bef
  * the Controls page doesn't list the slot keys. */
 int (*window_slot_pos)(int slot, int *x, int *y);
 static volatile int slot_tap_x, slot_tap_y; static volatile uint64_t slot_tap_until;   /* a slot key's tap: down until then (ns) */
-enum { KB_N = (int)(sizeof kb_binds / sizeof kb_binds[0]), KB_ITEM_CURSOR = KB_N - KB_SLOTS - 1 };
+enum { KB_N = (int)(sizeof kb_binds / sizeof kb_binds[0]), KB_ITEM_CURSOR = KB_N - KB_SLOTS - 1,
+       KB_VIEW = KB_ITEM_CURSOR - 3, KB_RADAR = KB_ITEM_CURSOR - 2, KB_ITEM_USE = KB_ITEM_CURSOR - 1 };
+/* A game whose hooks read a PS TV's L2 / R2 / L3 / R3 for things it otherwise does by touch (Phantasy Star Nova:
+ * packs/PCSG00351/hooks.c psn_cursor_pad) sets window_ext_offered; the Controls page then lists the view, radar and item-use
+ * keys and offers "pad_layout": classic (the default: the other shoulder pair holds the touch cursor, L3 the item cursor)
+ * or vitatv (as a PS TV plays it: that pair is L2 / R2, L3 is L3). R3 is the game's R3 in both. window_ext_buttons: those
+ * four as the bindings hold them now, in the PS TV's bits (0x100 L2, 0x200 R2, 2 L3, 4 R3). */
+int window_ext_offered;
+static int pad_vitatv;                       /* pad_layout = vitatv (kb_reload) */
+static volatile int ext_l2, ext_r2, pad_l3, pad_r3;   /* the controller's: the Vita TV layout's shoulder pair, its stick clicks */
 /* A game's item cursor with a button of its own (Phantasy Star Nova, issue 10: its L both locks on and steps a cursor down
  * the Subpalette; packs/PCSG00351/hooks.c psn_cursor_pad). The game's hooks set window_item_cursor_offered, and the F10
  * Controls page then offers "item_cursor" (own, the default: L only locks on; l: the game's own L) and the key. With "own" the hooks
@@ -198,8 +211,16 @@ static void kb_reload(void) {   /* the bindings from settings (at start, and whe
 		kb_binds[i].kc = k != SDLK_UNKNOWN ? k : SDL_GetKeyFromName(kb_binds[i].def);
 	}
 	char sb[16]; shoulders_swapped = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
+	char pl[16]; pad_vitatv = !strcmp(settings_str("pad_layout", "classic", pl, sizeof pl), "vitatv");
 }
-int window_kb_count(void) { return window_slot_pos ? KB_N : window_item_cursor_offered ? KB_N - KB_SLOTS : KB_ITEM_CURSOR; }   /* (the game's own keys last: listed for a game that has them) */
+int window_kb_count(void) { return window_slot_pos ? KB_N : window_item_cursor_offered ? KB_N - KB_SLOTS : window_ext_offered ? KB_ITEM_CURSOR : KB_VIEW; }   /* (the game's own keys last: listed for a game that has them) */
+int window_pad_vitatv(void) { return window_ext_offered && pad_vitatv; }
+uint32_t window_ext_buttons(void) {
+	if (!window_ext_offered || overlay_is_open() || overlay_dialog_active()) return 0;
+	const int tv = pad_vitatv;
+	return (ext_l2 && tv ? 0x100u : 0) | ((ext_r2 && tv) || kb_binds[KB_ITEM_USE].held ? 0x200u : 0)
+	     | ((pad_l3 && tv) || kb_binds[KB_RADAR].held ? 0x2u : 0) | (pad_r3 || kb_binds[KB_VIEW].held ? 0x4u : 0);
+}
 const char *window_kb_label(int i) { return i >= 0 && i < KB_N ? kb_binds[i].label : ""; }
 const char *window_kb_key_name(int i) { return i >= 0 && i < KB_N ? SDL_GetKeyName(kb_binds[i].kc) : ""; }
 void window_kb_bind(int i, SDL_Keycode k) {   /* the menu's Rebind: that action now on that key (a key another action had is taken from it) */
@@ -517,6 +538,7 @@ static void gamepad_touch_release(void) {
 	cur_down = 0; cur_mode = 0; lb_held = rb_held = 0; ltrig_on = rtrig_on = 0; ptrig[0] = ptrig[1] = 0;
 	cur2_on = 0; cur_used_l = cur_used_r = 0; cur_cross = cur_trig[0] = cur_trig[1] = 0; trig_touch[0] = trig_touch[1] = 0;
 	twist_pad = 0; twist_down = twist_drag;
+	ext_l2 = ext_r2 = pad_l3 = pad_r3 = 0;   /* (the PS TV extras: window_ext_buttons) */
 	mouse_rear_down = 0;
 	for (int i = 0; i < ST_FINGERS; i++) st_down[i] = 0;   /* (and the screen's fingers: the menu takes the screen) */
 }
@@ -990,6 +1012,7 @@ static void pad_main(SDL_Gamepad *pad, int k, int dn) {
 }
 static void pad_second(SDL_Gamepad *pad, int k, int dn) {
 	if (display_pstv_active()) { const uint32_t bit = k ? PAD_R2 : PAD_L2; if (dn) buttons |= bit; else buttons &= ~bit; return; }
+	if (window_pad_vitatv()) { if (k) ext_r2 = dn; else ext_l2 = dn; return; }   /* (the game's own PS TV layout: L2 / R2, no touch cursor) */
 	if (k) rb_held = dn; else lb_held = dn;
 	int m = rb_held ? 2 : lb_held ? 1 : 0;
 	if (m != cur_mode) { cur_cross = cur_trig[0] = cur_trig[1] = 0; cur2_on = 0; cur_used_l = cur_used_r = 0; }   /* a cursor touch (and the split) ends with its mode */
@@ -1270,8 +1293,13 @@ void window_run(void *(*fn)(void *), void *arg) {
 				if (e.gsensor.sensor == SDL_SENSOR_ACCEL) motion_feed_accel(e.gsensor.data, e.gsensor.sensor_timestamp);
 				else if (e.gsensor.sensor == SDL_SENSOR_GYRO) motion_feed_gyro(e.gsensor.data, e.gsensor.sensor_timestamp);
 			}
-			if ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) && e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK)
-				ic_pad = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && !display_pstv_active();   /* L3: the item cursor's own button (window_item_cursor_held) */
+			if ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) && e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK) {
+				const int dn = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+				pad_l3 = dn && window_pad_vitatv();                            /* the Vita TV layout: the game's L3 (window_ext_buttons) */
+				ic_pad = dn && !display_pstv_active() && !window_pad_vitatv();   /* else L3: the item cursor's own button (window_item_cursor_held) */
+			}
+			if ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) && e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)
+				pad_r3 = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && window_ext_offered;   /* R3: the game's R3 (window_ext_buttons) */
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) motion_recenter();   /* R3 (the Vita has no stick clicks): the gyro's heading becomes straight ahead */
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
 				int dn = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN, b = e.gbutton.button;

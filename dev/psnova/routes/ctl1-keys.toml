@@ -1,0 +1,45 @@
+# Controls phase 1 (notes/controls-upgrade.md): the PS TV word built from our own keys (hooks.c psn_cursor_pad,
+# window.c window_ext_buttons). issue10-own's way into the field, then:
+#   7320 Left Ctrl (view: over the shoulder)   7450 Left Ctrl (back)   7560 M (radar close-up)   7700 M (back)
+#   7900 wheel (item cursor on slot 1)   7960-8010 R held (now taken out: the slot must NOT light up)
+#   8050 H = "Use the item under the cursor" (bind_item_use, set below): the slot lights up as R2 does on a PS TV
+#   8150 L tapped (lock-on only: the cursor must not step)
+# Run (test build): ROUTE_EXE=<worktree>/build/ctl/guest/game_host.exe python dev/psnova/route.py run ctl1-keys
+description = "phase 1: view and radar keys, R out of the PS TV word, the item-use key (60 fps, 6x)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 8250
+shots = [7300, 7350, 7475, 7575, 7600, 7725, 7900, 7925, 7950, 7965, 7970, 7975, 7980, 7990, 8000, 8020, 8040, 8050, 8055, 8060, 8065, 8070, 8080, 8100, 8140, 8160, 8175, 8200, 8250]
+min_fps = 50
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+  "7960-8010:200", "8150-8155:100",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+]
+
+[settings]
+frame_rate = 60
+render_scale = 6
+item_cursor = "own"
+bind_item_use = "H"
+
+[env]
+RECOMP_SHOT = "5"
+RECOMP_SHOT_FROM = "7300"
+RECOMP_SHOT_TO = "8250"
+RECOMP_PSN_L_TRACE = "1"
+RECOMP_KEY_SCRIPT = "7320:down:Left Ctrl;7330:up:Left Ctrl;7450:down:Left Ctrl;7460:up:Left Ctrl;7560:down:M;7570:up:M;7700:down:M;7710:up:M;7900:wheel:1;8050:down:H;8062:up:H"
+
+[[windows]]
+name = "phase 1 tests"
+from = 7300
+to = 8250

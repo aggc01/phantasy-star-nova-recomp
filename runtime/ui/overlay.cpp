@@ -292,7 +292,7 @@ int overlay_wants_capture(void) { return g_want_capture.exchange(false); }
 
 extern "C" { int window_kb_count(void); const char *window_kb_label(int i); const char *window_kb_key_name(int i);
              void window_kb_bind(int i, SDL_Keycode k); void window_kb_reset(void); int window_kbm_active(void);
-             extern int window_item_cursor_offered; }   /* (window.c: the game offers an item cursor of its own: the Controls page's row) */
+             extern int window_item_cursor_offered; extern int window_ext_offered; }   /* (window.c: the game offers an item cursor of its own: the Controls page's row) */
 static int g_rebind = -1;   /* the Controls page's Rebind: the next key pressed goes to this action */
 void overlay_process_event(const SDL_Event *event) {
 	if (!g_ctx || !g_has_window) return;
@@ -788,6 +788,13 @@ static void page_controls(void) {
 			char cur[8]; settings_str("item_cursor", "own", cur, sizeof cur);
 			int v = !strcmp(cur, "own");
 			if (gl::choice(names, 2, &v)) { settings_set_str("item_cursor", ids[v]); settings_save(); }
+		}
+		if (window_ext_offered) {   /* (Phantasy Star Nova: its PS TV buttons; packs/PCSG00351/hooks.c psn_cursor_pad, window.c window_ext_buttons) */
+			gl::row("Controller layout", "Classic: the other shoulder pair holds the touch cursor and the left stick click moves the item cursor. Vita TV: the game's own layout for a PlayStation TV, with no touch at all: that pair shows and steps the item cursor (left) and uses the item under it (right), the left stick click switches the radar. In both, the right stick click switches the view.");
+			static const char *const ids[2] = {"classic", "vitatv"}, *const names[2] = {"Classic##pl", "Vita TV##pl"};
+			char cur[16]; settings_str("pad_layout", "classic", cur, sizeof cur);
+			int v = !strcmp(cur, "vitatv");
+			if (gl::choice(names, 2, &v)) { settings_set_str("pad_layout", ids[v]); settings_save(); }
 		}
 		gl::row("Touch cursor speed", "Hold the shoulder pair that isn't L and R, and move a stick: the cursor is a finger on the touch screen (Cross, L or R presses). Move both sticks for two fingers.");
 		ImGui::SetNextItemWidth(-FLT_MIN); if (gl::slider("##tcs", &P.tcs, 0.25f, 3.0f, "%.2f×")) set_tcs(P.tcs);

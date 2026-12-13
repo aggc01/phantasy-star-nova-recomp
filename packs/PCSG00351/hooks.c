@@ -78,7 +78,20 @@ static __thread uint32_t psn_trace_id = ~0u;   /* RECOMP_PSN_ACT_TRACE: the acti
  * (Found by elimination, 12-09: dropping L's events in the player's input handler fn_818939e2, or answering "up" to
  * every action check of L's list, still showed the cursor; with no L at all it never showed.)
  */
+/*
+ * The PS TV's four extra buttons (controls phase 1, 2026-12-13; notes/controls-upgrade.md). The same read is Nova's PS TV
+ * control: 0x100 (L2) shows and steps the Subpalette cursor, 0x200 (R2) presses the slot under it, 2 (L3) switches the
+ * radar between the area map and the close-up radar, 4 (R3) switches Normal / over-the-shoulder view (fn_815920de makes
+ * bits 1 / 2 / 4 / 8 of them; the HUD task fn_8192bed2 and the radar fn_8135aa22 read the pressed edges). A handheld
+ * answers this "2" read with L / R as L1 / R1 (0x400 / 0x800), so on a Vita only the touch screen does these things; the
+ * runtime's answer carried L / R as 0x100 / 0x200, which is what made L show the cursor (issue 10) and R press its slot.
+ * psn_cursor_pad now builds the whole word: with item_cursor = own, L and R are taken out, as a handheld has it, and the
+ * bits come from their own bindings (window_ext_buttons: the view and radar keys, R3, and the Vita TV controller layout's
+ * shoulders and L3; window_item_cursor_held for the cursor). item_cursor = l keeps the word as the runtime gives it.
+ */
 extern int window_item_cursor_offered;        /* window.c: the Controls page offers the setting and its key */
+extern int window_ext_offered;                /* window.c: the view / radar keys and the controller layout choice */
+uint32_t window_ext_buttons(void);
 int window_item_cursor_held(void);
 static int psn_cursor_own(void) {
 	static int v = 0; static uint64_t at = ~0ull;
@@ -87,13 +100,17 @@ static int psn_cursor_own(void) {
 	return v;
 }
 void recomp_ihook_psn_cursor_pad(Cpu *c, int reg) {
-	if (!psn_cursor_own()) return;
-	const uint32_t was = c->r[reg], now = (was & ~0x100u) | (window_item_cursor_held() ? 0x100u : 0);
+	const uint32_t was = c->r[reg];
+	uint32_t now = was;
+	if (psn_cursor_own()) now = (was & ~0x300u) | (window_item_cursor_held() ? 0x100u : 0);   /* (L and R out, as a handheld) */
+	now |= window_ext_buttons();
 	static int tr = -1; if (tr < 0) tr = getenv("RECOMP_PSN_L_TRACE") != 0;
-	static uint32_t last; if (tr && (now ^ last) & 0x100) fprintf(stderr, "    psn cursor pad: L %s -> cursor %s (frame %llu)\n", was & 0x100 ? "down" : "up", now & 0x100 ? "down" : "up", (unsigned long long)display_frames());
+	static uint32_t last;
+	if (tr && (now ^ last) & 0x306) fprintf(stderr, "    psn cursor pad: %#x -> %#x (cursor %s, use %s, radar %s, view %s; frame %llu)\n", was & 0x306, now & 0x306,
+	        now & 0x100 ? "down" : "up", now & 0x200 ? "down" : "up", now & 2 ? "down" : "up", now & 4 ? "down" : "up", (unsigned long long)display_frames());
 	last = now; c->r[reg] = now;
 }
-static void psn_cursor_frame(void) { window_item_cursor_offered = 1; }
+static void psn_cursor_frame(void) { window_item_cursor_offered = 1; window_ext_offered = 1; }
 void recomp_hook_psn_buttons_check(Cpu *c) {
 	if (psn_trace_id != ~0u && c->r[14] == 0x8196b5ddu && c->r[1]) {   /* each action's button list once: count byte, then words */
 		static uint32_t done[64]; static int nd; const uint32_t key = psn_trace_id << 24 ^ c->r[1]; int i;

@@ -1,0 +1,50 @@
+# Controls upgrade, phase 0 (notes/controls-upgrade.md): the game's own PS TV buttons, fed through RECOMP_INPUT, which
+# adds its bits to every pad read, the "2" read of fn_815920de included (0x2 = L3, 0x4 = R3, 0x200 = R as "R2").
+# mission-field's way into the field (as issue10-own), then:
+#   7320 R3 (view switch?)   7450 R3 again (back?)   7560 L3 (map?)   7700 L3 again   7800 Cross (closes, or a jump)
+#   7900 wheel (the item cursor shows on slot 1)   7960 R tapped with the cursor up (does it use the slot? issue 10's R)
+#   8060 a real touch on slot 1 (reference "pop")
+# RECOMP_PSN_ACT_TRACE lists every action asked in play and its buttons (phase 0.2).
+# Run: python dev/psnova/route.py run ctl0-pstv
+description = "phase 0: R3 / L3 / R with the cursor up, through the game's PS TV read (60 fps, 6x)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 8150
+shots = [7300, 7325, 7350, 7375, 7400, 7425, 7450, 7475, 7500, 7525, 7550, 7575, 7600, 7625, 7650, 7675, 7700, 7725, 7750, 7775, 7800, 7825, 7850, 7875, 7900, 7925, 7950, 7975, 8000, 8025, 8050, 8075, 8100, 8125, 8150]
+min_fps = 50
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+  "7320-7330:4", "7450-7460:4", "7560-7570:2", "7700-7710:2", "7800-7810:4000",
+  "7960-7970:200",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+]
+
+[settings]
+frame_rate = 60
+render_scale = 6
+item_cursor = "own"
+
+[env]
+RECOMP_SHOT = "25"
+RECOMP_SHOT_FROM = "25"
+RECOMP_SHOT_TO = "8150"
+RECOMP_PSN_ACT_TRACE = "1"
+RECOMP_PSN_L_TRACE = "1"
+RECOMP_PSN_SLOT_TRACE = "1"
+RECOMP_LOG_CTRL = "1"
+RECOMP_KEY_SCRIPT = "7900:wheel:1"
+RECOMP_FINGER_SCRIPT = "8060:down:0:0.9677,0.3493;8066:up:0:0.9677,0.3493"
+
+[[windows]]
+name = "pstv tests"
+from = 7300
+to = 8150

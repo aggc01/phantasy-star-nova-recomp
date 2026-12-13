@@ -199,7 +199,7 @@ def cmd_run(a):
     env.update(kv.split("=", 1) for kv in (a.env or []))
     timeout = int(r.get("timeout", 90 + end / (20 if clock == "real" else 4)))
 
-    exe = out / g.EXE
+    exe = Path(os.environ["ROUTE_EXE"]) if os.environ.get("ROUTE_EXE") else out / g.EXE   # ROUTE_EXE: a test build beside the installed one
     meta = {"route": r["_name"], "run": stamp, "note": a.note or "", "git": git_head(), "exe": str(exe),
             "exe_size": exe.stat().st_size, "exe_mtime": datetime.datetime.fromtimestamp(exe.stat().st_mtime).isoformat(timespec="seconds"),
             "exe_sha256": sha_file(exe), "fixture": r["fixture"], "fixture_digest": fixture_digest(finfo),
