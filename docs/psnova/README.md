@@ -5,8 +5,9 @@ The one state file for this game. Correct it in place when a finding changes; gi
 
 The work plan after Beta 2 (bugs, requests, each objective's status): [roadmap.md](roadmap.md).
 
-Optional PC controls (keyboard and mouse, weapon wheel, PC HUD) from caesarnothere's PSNova PC Overhaul mod, as a
-separate client that is off by default: [pc-overhaul.md](pc-overhaul.md).
+Controls (keyboard and mouse as a PC game, Xbox / PlayStation layouts, every touch feature on a key and a button, the
+weapon wheel, the mouse in menus): [controls.md](controls.md). Much of it adapted from caesarnothere's PSNova PC
+Overhaul, which also exists as a separate client: [pc-overhaul.md](pc-overhaul.md).
 
 Setup installs the game's add-ons (DLC) from your folders, ZIP or DLC PKGs, ships with 0.2.0 Beta: [setup-dlc.md](setup-dlc.md).
 

@@ -20,7 +20,7 @@ and online play are untested. The full key table is in `third_party/psnova-pc-ov
 
 ## How to use it
 
-It is a **separate client**. Nothing of the mod is in the normal game, and the normal game stays exactly as it was.
+Most of it is now **built into the normal game** (F10 > Controls > Keyboard layout: PC; see [controls.md](controls.md)): the mouse camera, the weapon actions on the mouse, the weapon wheel, the key pictures and the mouse in menus. What stays in the separate client only is its PC HUD and its rebinding of every key. The separate client below is still the mod as its author ships it.
 
 ```
 python dev/psnova/pc_overhaul.py build            (about 2 minutes; build the game once first)

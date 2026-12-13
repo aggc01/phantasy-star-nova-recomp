@@ -16,7 +16,7 @@ listed under "Ported from". Each keeps its own licence, whose text travels with 
 | HE-VAG coefficients from [vgmstream](https://github.com/vgmstream/vgmstream) | | ISC | `third_party/hevag/hevag_coefs.h` (in its header) |
 | [Input Prompts](https://kenney.nl/assets/input-prompts) by Kenney: the touch card's button icons | 1.5A | CC0 1.0 | `third_party/kenney-prompts/` (`License.txt`; `make.py` packs `prompts.png` from it) |
 | [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) ExtraCondensed Medium (Phantasy Star Nova's English font) and Medium (its boot notice) | 2.015 | SIL Open Font License 1.1 | `packs/PCSG00351/english/fonts/` (`OFL.txt`) |
-| [PSNova PC Overhaul](https://github.com/caesarnothere/PSNova-PC-Overhaul) by caesarnothere: Phantasy Star Nova's keyboard and mouse controls, mouse camera, weapon wheel, mouse in menus and PC HUD (an optional separate client built by `dev/psnova/pc_overhaul.py`; docs/psnova/pc-overhaul.md) | 0.1.0 beta, commit `94e0fa5` | GPL 2.0 | `third_party/psnova-pc-overhaul/` (`LICENSE`, `SOURCE.md`) |
+| [PSNova PC Overhaul](https://github.com/caesarnothere/PSNova-PC-Overhaul) by caesarnothere: Phantasy Star Nova's keyboard and mouse controls, mouse camera, weapon wheel, mouse in menus and PC HUD (its mouse camera, weapon actions, weapon wheel, key pictures and mouse in menus are built into the game: `packs/PCSG00351/pcplay.c`, `wheel.c`, `key_icons.c`, `nova_menu.c`, `nova_layout.c`, docs/psnova/controls.md; the whole mod also as an optional separate client built by `dev/psnova/pc_overhaul.py`, docs/psnova/pc-overhaul.md) | 0.1.0 beta, commit `94e0fa5` | GPL 2.0 | `third_party/psnova-pc-overhaul/` (`LICENSE`, `SOURCE.md`) |
 
 ## Ported from
 

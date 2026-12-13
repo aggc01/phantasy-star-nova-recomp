@@ -1,0 +1,75 @@
+# Controls: keyboard and mouse, controllers, and the touch screen
+
+Phantasy Star Nova was made for the PS Vita, with buttons, two sticks and a touch screen. On PC you never need to imitate
+a touch: everything the game does by touch has a key and a button. Choose your layouts in **F10 > Controls**.
+
+## Keyboard and mouse (Keyboard layout: PC, the default)
+
+While you play:
+
+| action | key |
+|---|---|
+| Move | W A S D |
+| Camera | the mouse (it turns exactly as far as you move it) |
+| Weapon actions 1 / 2 (front palette) | left / right mouse button (hold to charge) |
+| Weapon actions 3 / 4 (back palette) | Q / E, or mouse buttons 4 / 5 |
+| Jump | Space |
+| Dodge | Left Shift |
+| Talk, use terminals and gates | F |
+| Lock on | middle mouse button (the wheel then switches targets) |
+| Item palette slots 1-10 | 1-9, 0 (hold a technique to charge it) |
+| Next item palette page | R, or the mouse wheel when not locked on |
+| Weapon wheel | Tab (hold, point with the mouse, let go to equip) |
+| Normal / over-the-shoulder view | Left Ctrl |
+| Radar: area map / close-up | M |
+| Centre the camera | V |
+| Autorun | G |
+| Main menu | Esc |
+| Items / Equipment / Story / Status | I / P / J / K |
+| Free cursor (touch the screen with the mouse) | hold Alt |
+
+In menus the mouse works as on a PC: point to move the focus, click to select, right click to go back, wheel to scroll.
+The keys: W A S D or the arrows move, Q / E change tabs and pages, Enter confirms, Esc goes back, F and R are the
+screen's extra actions (shown in its help bar), Tab sorts. The game's button pictures show your keys.
+
+**Classic** is the layout of the earlier betas (keys for the Vita's buttons, the left mouse button R, the right one L).
+
+## Controllers (Controller layout: Recommended, the default)
+
+Xbox and PlayStation controllers work alike, and the game shows the right button pictures (F10 > Controls > Button
+pictures: Automatic, PlayStation or Xbox).
+
+| action | button |
+|---|---|
+| Jump / Dodge / Attack 1 / Attack 2 | A / B / X / Y (the game's Button Settings decide) |
+| Lock on / switch weapon palette | LT / RT |
+| **Item palette** | hold **LB**: Y, B, A, X use the right column's slots 1-4, the left stick click slot 5, the D-pad left, up, right, down the bottom row's 6-9, the right stick click slot 10; RB turns the page. Hold a technique's button to charge it |
+| **Weapon wheel** | hold RB, point with the right stick, let go |
+| Weapon palette up / down, item page left / right | the D-pad |
+| Radar: area map / close-up | left stick click |
+| Normal / over-the-shoulder view | right stick click |
+| Autorun / Main menu | View / Menu (Back / Start) |
+| Recomp menu | Guide, or View + Menu |
+
+In menus LB and RB change tabs, like LT and RT. A DualShock 4's or DualSense's touchpad touches the screen, finger for
+finger. **Classic** keeps the earlier layout (LB / RB hold a touch cursor, the left stick click moves the item cursor).
+**Vita TV** is the game's own layout for a PlayStation TV: LB shows and steps the item cursor, RB uses the item under it.
+F10 > Controls > Confirm button chooses whether Cross or Circle confirms in menus.
+
+## The touch screen's features
+
+| on the Vita | here |
+|---|---|
+| Touch an item, skill or technique on the item palette | its key (1-0), or LB + a button |
+| Touch your character (over-the-shoulder view) | Left Ctrl, or the right stick click |
+| Touch the radar | M, or the left stick click |
+| Choose a weapon set | the weapon wheel (or the D-pad, as on the Vita) |
+| Touch a menu | the mouse, or the keys and buttons as on the Vita |
+
+The game pauses while the weapon wheel is open when you play alone, and runs on in co-op. To keep it running alone too, set `wheel_pause = 0` in settings.ini.
+
+## Credits
+
+The mouse camera, the weapon actions on the mouse, the weapon wheel, the key pictures and the mouse in menus are adapted
+from **PSNova PC Overhaul by caesarnothere** (GPL-2.0, [github.com/caesarnothere/PSNova-PC-Overhaul](https://github.com/caesarnothere/PSNova-PC-Overhaul)),
+built into the game's own hooks. Thank you.
