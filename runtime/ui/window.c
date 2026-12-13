@@ -1458,7 +1458,9 @@ void window_run(void *(*fn)(void *), void *arg) {
 			 * the input to keyboard + mouse */
 			if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION || e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_CANCELED) { screen_finger(&e); continue; }
 			if ((e.type == SDL_EVENT_MOUSE_MOTION && e.motion.which == SDL_TOUCH_MOUSEID) || ((e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) && e.button.which == SDL_TOUCH_MOUSEID)) continue;
-			if (window_game_menu_event && window_pc_layout() && !wheel_busy()) {   /* a game's menus with the mouse take what they use first */
+			if (window_game_menu_event && window_pc_layout() && !wheel_busy() &&   /* a game's menus with the mouse take what they use first: keys and the mouse, never a controller's */
+			    (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP || e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_WHEEL ||
+			     e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP)) {
 				int x = -2, y = -2;
 				if (e.type == SDL_EVENT_MOUSE_MOTION) mouse_to_touch(e.motion.x, e.motion.y, 0, &x, &y);
 				if (e.type == SDL_EVENT_MOUSE_WHEEL) mouse_to_touch(e.wheel.mouse_x, e.wheel.mouse_y, 0, &x, &y);
