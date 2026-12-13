@@ -1,0 +1,49 @@
+# Controls phase 8 (notes/controls-upgrade.md): the mouse in menus (pcmenu.c, nova_menu.c from PSNova PC Overhaul).
+# issue10-lock-own's way into the field (input_mode = kbm, kb_layout = pc), then with scripted mouse moves and clicks
+# (RECOMP_KEY_SCRIPT "frame:move|click|rclick:x,y", 0-1 across the window):
+#   7400 Escape (main menu)   7450 move onto the Player tab   7470 click it (its list opens)   7600 right click (back:
+#   the menu closes)   7700 Escape (again)   7750 click the Items row (the Items screen)   7900 right click (back)   7980 right click
+#   Positions from the menu code's own targets (NOVA_PC_INPUT_LOG "nova-target"): tabs 468-585 Story, 590-707 Player, 712-829
+#   Return, 834-951 System at y 513-536; the Items tab's rows at x 346-463, y 446-473 and 473-500 (of 960 x 544).
+# Run (test build): ROUTE_EXE=<worktree>/build/ctl/guest/game_host.exe python dev/psnova/route.py run ctl8-menu
+description = "phase 8: the mouse in menus (60 fps, 6x)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 8100
+shots = [7375, 7400, 7425, 7450, 7475, 7500, 7525, 7550, 7575, 7600, 7625, 7650, 7675, 7700, 7725, 7750, 7775, 7800, 7825, 7850, 7875, 7900, 7925, 7950, 7975, 8000, 8025, 8050, 8075, 8100]
+min_fps = 50
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+  ]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "7300-7520:128,0", "7570-7690:128,0,200,128",
+]
+
+[settings]
+frame_rate = 60
+render_scale = 6
+item_cursor = "own"
+input_mode = "kbm"
+kb_layout = "pc"
+
+# The same screenshot timing as the exploration run that found the enemies (every 25 frames throughout).
+[env]
+RECOMP_SHOT = "25"
+RECOMP_SHOT_FROM = "7350"
+RECOMP_SHOT_TO = "8100"
+RECOMP_PSN_L_TRACE = "1"
+RECOMP_KEY_SCRIPT = "7400:down:Escape;7406:up:Escape;7450:move:0.675,0.963;7470:click:0.675,0.963;7600:rclick:0.5,0.5;7700:down:Escape;7706:up:Escape;7750:click:0.42,0.845;7900:rclick:0.5,0.5;7980:rclick:0.5,0.5"
+RECOMP_PSN_PC_TRACE = "1"
+
+[[windows]]
+name = "phase 8 tests"
+from = 7350
+to = 8100

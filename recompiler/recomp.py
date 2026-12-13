@@ -18,6 +18,9 @@ untouched, and with no --hooks the generated code is byte-identical to a plain r
 --insn-hooks "0xADDR:name ...": the same, after one instruction instead of at a function's entry:
 recomp_ihook_<name>(Cpu *c, int reg), reg = the instruction's destination core register (-1 if it
 has none) -- for a constant a function builds mid-body (a pack's IHOOKS).
+--pre-hooks "0xADDR:name[@0xTARGET] ...": before one instruction (at its label, so every way in passes it):
+int recomp_phook_<name>(Cpu *c); with @TARGET, a non-zero return jumps to that instruction of the same function
+instead (a pack's PREHOOKS: a hook that skips a step of the game, as a patch of the generated code would).
 --unordered-loads: plain loads everywhere (A/B only). By default a function that uses exclusives or
 barriers (lock-free code) gets ordered loads (rt.h RD32A...); see SYNC_MN.
 """
@@ -33,6 +36,7 @@ COND = ("eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", 
 GPR = {f"r{i}": i for i in range(13)} | {"sb": 9, "sl": 10, "fp": 11, "ip": 12, "sp": 13, "lr": 14, "pc": 15}
 HOOKS = {}   # --hooks: {entry addr: host hook name}; empty unless a game's conf asks for one (see usage above)
 IHOOKS = {}  # --insn-hooks: {instruction addr: host hook name}, called after that instruction
+PREHOOKS = {}  # --pre-hooks: {instruction addr: (host hook name, jump target or None)}, called before that instruction
 # lock-free code: a function with any of these gets ordered loads (each one before every later load, rt.h RD32A). ARMv7
 # lets loads pass each other, so code that leans on their order without a barrier between them is wrong on paper and
 # rarely on the Vita's Cortex-A9, but a wide host core reorders them often enough to show: Killzone's job queue read a
@@ -1287,6 +1291,14 @@ class Fn:
         for i in self.insns:
             lines.append(f"L_{i.address:08x}: /* {i.mnemonic} {i.op_str} */")
             lines.append(f"\tTR(0x{i.address:x}u);")
+            ph = PREHOOKS.get(i.address)
+            if ph:
+                name, target = ph
+                if target is not None and target in self.addrs:
+                    lines.append(f"\tif (recomp_phook_{name}(c)) {{ if (c->stop) return; goto L_{target:08x}; }}   /* --pre-hooks: before this instruction, or on to 0x{target:x} */")
+                else:
+                    lines.append(f"\trecomp_phook_{name}(c);   /* --pre-hooks: before this instruction */")
+                lines.append("\tif (c->stop) return;")
             try:
                 for s in self.translate(i):
                     lines.append("\t" + s)
@@ -1330,6 +1342,11 @@ def main():
             for tok in sys.argv[sys.argv.index(flag) + 1].split():
                 addr, name = tok.split(":", 1)
                 table[int(addr, 0)] = name
+    if "--pre-hooks" in sys.argv:
+        for tok in sys.argv[sys.argv.index("--pre-hooks") + 1].split():
+            addr, name = tok.split(":", 1)
+            name, _, target = name.partition("@")
+            PREHOOKS[int(addr, 0)] = (name, int(target, 0) if target else None)
     d = json.load(open(sys.argv[1]))
     blocks = {b["start"]: bytes.fromhex(b["bytes"]) for b in d["blocks"] if b.get("init")}
 
@@ -1525,7 +1542,13 @@ def main():
     for a in sorted(set(IHOOKS) - insn_addrs):
         print(f"warning: --insn-hooks {a:#x}:{IHOOKS[a]} is not an instruction of any function; that hook will never run")
     decls = [f"extern void recomp_hook_{n}(Cpu *c);" for n in sorted(set(HOOKS.values()))]
+    for a in sorted(set(PREHOOKS) - insn_addrs):
+        print(f"warning: --pre-hooks {a:#x}:{PREHOOKS[a][0]} is not an instruction of any function; that hook will never run")
+    for a, (n, t) in sorted(PREHOOKS.items()):
+        if t is not None and not any(a in f.addrs and t in f.addrs for f in fns):
+            print(f"warning: --pre-hooks {a:#x}:{n}: its target {t:#x} is not in the same function; it will not jump")
     decls += [f"extern void recomp_ihook_{n}(Cpu *c, int reg);" for n in sorted(set(IHOOKS.values()))]
+    decls += [f"extern int recomp_phook_{n}(Cpu *c);" for n in sorted({n for n, _ in PREHOOKS.values()})]
     decls += [f"void fn_{f.entry:08x}(Cpu *c);" for f in fns]
     # --split N: a game is ~100x a firmware library; N part files (plus this one, with the tables)
     # compile in parallel and keep each translation unit a size compilers handle well

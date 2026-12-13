@@ -40,7 +40,8 @@
                                             (a pack's HOOKS = "addr:name ..." becomes recomp.py --hooks:
                                             a host recomp_hook_<name>(c), see packs/<title>/hooks.c, runs at
                                             that guest function's entry, e.g. Unit 13's fov setting;
-                                            IHOOKS= the same after one instruction: --insn-hooks)
+                                            IHOOKS= the same after one instruction: --insn-hooks;
+                                            PREHOOKS= before one, may jump: --pre-hooks)
   vitarecomp build     <title> [verify|profile]   the native host with the game linked in
   vitarecomp run       <title> [host args]  play it (window, keyboard/gamepad)
   vitarecomp ready     <title>              its build brought up to date with these tools before it plays (the
@@ -597,7 +598,7 @@ def cmd_recompile(g):
         mhk = (["--hooks", " ".join(mh)] if mh else []) + (["--insn-hooks", " ".join(mih)] if mih else [])
         run_filtered([PY, os.path.join(RECOMPILER, "recomp.py"), os.path.join(W, "analysis", m + ".data.json"), os.path.join(OUT, f"mod_{m}.c"), "--split", "2", "--module", m] + mhk, "functions,")
         run_filtered([PY, os.path.join(RECOMPILER, "mkimage.py"), os.path.join(W, "analysis", m + ".data.json"), os.path.join(OUT, m + ".img"), g.modelf(m), "--module"], "EXPT")
-    hk = (["--hooks", g.HOOKS] if g.HOOKS else []) + (["--insn-hooks", g.IHOOKS] if g.IHOOKS else [])
+    hk = (["--hooks", g.HOOKS] if g.HOOKS else []) + (["--insn-hooks", g.IHOOKS] if g.IHOOKS else []) + (["--pre-hooks", g.PREHOOKS] if g.PREHOOKS else [])
     run([PY, os.path.join(RECOMPILER, "recomp.py"), g.DATA, os.path.join(OUT, g.BASE + ".c"), "--split", g.SPLIT] + hk + (ENV.get("RECOMP_PY_FLAGS") or "").split())   # RECOMP_PY_FLAGS: extra options for an A/B (--unordered-loads)
     run_filtered([PY, os.path.join(RECOMPILER, "mkimage.py"), g.DATA, os.path.join(OUT, g.BASE + ".img"), os.path.join(W, "elf", g.ELF)], "TLS|VARS")
     with open(os.path.join(OUT, ".recompile_inputs"), "w", newline="\n") as f: f.write(recompile_inputs(g) + "\n")   # (ready's)

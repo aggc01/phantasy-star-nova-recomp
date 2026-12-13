@@ -191,6 +191,12 @@ static int pc_layout_set = 1;                 /* kb_layout (kb_reload) */
 extern int window_ext_offered; static int game_in_play(void);
 int window_pc_layout(void) { return window_ext_offered && pc_layout_set; }
 int (*window_game_target_locked)(void); int (*window_game_weapons)(unsigned); int (*window_game_dodge)(void); int (*window_game_center)(void);
+/* A game's menus with the mouse (controls phase 8; Phantasy Star Nova: packs/PCSG00351/pcmenu.c): every key and mouse event
+ * goes to window_game_menu_event first (x, y: the pointer on the touch panel, -2 when off the picture); a click no adapter took
+ * reaches the game's touch only if window_game_touch_pass says so; the cursor is free outside the field
+ * (window_game_world_active); the adapters' presses join the pad (window_game_pad). NULL: a game without them. */
+union SDL_Event; int (*window_game_menu_event)(const SDL_Event *, int, int); int (*window_game_touch_pass)(const SDL_Event *);
+void (*window_game_pad)(uint32_t *, uint8_t *); int (*window_game_world_active)(void);
 static unsigned pc_weapons;                   /* the weapon actions held (bit 0-3: front Square, front Triangle, back Square, back Triangle) */
 static uint32_t pc_bits;                      /* Vita buttons the PC layout holds now (menus' D-pad, L, R, ...; L for lock-on) */
 static volatile uint64_t pc_circle_until, pc_pulse_until; static volatile uint32_t pc_pulse_bit; static volatile int pc_stick_pulse;   /* (ns) */
@@ -538,6 +544,8 @@ static int mouse_to_touch(float mx, float my, int clamp, int *tx, int *ty) {
 
 /* the inverse, for drawing a touch where it lands: a panel point (front coordinates; the rear panel's
  * are the same space) to window points */
+static void touch_to_point(int tx, int ty, float *x, float *y);
+void window_touch_to_point(int tx, int ty, float *x, float *y) { touch_to_point(tx, ty, x, y); }
 static void touch_to_point(int tx, int ty, float *x, float *y) {
 	int w = 0, h = 0; SDL_GetWindowSize(win, &w, &h);
 	float sx, sy, sw, sh, dx, dy, dw, dh;
@@ -732,6 +740,19 @@ static void key_script(void) {
 		unsigned long long f; char kind[8], name[32];
 		if (sscanf(p, "%llu:%7[a-z]:%31[^;]", &f, kind, name) < 3) { p = 0; break; }
 		if (display_frames() < f) break;
+		if (!strcmp(kind, "click") || !strcmp(kind, "rclick") || !strcmp(kind, "move")) {   /* "frame:click:0.47,0.95": the mouse moved there (0-1 across the window) and clicked, left or right */
+			float fx = 0, fy = 0; int ww = 0, wh = 0; SDL_GetWindowSize(win, &ww, &wh);
+			if (sscanf(name, "%f,%f", &fx, &fy) == 2) {
+				SDL_Event ev; SDL_zero(ev); ev.type = SDL_EVENT_MOUSE_MOTION; ev.motion.windowID = SDL_GetWindowID(win); ev.motion.x = fx * ww; ev.motion.y = fy * wh; SDL_PushEvent(&ev);
+				if (strcmp(kind, "move")) {
+					const Uint8 btn = kind[0] == 'r' ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+					SDL_zero(ev); ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN; ev.button.windowID = SDL_GetWindowID(win); ev.button.button = btn; ev.button.down = true; ev.button.clicks = 1; ev.button.x = fx * ww; ev.button.y = fy * wh; SDL_PushEvent(&ev);
+					ev.type = SDL_EVENT_MOUSE_BUTTON_UP; ev.button.down = false; SDL_PushEvent(&ev);
+				}
+			}
+			fprintf(stderr, "    key script: frame %llu: %s %s\n", (unsigned long long)display_frames(), kind, name);
+			p = strchr(p, ';'); if (p) p++; continue;
+		}
 		if (!strcmp(kind, "wheel")) { if (window_pc_layout() && kbm_on) pc_wheel(1); else item_cursor_wheel(); fprintf(stderr, "    key script: frame %llu: wheel\n", (unsigned long long)display_frames()); p = strchr(p, ';'); if (p) p++; continue; }
 		SDL_Event ev; SDL_zero(ev);
 		ev.type = !strcmp(kind, "up") ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN; ev.key.key = SDL_GetKeyFromName(name); ev.key.down = ev.type == SDL_EVENT_KEY_DOWN;
@@ -1133,6 +1154,7 @@ void window_input(uint32_t *b, uint8_t s[4]) {
 	if (gesture_wanted()) s[2] = s[3] = 128;   /* a gesture window: the right stick flicks a swipe (window_touch_gesture_hint) */
 	if (twist_wanted() && !kbm_on) s[0] = s[1] = s[2] = s[3] = 128;   /* a twist: the sticks are its fingers (window_touch_twist_hint) */
 	if (tilt_section && (kbm_on || !pad_gyro)) s[0] = 128;   /* a tilt section: left/right is the tilt (A / D, a gyro-less pad's stick), not a step or a steer */
+	if (window_game_pad) window_game_pad(b, s);   /* (a game's menus with the mouse: their presses) */
 	if (kbm_on && window_pc_layout()) {   /* the PC layout's own presses */
 		const uint64_t t = SDL_GetTicksNS();
 		*b |= pc_bits;
@@ -1436,6 +1458,24 @@ void window_run(void *(*fn)(void *), void *arg) {
 			 * the input to keyboard + mouse */
 			if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION || e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_CANCELED) { screen_finger(&e); continue; }
 			if ((e.type == SDL_EVENT_MOUSE_MOTION && e.motion.which == SDL_TOUCH_MOUSEID) || ((e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) && e.button.which == SDL_TOUCH_MOUSEID)) continue;
+			if (window_game_menu_event && window_pc_layout() && !wheel_busy()) {   /* a game's menus with the mouse take what they use first */
+				int x = -2, y = -2;
+				if (e.type == SDL_EVENT_MOUSE_MOTION) mouse_to_touch(e.motion.x, e.motion.y, 0, &x, &y);
+				if (e.type == SDL_EVENT_MOUSE_WHEEL) mouse_to_touch(e.wheel.mouse_x, e.wheel.mouse_y, 0, &x, &y);
+				if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) mouse_to_touch(e.button.x, e.button.y, 0, &x, &y);
+				if (window_game_menu_event(&e, x, y)) {
+					if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) { kbm_used(); kbm_auto = 1; }
+					continue;
+				}
+				/* a click no adapter took is not the touch panel's, unless the game takes touch there now (the adapters' word) */
+				if (kbm_on && !rel_on && (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+				    (e.button.button == SDL_BUTTON_RIGHT || e.button.button == SDL_BUTTON_LEFT) && e.button.which != SDL_TOUCH_MOUSEID &&
+				    !(SDL_GetModState() & SDL_KMOD_ALT) &&
+				    !(e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && window_game_touch_pass && window_game_touch_pass(&e))) {
+					if (e.button.button == SDL_BUTTON_RIGHT) mouse_rear_down = 0; else touch_down = 0;
+					continue;
+				}
+			}
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F12) { extern void gfxcap_request(void); gfxcap_request(); fprintf(stderr, "capture requested (F12)\n"); }
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F1) metrics_osd_cycle();
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F5) {   /* a marker in the log: "that just happened" for a bug report (a doubled voice line, a glitch) */
@@ -1640,7 +1680,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 					sticks[2 * k] = (uint8_t)lroundf(127.5f + x * 127.5f); sticks[2 * k + 1] = (uint8_t)lroundf(127.5f + y * 127.5f);
 				}
 			}
-			int want = (on || (window_raw_look() && !pstv)) && settings_int("mouse_look", 1) && !input_captured && win && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) && !(SDL_GetModState() & SDL_KMOD_ALT);
+			int want = (on || (window_raw_look() && !pstv)) && settings_int("mouse_look", 1) && !input_captured && win && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) && (!window_pc_layout() || !window_game_world_active || window_game_world_active()) && !(SDL_GetModState() & SDL_KMOD_ALT);   /* (a game's menus with the mouse: the cursor is free outside the field) */
 			/* SDL's own state, not just ours: the system can drop the capture behind our back (a focus change as
 			 * the window opens, say) and rel_on then claimed a capture that wasn't there -- the pointer showed,
 			 * left the window and stopped tracking at its edge. Re-applied whenever the two disagree. */

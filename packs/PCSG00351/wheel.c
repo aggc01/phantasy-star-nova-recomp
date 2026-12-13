@@ -93,6 +93,7 @@ static int w_get(WindowWheel *o) {
 	pthread_mutex_unlock(&wl);
 	return open;
 }
+int psn_field_active(void) { pthread_mutex_lock(&wl); const int v = ready(display_frames()); pthread_mutex_unlock(&wl); return v; }   /* the field takes input now (pcmenu.c) */
 static int w_busy(void) { pthread_mutex_lock(&wl); const int b = W.state != CLOSED; pthread_mutex_unlock(&wl); return b; }
 
 /* co-op or not: the game's own "SF_MultiPlay" flag, looked up in its flag dictionary (fn_81703ce8 on *0x82493ef0) and read
