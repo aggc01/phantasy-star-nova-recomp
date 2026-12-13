@@ -49,7 +49,7 @@ def subtitle_fit(font):
         except ValueError:
             failed.append(text)
     import build_movies   # the boot notice's own layout code: the Japanese layout, or the centred rows as a fallback
-    notice = [(text, ImageFont.truetype(str(font), size).getlength(text), size, align)
+    notice = [(text, ImageFont.truetype(str(build_movies.notice_font(font)), size).getlength(text), size, align)
               for text, size, _, align in build_movies.notice_rows(font, recipes['notice'])]
     too_wide = [(t, w) for t, w, _, align in notice if w > (960 - 40 if align == 'center' else 860 - align[1])]
     layout = (f'the Japanese layout at {notice[-1][2]} px' if notice[-1][3] != 'center' else

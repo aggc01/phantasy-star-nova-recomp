@@ -169,17 +169,53 @@ def wrap_words(font, size, text, width):
     return lines + ([line] if line else [])
 
 
+# The boot notice is drawn in a normal-width font when the text font is the shipped narrow one: its four rows have room,
+# and a wide face reads like the Japanese original's block of text. A font you choose yourself is used as it is.
+NOTICE_FONT = HERE / 'fonts' / 'NotoSans-Medium.ttf'
+NARROW_DEFAULT = 'NotoSans-ExtraCondensedMedium.ttf'
+
+
+def notice_font(font):
+    """the font the boot notice is drawn in (see NOTICE_FONT)"""
+    return NOTICE_FONT if Path(font).name == NARROW_DEFAULT and NOTICE_FONT.is_file() else Path(font)
+
+
+def balance_words(font, size, text, width, count):
+    """text split into exactly count lines, each no wider than width, as even as possible (the lines before the last as
+    close to the full width as they can be, the last one not too short), or None when it does not fit"""
+    from itertools import combinations
+    from PIL import ImageFont
+    face = ImageFont.truetype(str(font), size, layout_engine=ImageFont.Layout.BASIC)
+    words, best = text.split(), None
+    if count == 1 or len(words) < count:
+        return [text] if count == 1 and face.getlength(text) <= width else None
+    for cuts in combinations(range(1, len(words)), count - 1):
+        bounds = (0, *cuts, len(words))
+        lines = [' '.join(words[a:b]) for a, b in zip(bounds, bounds[1:])]
+        widths = [face.getlength(line) for line in lines]
+        if max(widths) > width:
+            continue
+        cost = sum((width - w) ** 2 for w in widths[:-1]) + 0.3 * (width - widths[-1]) ** 2
+        if best is None or cost < best[0]:
+            best = (cost, lines)
+    return best and best[1]
+
+
 def notice_rows(font, recipe):
     """the notice's lines as (text, size, center, align): the recipe's "layout" (the Japanese original's: heading
-    centred, the body left-aligned at its margin over its four rows, each paragraph wrapped into the rows it is given,
-    the size stepped down until every paragraph fits) or, from an older recipe or for a font too wide to fit even at
-    min_size (no words are ever dropped), its fixed centred "rows" """
+    centred, the body at its margins over its four rows, each paragraph split evenly into the rows it is given, every
+    line but a paragraph's last justified to both margins, the size stepped down until every paragraph fits) or, from
+    an older recipe or for a font too wide to fit even at min_size (no words are ever dropped), its fixed centred
+    "rows". align: 'center', ('left', x) or ('justify', left, right). font: the text font; the notice is drawn in
+    notice_font(font)"""
+    font = notice_font(font)
     layout = recipe.get('layout')
     body = layout and layout['body']
     if layout:
         width, size = body['right'] - body['left'], body['size']
         while size >= body['min_size']:
-            wrapped = [wrap_words(font, size, para['text'], width) for para in body['paragraphs']]
+            wrapped = [balance_words(font, size, para['text'], width, para['lines'])
+                       or wrap_words(font, size, para['text'], width) for para in body['paragraphs']]
             if all(len(lines) <= para['lines'] for lines, para in zip(wrapped, body['paragraphs'])):
                 break
             size -= 1
@@ -193,31 +229,46 @@ def notice_rows(font, recipe):
     centers = iter(body['centers'])
     for lines, para in zip(wrapped, body['paragraphs']):
         slots = [next(centers) for _ in range(para['lines'])]
-        rows += [(line, size, center, ('left', body['left'])) for line, center in zip(lines, slots)]
+        for i, (line, center) in enumerate(zip(lines, slots)):
+            last = i == len(lines) - 1
+            align = ('left', body['left']) if last or ' ' not in line else ('justify', body['left'], body['right'])
+            rows.append((line, size, center, align))
     return rows
 
 
 def build_notice(ffmpeg, font, source, output, recipe):
-    # Use fixed relative names for drawtext so spaces, apostrophes, drive letters
-    # and Unicode in the release and font paths do not need FFmpeg filter escaping.
-    shutil.copyfile(font, source.parent / 'font.ttf')
-    filters = []
-    for index, (line, size, center, align) in enumerate(notice_rows(font, recipe)):
-        text = f'line{index}.txt'
-        (source.parent / text).write_text(line, encoding='utf-8')
-        x = '(w-text_w)/2' if align == 'center' else str(align[1])
-        filters.append(
-            f'drawtext=fontfile=font.ttf:textfile={text}:text_shaping=1:fontsize={size}:'
-            f'fontcolor=white:x={x}:y={center}-(ascent-descent)/2',
-        )
+    """the notice drawn into one picture (every word of a line on one baseline, the justified lines word by word),
+    laid over black with the original's fades and its sound"""
+    from PIL import Image, ImageDraw, ImageFont
+    face_path = str(notice_font(font))
+    picture = Image.new('RGBA', (960, 544), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(picture)
+    for line, size, center, align in notice_rows(font, recipe):
+        face = ImageFont.truetype(face_path, size)
+        ascent, descent = face.getmetrics()
+        baseline = round(center + (ascent - descent) / 2)
+        if align == 'center':
+            draw.text(((960 - face.getlength(line)) / 2, baseline), line, font=face, fill='white', anchor='ls')
+        elif align[0] == 'left':
+            draw.text((align[1], baseline), line, font=face, fill='white', anchor='ls')
+        else:   # justified: each word placed, the spare width shared out between the words
+            words = line.split()
+            gap = (align[2] - align[1] - sum(face.getlength(word) for word in words)) / (len(words) - 1)
+            x = align[1]
+            for word in words:
+                draw.text((x, baseline), word, font=face, fill='white', anchor='ls')
+                x += face.getlength(word) + gap
+    picture.save(source.parent / 'notice.png')
+    filters = ['[1:v]format=rgba[t]', '[0:v][t]overlay=0:0']
     frames = recipe['frames']
     filters.extend(['fade=t=in:s=0:n=30', f'fade=t=out:s={frames - 30}:n=30', 'format=yuv420p'])
     duration = frames * 1001 / 30000
     subprocess.run([
         str(ffmpeg), '-hide_banner', '-loglevel', 'error', '-y',
         '-f', 'lavfi', '-i', f'color=c=black:s=960x544:r=30000/1001:d={duration:.4f}',
-        '-i', str(source), '-filter_complex', '[0:v]' + ','.join(filters) + '[v]',
-        '-map', '[v]', '-map', '1:a?', '-c:v', 'libx264', '-profile:v', 'high', '-level', '3.1',
+        '-i', 'notice.png', '-i', str(source),
+        '-filter_complex', ';'.join(filters[:1]) + ';' + ','.join(filters[1:]) + '[v]',
+        '-map', '[v]', '-map', '2:a?', '-c:v', 'libx264', '-profile:v', 'high', '-level', '3.1',
         '-refs', '3', '-preset', 'slow', '-crf', '16', '-colorspace', 'bt709',
         '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
         '-c:a', 'copy', '-metadata:s:v', 'language=eng', '-metadata:s:a', 'language=eng',
@@ -292,7 +343,7 @@ def replace_movies(base, out, work, font, ffmpeg, fan=False):
     fan re-encoded is cleaned of both subtitle lines (build_fan_story); the warning notice, which a fan translation turns
     into its credits, is drawn from the recipe as always (only its sound comes from the clip)"""
     recipes = json.loads((RECIPES / 'english.json').read_text(encoding='utf-8'))
-    key_files = [Path(__file__), font, ffmpeg, *sorted(RECIPES.glob('*.py')), RECIPES / 'english.json',
+    key_files = [Path(__file__), font, notice_font(font), ffmpeg, *sorted(RECIPES.glob('*.py')), RECIPES / 'english.json',
                  *(path for path in (RECIPES / n for n in ('font_fit.py', 'font-metrics.json', 'font-sample.json'))
                    if path.is_file())]   # (the font's size; missing ones only under the failsafe above)
     subtitles.SIZE = scaled(subtitles.LAYOUT_SIZE, font_scale(font))

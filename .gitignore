@@ -43,3 +43,4 @@ dev/psnova/uitex/specwork/apply_spec.before-bc1.py
 packs/*/english/fonts/*.ttf
 packs/*/english/fonts/*.otf
 !packs/PCSG00351/english/fonts/NotoSans-ExtraCondensedMedium.ttf
+!packs/PCSG00351/english/fonts/NotoSans-Medium.ttf

@@ -7,6 +7,13 @@ The English text, UI lettering and movie subtitles are drawn with **Noto Sans Ex
 own repository: <https://github.com/notofonts/notofonts.github.io> (`fonts/NotoSans/hinted/ttf/`). It is licensed under
 the SIL Open Font License 1.1, in [OFL.txt](OFL.txt), which allows it to be shared with this project and its releases.
 
+## Noto Sans Medium (the boot notice)
+
+The warning notice at every start (`Attention.mp4`) is drawn with **Noto Sans Medium** (`NotoSans-Medium.ttf`, the
+normal-width hinted TrueType build) from the same repository and folder, under the same SIL Open Font License 1.1
+([OFL.txt](OFL.txt)). Its four rows have room for a normal-width face, which reads like the Japanese original. If you
+choose your own font, the notice uses yours.
+
 ## Another font
 
 Any TrueType or OpenType font works: pass it with `--font` (`vitarecomp localize PCSG00351 --font <file>`), or pick it

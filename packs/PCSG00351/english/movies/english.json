@@ -1292,7 +1292,7 @@
     ],
     "layout": {
       "note": "the Japanese original's layout (measured 2026-12-12): heading centred on row 153, the body left-aligned at x 100 (right margin 860) on rows 201/249/296/344, its letters about 24 px tall; the size steps down from 28 until each paragraph fits its rows. rows above: the older centred layout, for a build_movies.py from before",
-      "heading": {"text": "Notice", "center": 153},
+      "heading": {"text": "< Notice >", "center": 153},
       "body": {
         "left": 100, "right": 860, "centers": [201, 249, 296, 344], "size": 28, "min_size": 16,
         "paragraphs": [
