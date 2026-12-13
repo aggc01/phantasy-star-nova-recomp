@@ -2796,7 +2796,7 @@ int gfx_gpu_frame_flat(void) { return frame_flat; }
  *   hd: they sample a copy of the texture made 2x (render scale 2-3) or 4x (4 and up) larger by uiscale.c -- message text
  *     redrawn with smooth sharp outlines, art and icons with an edge-directed upscale -- which also ends the half-texel
  *     bleed of bilinear magnification at each sprite's edge (ui_twin, below). */
-static int ui_sharp_cur, ui_sharp_draw, ui_hd_cur, ui_hd_draw;
+static int ui_sharp_cur, ui_sharp_draw, ui_hd_cur, ui_hd_draw, ui_hd_3d;   /* ui_hd_3d: a draw of the displayed scene that isn't 2D (RECOMP_UI_HD_LOG) */
 static uint32_t n_hud_draws; static uint64_t t_hud;
 static void hud_note_present(uint32_t base) {
 	for (int i = 0; i < 4; i++) if (presented_ring[i] == base) goto mode;
@@ -4391,11 +4391,20 @@ static void twin_collect(void) {
 	if (twin_log()) fprintf(stderr, "    ui hd: %dx%d %s copy up in %.2f ms over frames (%d copies, %llu MB)\n", w, h, twin_up.mask ? "mask" : "art", twin_up.us / 1e3, ntwins, (unsigned long long)(twin_bytes >> 20));
 	free(twin_up.px); twin_up.px = 0; twin_up.tex = 0;
 }
+/* RECOMP_UI_HD_LOG: each texture a UI draw binds that gets no copy, once per texture and reason (what HD leaves soft) */
+static void ui_skip(const GfxTexture *t, const char *why) {
+	if (!twin_log() || !t) return;
+	static struct { uint32_t addr, format; uint16_t w, h; const char *why; } said[512]; static int nsaid;
+	for (int i = 0; i < nsaid; i++) if (said[i].addr == t->data && said[i].format == t->format && said[i].w == t->width && said[i].h == t->height && said[i].why == why) return;
+	if (nsaid < 512) { said[nsaid].addr = t->data; said[nsaid].format = t->format; said[nsaid].w = t->width; said[nsaid].h = t->height; said[nsaid].why = why; nsaid++; }
+	fprintf(stderr, "    ui hd skip: texture %#x fmt %#x %ux%u levels %d: %s (frame %llu)\n", t->data, t->format, t->width, t->height, gfx_texture_levels(t), why, (unsigned long long)gpu_frame_no);
+}
 static SDL_GPUTexture *ui_twin(TexEntry *e, const GfxTexture *t) {
 	const uint64_t px = (uint64_t)e->width * e->height;
 	int f = rscale >= 4 ? 4 : 2;
 	if (px * f * f > (16u << 20)) f = 2;
-	if (px > (1u << 20) || e->width < 4 || e->height < 4) return 0;   /* (over 1024 x 1024: a font sheet the game keeps adding to, a full-screen picture -- its decode alone would cost a frame) */
+	if (px > (4u << 20)) { ui_skip(t, "over 2048x2048"); return 0; }   /* (the planet map's 4096 x 2048 picture: magnified only ~1.4x at 6x, and its copy would be 128 MB) */
+	if (e->width < 4 || e->height < 4) { ui_skip(t, "under 4 px"); return 0; }
 	twin_collect();
 	const uint64_t key = twin_key(e, f);
 	for (int i = 0; i < ntwins; i++) if (twins[i].key == key) { twins[i].used = ++twin_clock; if (twins[i].tex) n_twins_hit++; return twins[i].tex; }
@@ -4404,15 +4413,15 @@ static SDL_GPUTexture *ui_twin(TexEntry *e, const GfxTexture *t) {
 	if (dec_frame != gpu_frame_no) { dec_frame = gpu_frame_no; dec_us = 0; }
 	if (dec_us > 1500) return 0;
 	/* a texture whose content keeps changing (a movie frame, a picture the game redraws) is left as it is: each change would be
-	 * another upscale and another upload. New content three times, each within 5 s of the last: not again for 30 s (a
-	 * single change is a load reusing the memory for another picture) */
+	 * another upscale and another upload. New content three times, each within 5 s of the last: not again for 5 s (a load
+	 * reusing the memory for the next pictures changes it a few times, then the HUD atlas settles and gets its copy) */
 	{	static struct { uint32_t addr; int changes; uint64_t key, frame, quiet_until; } seen[64]; static int nseen;
 		int k = -1; for (int i = 0; i < nseen; i++) if (seen[i].addr == e->addr) { k = i; break; }
 		if (k < 0) { k = nseen < 64 ? nseen++ : (int)(gpu_frame_no % 64); memset(&seen[k], 0, sizeof seen[k]); seen[k].addr = e->addr; }
 		else if (gpu_frame_no < seen[k].quiet_until) return 0;
 		else if (seen[k].key != key && seen[k].frame && gpu_frame_no - seen[k].frame < 300 && ++seen[k].changes >= 3) {
-			seen[k].quiet_until = gpu_frame_no + 1800; seen[k].changes = 0;
-			if (twin_log()) fprintf(stderr, "    ui hd: texture %#x %ux%u keeps changing: left as it is\n", e->addr, e->width, e->height);
+			seen[k].quiet_until = gpu_frame_no + 300; seen[k].changes = 0;
+			ui_skip(t, "keeps changing");
 			return 0;
 		}
 		if (seen[k].frame && gpu_frame_no - seen[k].frame >= 300) seen[k].changes = 0;
@@ -4422,7 +4431,7 @@ static SDL_GPUTexture *ui_twin(TexEntry *e, const GfxTexture *t) {
 	/* the BC formats (the UI's own): the blocks copied out, decoded by the worker; anything else decoded here, small ones only
 	 * (the software decode is slow: 15 ms for a 512 x 512 BC texture, 55 for 1024 x 1024) */
 	const uint32_t base = t->format >> 24; const int bc = base >= 0x85 && base <= 0x87 && !((t->format >> 12) & 7) ? (int)base - 0x84 : 0;
-	if (!bc && px > 128u * 128u) return 0;
+	if (!bc && px > 128u * 128u) { ui_skip(t, "not BC and over 128x128"); return 0; }
 	const size_t bytes = bc ? (size_t)((e->width + 3) / 4) * ((e->height + 3) / 4) * (bc == 1 ? 8 : 16) : 4u * (size_t)px;
 	uint8_t *buf = malloc(bytes);
 	if (!buf) return 0;
@@ -4468,7 +4477,9 @@ static void bind_unit(const GfxTexture *tex, int unit, SDL_GPUTextureSamplerBind
 	if (ui_hd_draw && te && !src_target && !te->view_src && te->tex && te->layout != 3 && te->levels == 1 && !tex_wide(tex->format)) {
 		SDL_GPUTexture *up = ui_twin(te, tex);   /* (ui_filter hd, above): the larger copy, filtered linearly */
 		if (up) { b->texture = up; magf = minf = 1; }
-	}
+	} else if (ui_hd_draw && tex && tex->data)
+		ui_skip(tex, src_target || (te && te->view_src) ? "a picture the game rendered (target or view)" : !te || !te->tex ? "no texture" : te->layout == 3 ? "cube" : te->levels != 1 ? "has mipmaps" : "wide format");
+	else if (ui_hd_cur && ui_hd_3d && tex && tex->data) ui_skip(tex, "drawn by a 3D draw over the displayed frame");
 	b->sampler = te ? tex_sampler(te, minf, magf, tex->u_mode & 15, tex->v_mode & 15, (int)GFX_TEX_MIP_LINEAR(tex->format))
 	                : tex_sampler(&textures[0], tex ? tex->min_filter : 0, tex ? tex->mag_filter : 0, tex ? (tex->u_mode & 15) : 2, tex ? (tex->v_mode & 15) : 2, tex ? (int)GFX_TEX_MIP_LINEAR(tex->format) : 0);
 }
@@ -6474,10 +6485,11 @@ void gfx_gpu_draw(const GfxDraw *d) {
 	uint32_t srgb_dec = 0, srgb_enc = 0;   /* UsseDrawUniforms.tex_srgb: units the shader decodes / re-encodes (usse_spirv.c srgb_fixup) */
 	memset(unit_sx, 0, sizeof unit_sx); memset(unit_sy, 0, sizeof unit_sy);
 	uint32_t scaled_units = 0;             /* tex_srgb word 2: units bound to a texture at the render scale (a view, the target itself) -- snap_fetch */
-	ui_sharp_draw = ui_hd_draw = 0;
+	ui_sharp_draw = ui_hd_draw = ui_hd_3d = 0;
 	if ((ui_sharp_cur || ui_hd_cur) && scene_hud && pipe->nsmp && rscale > 1) {
 		float cb[6]; const int ui = gfx_draw_clip_bounds(d, 16, cb) && cb[4] > 0.999f && cb[5] < 1.001f;
 		ui_sharp_draw = ui && ui_sharp_cur; ui_hd_draw = ui && ui_hd_cur;
+		ui_hd_3d = !ui && twin_log();
 	}
 	if (pipe->nsmp || pipe->fetch) {
 		for (int i = 0; i < pipe->nsmp; i++) {
