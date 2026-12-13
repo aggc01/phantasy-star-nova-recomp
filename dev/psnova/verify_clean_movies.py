@@ -1,6 +1,6 @@
 """Check the cleaned movies: frame count, audio stream, bitrate, and a before/after sheet (2026-11-18)."""
-import cv2, numpy as np, subprocess, re, sys
-FF = r"F:\Antigravity Proj\animation\node_modules\ffmpeg-static\ffmpeg.exe"
+import cv2, numpy as np, os, subprocess, re, sys
+FF = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools', 'ffmpeg.exe')   # the project's own copy
 bands = {'MP00_000_000':(470,497),'MP00_000_010':(472,499),'MP00_010_050':(470,496),'MP06_030_040':(470,497),
          'MP06_030_050':(470,497),'MP06_030_070':(470,497),'MP09_040_040':(464,491),'MP09_040_070':(470,497)}
 def info(p):

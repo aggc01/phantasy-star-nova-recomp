@@ -6,7 +6,7 @@ import numpy as np, cv2
 from multiprocessing import Pool
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import remove_jp_subs as R
-ROOT = r"F:\Antigravity Proj\Recomp-decomp\Phantasy Star Nova Recomp\dump\psnova-l10n"
+ROOT = os.path.join(os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')), 'dump', 'psnova-l10n')
 W = 5
 
 def job(a):

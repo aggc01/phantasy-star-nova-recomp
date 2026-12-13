@@ -6,7 +6,7 @@ Output: dump/psnova-l10n/others/<name>_audio.txt, <name>_sheet.png"""
 import os, subprocess, sys
 import numpy as np, cv2
 FF = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools', 'ffmpeg.exe')   # the project's own copy (ffmpeg-static 6.x: libx264, harfbuzz, fribidi)
-ROOT = r"F:\Antigravity Proj\Recomp-decomp\Phantasy Star Nova Recomp\dump\psnova-l10n"
+ROOT = os.path.join(os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')), 'dump', 'psnova-l10n')
 NAMES = "Attention Logo_SEGA_triAce MP09_030_030 MP09_040_025 MP09_040_030 OpeningDemo Trial_001 Trial_002 Trial_003 Trial_004 Trial_005 Trial_Attention Trial_End".split()
 SR = 16000
 

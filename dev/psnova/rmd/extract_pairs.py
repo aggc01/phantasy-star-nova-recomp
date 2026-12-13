@@ -1,11 +1,16 @@
+# PSN_REPATCH: the fan rePatch's PCSG00351 folder (the one that holds its NOVA_FileList_Vita_patch.cpk)
 import os, sys
-sys.path.insert(0, r'F:\Antigravity Proj\Recomp-decomp\Phantasy Star Nova Recomp\dev\psnova')
+PSNOVA = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+ROOT = os.path.abspath(os.path.join(PSNOVA, '..', '..'))
+sys.path.insert(0, PSNOVA)
 import cpk
 
-TSV = r'F:\Antigravity Proj\Recomp-decomp\Phantasy Star Nova Recomp\dev\psnova\inventory\compare-patch105-vs-repatch.tsv'
-JP = r'F:\Antigravity Proj\Recomp-decomp\Phantasy Star Nova Recomp\dump\decrypted\PCSG00351\patch0\NOVA_FileList_Vita_patch.cpk'
-EN = r'F:\RECOMP GAMES\Phantasy Star Nova (v1.05)\rePatch\PCSG00351\NOVA_FileList_Vita_patch.cpk'
-OUT = r'F:\Antigravity Proj\Recomp-decomp\Phantasy Star Nova Recomp\dump\psnova-l10n\scratch\rmd-samples'   # (git-ignored)
+TSV = os.path.join(PSNOVA, 'inventory', 'compare-patch105-vs-repatch.tsv')
+JP = os.path.join(ROOT, 'dump', 'decrypted', 'PCSG00351', 'patch0', 'NOVA_FileList_Vita_patch.cpk')
+if not os.environ.get('PSN_REPATCH'):
+    sys.exit("extract_pairs.py: set PSN_REPATCH to the fan rePatch's PCSG00351 folder")
+EN = os.path.join(os.environ['PSN_REPATCH'], 'NOVA_FileList_Vita_patch.cpk')
+OUT = os.path.join(ROOT, 'dump', 'psnova-l10n', 'scratch', 'rmd-samples')   # (git-ignored)
 
 rows = []
 with open(TSV, encoding='utf-8') as f:

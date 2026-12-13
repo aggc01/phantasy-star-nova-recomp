@@ -1,8 +1,9 @@
 # Measure tight boxes of the Japanese labels in load024.png (spec authoring helper, 2026-11-19).
-import sys
+import os, sys
 import numpy as np
 from PIL import Image
-P = r"F:/Antigravity Proj/Recomp-decomp/Phantasy Star Nova Recomp/dump/psnova-l10n/scratch/research/uitex/png/base/load024.png"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..'))
+P = os.path.join(ROOT, 'dump', 'psnova-l10n', 'scratch', 'research', 'uitex', 'png', 'base', 'load024.png')
 a = np.array(Image.open(P).convert("RGB")).astype(int)
 R = {
  "title": (30, 5, 200, 46),

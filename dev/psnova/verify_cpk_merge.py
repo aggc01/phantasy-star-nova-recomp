@@ -1,5 +1,5 @@
 import struct, sys, hashlib, os
-D = 'F:/Antigravity Proj/Recomp-decomp/Phantasy Star Nova Recomp/dump/decrypted/PCSG00351/'
+D = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'dump', 'decrypted', 'PCSG00351')).replace(os.sep, '/') + '/'
 BASE = D + 'repatch0/NOVA_FileList_Vita_patch.cpk'
 SRC = D + 'patch0/NOVA_FileList_Vita_patch.cpk'
 OUT = D + 'merged/NOVA_FileList_Vita_patch.cpk'
