@@ -13,7 +13,7 @@ Status words: **open** (not started), **waiting** (blocked on someone), **in pro
 | ebd1e8e | Logs: the program's version and build time as the first line of every session log (GitHub ZIPs stamp their commit through `pipeline/source_version.txt`, export-subst). |
 | 5414e74 | Window: no presenting while the window is minimized or hidden. For the alt-tab crash: a GPU timeout and driver reset (nvlddmkm event 153, RTX 4070 Ti, mailbox, 3x). Checked here with a minute minimized; the crash itself did not reproduce here. |
 | 333e223 | English movies: Setup's last step failed with an IndexError when the release folder sat at the top of a drive (`C:\Phantasy Star Nova Recomp`). |
-| (Beta 5) | B2: sharp menus, HUD and text at 2x and up (F10 > Graphics > UI and text), English text cut between letters ([ui-upscale.md](ui-upscale.md)). |
+| (0.2.0 Beta) | B2: sharp menus, HUD and text at 2x and up (F10 > Graphics > UI and text), English text cut between letters ([ui-upscale.md](ui-upscale.md)). |
 | d306a29, 816be9d, c7a0060 | B2: Noto Sans ExtraCondensed Medium ships as the default English font, any font fits, optional sharp UI filter (`ui_filter`, no menu row). |
 | 4839309 | A3: a step limit on data-driven shader loops (AMD on Linux). |
 | 6caa0b2 | B1: the Bloom switch. |
@@ -134,7 +134,7 @@ Status: **open**.
 ## F. Research only
 
 **F1. DLC.** The runtime licenses every add-on. Setup now installs the add-on files too, from folders, the ZIP or DLC
-PKGs (see `setup-dlc.md`). Status: **done in Setup** (branch `setup-dlc`, ships with Beta 5); what each add-on adds in
+PKGs (see `setup-dlc.md`). Status: **done in Setup** (branch `setup-dlc`, ships with 0.2.0 Beta); what each add-on adds in
 the game is not yet listed.
 
 **F2. Above 60 fps.** Studied 2026-11-30 (no code changed): the game's limiter divides 60 by the frame rate in whole

@@ -1,6 +1,6 @@
 # PSNova PC Overhaul (vendored)
 
-Ships with Beta 5 (see `docs/psnova/pc-overhaul.md`).
+Ships with 0.2.0 Beta (see `docs/psnova/pc-overhaul.md`).
 
 * Source: https://github.com/caesarnothere/PSNova-PC-Overhaul, commit `94e0fa5` ("PSNova PC Overhaul Mod 0.1.0
   beta", 2026-12-10), by caesarnothere. Licence: GNU GPL version 2 (`LICENSE`).

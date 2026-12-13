@@ -8,9 +8,9 @@ The work plan after Beta 2 (bugs, requests, each objective's status): [roadmap.m
 Optional PC controls (keyboard and mouse, weapon wheel, PC HUD) from caesarnothere's PSNova PC Overhaul mod, as a
 separate client that is off by default: [pc-overhaul.md](pc-overhaul.md).
 
-Setup installs the game's add-ons (DLC) from your folders, ZIP or DLC PKGs, ships with Beta 5: [setup-dlc.md](setup-dlc.md).
+Setup installs the game's add-ons (DLC) from your folders, ZIP or DLC PKGs, ships with 0.2.0 Beta: [setup-dlc.md](setup-dlc.md).
 
-Sharp menus, HUD and text at 2x and up (F10 > Graphics > UI and text) ship with Beta 5: [ui-upscale.md](ui-upscale.md).
+Sharp menus, HUD and text at 2x and up (F10 > Graphics > UI and text) ship with 0.2.0 Beta: [ui-upscale.md](ui-upscale.md).
 
 The journey behind it (what was tried, the dead ends, the techniques and the traps): [journal-2026-11-18.md](journal-2026-11-18.md).
 Read that before debugging anything here.
@@ -176,7 +176,7 @@ message file extracted from both archives) lists and extracts CRI CPK archives, 
 | Instanced draws, deferred draws | one draw per instance (stripes and beams fixed); the instance-index source honoured on every draw (the coloured wedges; shown in 4 replays, not rerun live in the desert); draws held to the end of the scene (`RECOMP_DEFER_DRAWS=1`; one unexplained 82 s freeze in test111) ([picture-faults.md](picture-faults.md), [render-investigation-2026-11-21.md](render-investigation-2026-11-21.md)) | single run (replays) |
 | Missing party in the ruins | **open**: the player confirmed the missing figures are the party; Lutina's origin sits ~35 units behind the eye in that capture. No camera or placement change made; no route to the ruins found ([render-investigation-2026-11-21.md](render-investigation-2026-11-21.md)) | open |
 | English text | **our own overlay on the Japanese game** (`REPATCH = "off"`, my decision 2026-11-18 evening; the earlier rePatch row is history). Built from text sheet v7 (installed 2026-11-20) in the Glenth font, layered from `lang/en`; English is the default language (`lang/default.txt`). Dialogue reflowed and speaker names centred 2026-11-21; the layout check passes for 9,577 messages. Some cells still hold Japanese or placeholders ([localization-notes.md](localization-notes.md), [english-layout-2026-11-21.md](english-layout-2026-11-21.md)) | proven (in-game tests 3-12, my play) |
-| Sharp UI and text (HD) | **added** (ships with Beta 5): menus, HUD and text drawn from sharper copies at 2x and up; English text cut between letters ([ui-upscale.md](ui-upscale.md)) | checked at 6x |
+| Sharp UI and text (HD) | **added** (ships with 0.2.0 Beta): menus, HUD and text drawn from sharper copies at 2x and up; English text cut between letters ([ui-upscale.md](ui-upscale.md)) | checked at 6x |
 | HD (2x) English text | a pilot builder option (`--english-atlas-scale 2`); six selected messages passed archive/layout checks. The corrected name-entry label was verified live and Kisara's text in matched GPU replay; the selected caption and Advanced Personnel scene still need their live routes. Not installed, the default stays 1x ([hd-english-text-2026-11-22.md](hd-english-text-2026-11-22.md)) | single run (pilot) |
 | HUD sharpness | replay prototypes only (re-drawn text sharpens; upscaled HUD art still soft); nothing installed ([hud-sharpness-2026-11-22.md](hud-sharpness-2026-11-22.md)) | untested live |
 | Arabic text (every-project standard) | **partial**: menus, labels, descriptions, objectives, tutorials, quest banners and name plates (Arabic in about 15,580 of 25,484 messages), shaped, right-to-left, right-aligned by the `psn_rtl_*` hooks ([arabic-style.md](arabic-style.md)). About 9,900 messages, most of the dialogue and cutscene subtitles, still show English in Arabic mode. Last in-game test: Test 12 (2026-11-20) | single run per test |
