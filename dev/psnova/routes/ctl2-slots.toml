@@ -1,0 +1,46 @@
+# Controls phase 2 (notes/controls-upgrade.md): a slot key uses its Subpalette slot through the game's own PS TV path
+# (hooks.c psn_slot_use), held as long as the key is. issue10-lock-own's way to Steel Wastelands I with enemies ahead
+# (G-Krahda about frame 7700); stand there and take hits until 8700; then
+#   8700-8712 key 1 (the Monomate, right column top: the count goes 10 -> 9 and HP up, if HP is below full)
+#   8850-8862 key 6 (an empty bottom-row slot: nothing)   9000 Start (main menu)   9060-9072 key 1 (menu: "not now")
+#   9150 Cross (back to the field)
+# Run (test build): ROUTE_EXE=<worktree>/build/ctl/guest/game_host.exe python dev/psnova/route.py run ctl2-slots
+description = "phase 2: slot keys use the Subpalette directly (damage first; 60 fps, 6x)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 9250
+shots = [7700, 7800, 7900, 8000, 8100, 8200, 8300, 8400, 8500, 8600, 8650, 8690, 8700, 8705, 8710, 8715, 8720, 8730, 8740, 8760, 8800, 8850, 8855, 8865, 8880, 9000, 9050, 9065, 9080, 9200, 9250]
+min_fps = 50
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+  "9000-9010:8", "9150-9160:4000",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "7300-7520:128,0", "7570-7690:128,0,200,128", "7700-7900:128,0",
+]
+
+[settings]
+frame_rate = 60
+render_scale = 6
+item_cursor = "own"
+
+[env]
+RECOMP_SHOT = "5"
+RECOMP_SHOT_FROM = "7700"
+RECOMP_SHOT_TO = "9250"
+RECOMP_PSN_SLOT_TRACE = "1"
+RECOMP_PSN_L_TRACE = "1"
+RECOMP_KEY_SCRIPT = "8700:down:1;8712:up:1;8850:down:6;8862:up:6;9060:down:1;9072:up:1"
+
+[[windows]]
+name = "phase 2 tests"
+from = 7700
+to = 9250

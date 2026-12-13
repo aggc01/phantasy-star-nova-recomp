@@ -99,18 +99,46 @@ static int psn_cursor_own(void) {
 	if (f != at) { at = f; char s[8]; v = !strcmp(settings_str("item_cursor", "own", s, sizeof s), "own"); }
 	return v;
 }
+/*
+ * Direct Subpalette slots (controls phase 2, 2026-12-13). The HUD task fn_8192bed2 uses a slot through the PS TV path:
+ * R2 pressed with r8 = the slot (2..11, loaded from the cursor's state HUD +0x1fc at 0x8192bf48) sends message 0x256
+ * (the slot lights up), and R2 released sends 0x257 (0x8192c018 -> 0x8192c024 -> 0x8192c038), which uses it -- the same
+ * press and release a touch makes, so a technique charges while the key is held. The gate stays the game's (r4: the
+ * Subpalette is up), so nothing happens in a menu, a scene or a load. A slot key (window_slot_held: 0..9, keys 1-0 by
+ * default) holds R2 in the word below while it is held; psn_slot_use (IHOOK after that ldr) gives r8 its slot from the
+ * press until 3 frames after the release, so the game's own press and release edges both see it. No touch, no screen
+ * position: it works wherever the HUD is drawn. The cell order is the page's (cell 0 = the right column's top).
+ */
+extern int window_slot_direct;
+int window_slot_held(void);
+static int psn_slot_active = -1;            /* the slot a key is using (0..9), -1 none */
+static uint64_t psn_slot_up;                /* the frame its key was let go (0: still held) */
+static void psn_slot_word(uint32_t *now) {
+	const int h = window_slot_held(); const uint64_t f = display_frames();
+	if (h >= 0 && (psn_slot_active < 0 || psn_slot_active == h)) { *now |= 0x200u; if (psn_slot_active < 0) psn_slot_up = 0; psn_slot_active = h; }
+	else if (psn_slot_active >= 0 && !psn_slot_up) psn_slot_up = f ? f : 1;
+	if (psn_slot_active >= 0 && psn_slot_up && f - psn_slot_up > 3) psn_slot_active = -1;
+}
+void recomp_ihook_psn_slot_use(Cpu *c, int reg) {
+	const int s = psn_slot_active;
+	if (s < 0 || reg != 8) return;
+	static int tr = -1; if (tr < 0) tr = getenv("RECOMP_PSN_SLOT_TRACE") != 0;
+	if (tr && c->r[8] != (uint32_t)s + 2) fprintf(stderr, "    psn slot use: slot %d (r8 %u -> %u, %s; frame %llu)\n", s + 1, c->r[8], s + 2, psn_slot_up ? "released" : "held", (unsigned long long)display_frames());
+	c->r[8] = (uint32_t)s + 2;
+}
 void recomp_ihook_psn_cursor_pad(Cpu *c, int reg) {
 	const uint32_t was = c->r[reg];
 	uint32_t now = was;
 	if (psn_cursor_own()) now = (was & ~0x300u) | (window_item_cursor_held() ? 0x100u : 0);   /* (L and R out, as a handheld) */
 	now |= window_ext_buttons();
+	psn_slot_word(&now);
 	static int tr = -1; if (tr < 0) tr = getenv("RECOMP_PSN_L_TRACE") != 0;
 	static uint32_t last;
 	if (tr && (now ^ last) & 0x306) fprintf(stderr, "    psn cursor pad: %#x -> %#x (cursor %s, use %s, radar %s, view %s; frame %llu)\n", was & 0x306, now & 0x306,
 	        now & 0x100 ? "down" : "up", now & 0x200 ? "down" : "up", now & 2 ? "down" : "up", now & 4 ? "down" : "up", (unsigned long long)display_frames());
 	last = now; c->r[reg] = now;
 }
-static void psn_cursor_frame(void) { window_item_cursor_offered = 1; window_ext_offered = 1; }
+static void psn_cursor_frame(void) { window_item_cursor_offered = 1; window_ext_offered = 1; window_slot_direct = 1; }
 void recomp_hook_psn_buttons_check(Cpu *c) {
 	if (psn_trace_id != ~0u && c->r[14] == 0x8196b5ddu && c->r[1]) {   /* each action's button list once: count byte, then words */
 		static uint32_t done[64]; static int nd; const uint32_t key = psn_trace_id << 24 ^ c->r[1]; int i;

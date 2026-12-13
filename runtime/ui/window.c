@@ -164,6 +164,13 @@ enum { KB_SLOTS = 10 };   /* (the slot keys last, the item cursor's key just bef
  * the Controls page doesn't list the slot keys. */
 int (*window_slot_pos)(int slot, int *x, int *y);
 static volatile int slot_tap_x, slot_tap_y; static volatile uint64_t slot_tap_until;   /* a slot key's tap: down until then (ns) */
+/* A game whose hooks use a slot themselves, without a touch (Phantasy Star Nova: hooks.c psn_slot_use, through its PS TV
+ * path), sets window_slot_direct; a slot key is then held for as long as the key is (window_slot_held: 0..9, -1 none; one
+ * at a time), so the game sees a press and a release, and a held technique charges. window_slot_pos still says where the
+ * slot is (the key's label) and whether the game is in play. */
+int window_slot_direct;
+static volatile int slot_held = -1;
+int window_slot_held(void) { return slot_held; }
 enum { KB_N = (int)(sizeof kb_binds / sizeof kb_binds[0]), KB_ITEM_CURSOR = KB_N - KB_SLOTS - 1,
        KB_VIEW = KB_ITEM_CURSOR - 3, KB_RADAR = KB_ITEM_CURSOR - 2, KB_ITEM_USE = KB_ITEM_CURSOR - 1 };
 /* A game whose hooks read a PS TV's L2 / R2 / L3 / R3 for things it otherwise does by touch (Phantasy Star Nova:
@@ -539,6 +546,7 @@ static void gamepad_touch_release(void) {
 	cur2_on = 0; cur_used_l = cur_used_r = 0; cur_cross = cur_trig[0] = cur_trig[1] = 0; trig_touch[0] = trig_touch[1] = 0;
 	twist_pad = 0; twist_down = twist_drag;
 	ext_l2 = ext_r2 = pad_l3 = pad_r3 = 0;   /* (the PS TV extras: window_ext_buttons) */
+	slot_held = -1;   /* (a held slot key: the menu took the keyboard) */
 	mouse_rear_down = 0;
 	for (int i = 0; i < ST_FINGERS; i++) st_down[i] = 0;   /* (and the screen's fingers: the menu takes the screen) */
 }
@@ -1277,7 +1285,12 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F2) { extern void gfx_gpu_render_scale_cycle(void); gfx_gpu_render_scale_cycle(); }   /* the GPU backend's internal resolution, 1x -> 2x -> ... -> 6x, from the next frame */
 			if ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_KEY_UP) {   /* the bound keys (kb_binds) */
 				int i = kb_find(e.key.key), dn = e.type == SDL_EVENT_KEY_DOWN;
-				if (i >= KB_N - KB_SLOTS && dn && window_slot_pos) {   /* an item slot key: a 100 ms tap on the slot, when the game can take one */
+				if (i >= KB_N - KB_SLOTS && window_slot_pos && window_slot_direct) {   /* an item slot key, a game that uses its slots itself: held while the key is */
+					int x, y;
+					const int s = i - (KB_N - KB_SLOTS);
+					if (dn && slot_held < 0) { if (window_slot_pos(s, &x, &y)) slot_held = s; fprintf(stderr, "    item slot %d: %s\n", s + 1, slot_held == s ? "held" : "not now (the game isn't in play)"); }
+					else if (!dn && slot_held == s) { slot_held = -1; fprintf(stderr, "    item slot %d: let go\n", s + 1); }
+				} else if (i >= KB_N - KB_SLOTS && dn && window_slot_pos) {   /* an item slot key: a 100 ms tap on the slot, when the game can take one */
 					int x, y;
 					const int s = i - (KB_N - KB_SLOTS);
 					if (window_slot_pos(s, &x, &y)) { slot_tap_x = x; slot_tap_y = y; slot_tap_until = SDL_GetTicksNS() + 100000000ull; }
