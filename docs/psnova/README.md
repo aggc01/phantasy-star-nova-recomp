@@ -6,7 +6,7 @@ The one state file for this game. Correct it in place when a finding changes; gi
 The work plan after Beta 2 (bugs, requests, each objective's status): [roadmap.md](roadmap.md).
 
 Optional PC controls (keyboard and mouse, weapon wheel, PC HUD) from caesarnothere's PSNova PC Overhaul mod, as a
-separate client that is off by default, ships with Beta 5: [pc-overhaul.md](pc-overhaul.md) (single run: base and quest gate at 60 fps).
+separate client that is off by default: [pc-overhaul.md](pc-overhaul.md).
 
 The journey behind it (what was tried, the dead ends, the techniques and the traps): [journal-2026-11-18.md](journal-2026-11-18.md).
 Read that before debugging anything here.
