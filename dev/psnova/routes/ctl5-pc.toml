@@ -1,0 +1,50 @@
+# Controls phase 5 (notes/controls-upgrade.md): the PC keyboard and mouse layout (packs/PCSG00351/pcplay.c, window.c
+# pc_down). issue10-lock-own's way to the G-Krahda pack (input_mode = kbm, kb_layout = pc), then:
+#   7400-7440 the mouse turns the camera right (RECOMP_INPUT_MOUSE, counts the raw look takes)   7600 V (centre)
+#   7710-7800 L held (lock on, as the middle button)   7760 a wheel notch (the next target)
+#   7850 Q (back palette Square)   7950 E (back palette Triangle)   8050 Left Shift (dodge)   8150 F (talk / use: Circle)
+#   8250 R (next item palette page)   8350 G (autorun)   8450 Escape (main menu)   8520 Escape (back)
+# Run (test build): ROUTE_EXE=<worktree>/build/ctl/guest/game_host.exe python dev/psnova/route.py run ctl5-pc
+description = "phase 5: the PC keyboard and mouse layout (60 fps, 6x)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 8650
+shots = [7350, 7375, 7400, 7425, 7450, 7475, 7500, 7525, 7550, 7575, 7600, 7625, 7650, 7675, 7700, 7725, 7750, 7775, 7800, 7825, 7850, 7875, 7900, 7925, 7950, 7975, 8000, 8025, 8050, 8075, 8100, 8125, 8150, 8175, 8200, 8225, 8250, 8275, 8300, 8325, 8350, 8375, 8400, 8425, 8450, 8475, 8500, 8525, 8550, 8575, 8600, 8625, 8650]
+min_fps = 50
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+  "7710-7800:100",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "7300-7520:128,0", "7570-7690:128,0,200,128",
+]
+
+[settings]
+frame_rate = 60
+render_scale = 6
+item_cursor = "own"
+input_mode = "kbm"
+kb_layout = "pc"
+
+# The same screenshot timing as the exploration run that found the enemies (every 25 frames throughout).
+[env]
+RECOMP_SHOT = "25"
+RECOMP_SHOT_FROM = "7350"
+RECOMP_SHOT_TO = "8650"
+RECOMP_PSN_L_TRACE = "1"
+RECOMP_KEY_SCRIPT = "7600:down:V;7604:up:V;7760:wheel:1;7850:down:Q;7856:up:Q;7950:down:E;7956:up:E;8050:down:Left Shift;8056:up:Left Shift;8150:down:F;8156:up:F;8250:down:R;8256:up:R;8350:down:G;8356:up:G;8450:down:Escape;8456:up:Escape;8520:down:Escape;8526:up:Escape"
+RECOMP_INPUT_MOUSE = "7400-7440:12,0"
+RECOMP_PSN_PC_TRACE = "1"
+
+[[windows]]
+name = "phase 5 tests"
+from = 7350
+to = 8650

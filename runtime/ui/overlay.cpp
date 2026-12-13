@@ -792,6 +792,13 @@ static void page_controls(void) {
 			int v = !strcmp(cur, "own");
 			if (gl::choice(names, 2, &v)) { settings_set_str("item_cursor", ids[v]); settings_save(); }
 		}
+		if (window_ext_offered) {   /* (Phantasy Star Nova: the PC keyboard layout, window.c pc_down; packs/PCSG00351/pcplay.c) */
+			gl::row("Keyboard layout", "PC: the mouse turns the camera exactly; left / right button, Q / E (and mouse buttons 4 / 5) the four weapon actions, Left Shift dodge, F talk, middle button lock-on (the wheel switches targets, else turns the item palette's page), R next page, V centre the camera, Tab weapon wheel, G autorun, Esc menu; 1-0 the item slots, Left Ctrl the view, M the radar. In menus W A S D move, Q / E change tabs, Enter or a click confirms, Esc or a right click goes back. Classic: the keys of the earlier betas (keys for the Vita's buttons, left mouse R, right mouse L).");
+			static const char *const ids[2] = {"pc", "classic"}, *const names[2] = {"PC##kl", "Classic##kl"};
+			char cur[16]; settings_str("kb_layout", "pc", cur, sizeof cur);
+			int v = !strcmp(cur, "classic");
+			if (gl::choice(names, 2, &v)) { settings_set_str("kb_layout", ids[v]); settings_save(); }
+		}
 		if (window_ext_offered) {   /* (Phantasy Star Nova: its PS TV buttons; packs/PCSG00351/hooks.c psn_cursor_pad, window.c window_ext_buttons) */
 			gl::row("Controller layout", "Recommended: hold LB for the item palette -- Y, B, A, X, the D-pad and the stick clicks use its slots (hold to charge); RB with LB held turns its page. The left stick click switches the radar. In menus LB and RB are L and R. Classic: LB and RB hold the touch cursor, the left stick click moves the item cursor. Vita TV: the game's own layout for a PlayStation TV: LB shows and steps the item cursor, RB uses the item under it, the left stick click switches the radar. In every layout the right stick click switches the view.");
 			static const char *const ids[3] = {"recommended", "classic", "vitatv"}, *const names[3] = {"Recommended##pl", "Classic##pl", "Vita TV##pl"};

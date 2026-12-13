@@ -179,6 +179,84 @@ enum { KB_N = (int)(sizeof kb_binds / sizeof kb_binds[0]), KB_ITEM_CURSOR = KB_N
 int (*window_wheel_request)(void); void (*window_wheel_point)(float, float, int); void (*window_wheel_step)(int);
 void (*window_wheel_close)(int); int (*window_wheel_get)(WindowWheel *); int (*window_wheel_busy)(void);
 static int wheel_busy(void) { return window_wheel_busy && window_wheel_busy(); }
+/* The PC keyboard layout (controls phase 5; setting kb_layout: pc, the default, or classic -- the pad-style keys of Beta 4),
+ * for a game that offers it (window_ext_offered; Phantasy Star Nova: packs/PCSG00351/pcplay.c). While you play: the left
+ * and right mouse buttons, Q / E and mouse buttons 4 / 5 are the four weapon actions (window_game_weapons), Left Shift
+ * dodges, F talks and uses (Circle for a moment, the sticks still), the middle button locks on (L) and the wheel then
+ * steps between targets (a right-stick pulse), else turns the item palette's page; R the next page, V centres the camera,
+ * Tab holds the weapon wheel, G is autorun (Select), Escape the main menu (Start). In menus and scenes: W A S D and the
+ * arrows the D-pad, Q / E L and R, Enter confirms, Escape and the right button go back, the left button confirms, F
+ * Square, R Triangle, Tab Select. Keys and buttons it doesn't name keep their bindings (kb_binds). */
+static int pc_layout_set = 1;                 /* kb_layout (kb_reload) */
+extern int window_ext_offered; static int game_in_play(void);
+int window_pc_layout(void) { return window_ext_offered && pc_layout_set; }
+int (*window_game_target_locked)(void); int (*window_game_weapons)(unsigned); int (*window_game_dodge)(void); int (*window_game_center)(void);
+static unsigned pc_weapons;                   /* the weapon actions held (bit 0-3: front Square, front Triangle, back Square, back Triangle) */
+static uint32_t pc_bits;                      /* Vita buttons the PC layout holds now (menus' D-pad, L, R, ...; L for lock-on) */
+static volatile uint64_t pc_circle_until, pc_pulse_until; static volatile uint32_t pc_pulse_bit; static volatile int pc_stick_pulse;   /* (ns) */
+static struct { SDL_Keycode k; uint32_t bit; int weapon; uint64_t t; } pc_held[16];   /* what each key or button the layout took is holding, since when (ns) */
+static volatile uint32_t pc_late_bits; static volatile uint64_t pc_late_until;   /* a press let go within 60 ms: held on to that long, so the game sees it (a click turned into a key, a quick tap) */
+static void pc_weapons_set(unsigned m) { pc_weapons = m; if (window_game_weapons) window_game_weapons(m); }
+static void pc_pulse(uint32_t bit) { pc_pulse_bit = bit; pc_pulse_until = SDL_GetTicksNS() + 60000000ull; }   /* a 60 ms press (several game frames) */
+static uint32_t pc_confirm_bit(void) { char cb[16]; return !strcmp(settings_str("confirm_button", "circle", cb, sizeof cb), "cross") ? CROSS : CIRCLE; }
+static int pc_hold(SDL_Keycode k, uint32_t bit, int weapon) {   /* 1: taken */
+	for (int i = 0; i < 16; i++) if (!pc_held[i].k) { pc_held[i].k = k; pc_held[i].bit = bit; pc_held[i].weapon = weapon; pc_held[i].t = SDL_GetTicksNS(); pc_bits |= bit; if (weapon >= 0) pc_weapons_set(pc_weapons | 1u << weapon); return 1; }
+	return 0;
+}
+static int pc_release(SDL_Keycode k) {   /* 1: it was the layout's */
+	for (int i = 0; i < 16; i++) if (pc_held[i].k == k) {
+		if (pc_held[i].bit && SDL_GetTicksNS() - pc_held[i].t < 60000000ull) { pc_late_bits |= pc_held[i].bit; pc_late_until = pc_held[i].t + 60000000ull; }
+		pc_bits &= ~pc_held[i].bit; if (pc_held[i].weapon >= 0) pc_weapons_set(pc_weapons & ~(1u << pc_held[i].weapon));
+		pc_held[i].k = 0; return 1;
+	}
+	return 0;
+}
+static void pc_release_all(void) { for (int i = 0; i < 16; i++) pc_held[i].k = 0; pc_bits = 0; if (pc_weapons) pc_weapons_set(0); }
+/* a key or mouse button down with the PC layout (mouse buttons as keycodes 0x40000000 + button): 1 when the layout took it */
+static int pc_down(SDL_Keycode k) {
+	const int play = game_in_play();
+	if (play) switch (k) {
+	case SDLK_Q: return pc_hold(k, 0, 2);
+	case SDLK_E: return pc_hold(k, 0, 3);
+	case 0x40000000 + SDL_BUTTON_LEFT: return pc_hold(k, 0, 0);
+	case 0x40000000 + SDL_BUTTON_RIGHT: return pc_hold(k, 0, 1);
+	case 0x40000000 + SDL_BUTTON_X1: return pc_hold(k, 0, 2);
+	case 0x40000000 + SDL_BUTTON_X2: return pc_hold(k, 0, 3);
+	case 0x40000000 + SDL_BUTTON_MIDDLE: return pc_hold(k, LTRIG, -1);   /* lock-on: the game's L (its own Toggle / Hold option) */
+	case SDLK_LSHIFT: if (window_game_dodge) window_game_dodge(); return pc_hold(k, 0, -1);
+	case SDLK_F: pc_circle_until = SDL_GetTicksNS() + 50000000ull; return pc_hold(k, 0, -1);
+	case SDLK_V: if (window_game_center) window_game_center(); return pc_hold(k, 0, -1);
+	case SDLK_R: pc_pulse(RIGHT); return pc_hold(k, 0, -1);
+	case SDLK_G: return pc_hold(k, SELECT, -1);
+	case SDLK_ESCAPE: return pc_hold(k, START, -1);
+	case SDLK_TAB: if (window_wheel_request && !wheel_busy()) window_wheel_request(); return pc_hold(k, 0, -2);
+	default: return 0;
+	}
+	switch (k) {   /* menus and scenes */
+	case SDLK_W: case SDLK_UP: return pc_hold(k, UP, -1);
+	case SDLK_S: case SDLK_DOWN: return pc_hold(k, DOWN, -1);
+	case SDLK_A: case SDLK_LEFT: return pc_hold(k, LEFT, -1);
+	case SDLK_D: case SDLK_RIGHT: return pc_hold(k, RIGHT, -1);
+	case SDLK_Q: return pc_hold(k, LTRIG, -1);
+	case SDLK_E: return pc_hold(k, RTRIG, -1);
+	case SDLK_RETURN: case SDLK_KP_ENTER: case 0x40000000 + SDL_BUTTON_LEFT: return pc_hold(k, pc_confirm_bit(), -1);
+	case SDLK_ESCAPE: case 0x40000000 + SDL_BUTTON_RIGHT: return pc_hold(k, pc_confirm_bit() == CIRCLE ? CROSS : CIRCLE, -1);
+	case SDLK_F: return pc_hold(k, SQUARE, -1);
+	case SDLK_R: return pc_hold(k, TRIANGLE, -1);
+	case SDLK_TAB: return pc_hold(k, SELECT, -1);
+	default: return 0;
+	}
+}
+static int pc_up(SDL_Keycode k) {
+	for (int i = 0; i < 16; i++) if (pc_held[i].k == k && pc_held[i].weapon == -2) { if (wheel_busy()) window_wheel_close(1); break; }   /* (Tab let go: the wheel equips) */
+	return pc_release(k);
+}
+/* the mouse wheel with the PC layout, while you play: locked on, the next / previous target; else the item palette's page */
+static void pc_wheel(float y) {
+	if (!game_in_play() || y == 0) return;
+	if (window_game_target_locked && window_game_target_locked()) { pc_stick_pulse = y > 0 ? 1 : -1; pc_pulse_until = SDL_GetTicksNS() + 50000000ull; pc_pulse_bit = 0; }
+	else pc_pulse(y > 0 ? RIGHT : LEFT);
+}
 /* A game whose hooks read a PS TV's L2 / R2 / L3 / R3 for things it otherwise does by touch (Phantasy Star Nova:
  * packs/PCSG00351/hooks.c psn_cursor_pad) sets window_ext_offered; the Controls page then lists the view, radar and item-use
  * keys and offers "pad_layout": classic (the default: the other shoulder pair holds the touch cursor, L3 the item cursor)
@@ -240,6 +318,7 @@ static void kb_reload(void) {   /* the bindings from settings (at start, and whe
 		kb_binds[i].kc = k != SDLK_UNKNOWN ? k : SDL_GetKeyFromName(kb_binds[i].def);
 	}
 	char sb[16]; shoulders_swapped = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
+	char kl[16]; pc_layout_set = strcmp(settings_str("kb_layout", "pc", kl, sizeof kl), "classic") != 0;
 	char pl[16]; settings_str("pad_layout", "recommended", pl, sizeof pl); pad_layout = !strcmp(pl, "classic") ? 0 : !strcmp(pl, "vitatv") ? 1 : 2;
 }
 int window_kb_count(void) { return window_slot_pos ? KB_N : window_item_cursor_offered ? KB_N - KB_SLOTS : window_ext_offered ? KB_ITEM_CURSOR : KB_WHEEL; }   /* (the game's own keys last: listed for a game that has them) */
@@ -580,6 +659,7 @@ static void gamepad_touch_release(void) {
 	ext_l2 = ext_r2 = pad_l3 = pad_r3 = 0;   /* (the PS TV extras: window_ext_buttons) */
 	layer_on = 0; layer_btn = -1; sec_mode[0] = sec_mode[1] = 0;   /* (the Recommended layout's layer) */
 	if (wheel_busy() && window_wheel_close) window_wheel_close(0);   /* (an open weapon wheel: closed, no change) */
+	pc_release_all();   /* (the PC layout's held keys) */
 	slot_held = -1;   /* (a held slot key: the menu took the keyboard) */
 	mouse_rear_down = 0;
 	for (int i = 0; i < ST_FINGERS; i++) st_down[i] = 0;   /* (and the screen's fingers: the menu takes the screen) */
@@ -652,7 +732,7 @@ static void key_script(void) {
 		unsigned long long f; char kind[8], name[32];
 		if (sscanf(p, "%llu:%7[a-z]:%31[^;]", &f, kind, name) < 3) { p = 0; break; }
 		if (display_frames() < f) break;
-		if (!strcmp(kind, "wheel")) { item_cursor_wheel(); fprintf(stderr, "    key script: frame %llu: wheel\n", (unsigned long long)display_frames()); p = strchr(p, ';'); if (p) p++; continue; }
+		if (!strcmp(kind, "wheel")) { if (window_pc_layout() && kbm_on) pc_wheel(1); else item_cursor_wheel(); fprintf(stderr, "    key script: frame %llu: wheel\n", (unsigned long long)display_frames()); p = strchr(p, ';'); if (p) p++; continue; }
 		SDL_Event ev; SDL_zero(ev);
 		ev.type = !strcmp(kind, "up") ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN; ev.key.key = SDL_GetKeyFromName(name); ev.key.down = ev.type == SDL_EVENT_KEY_DOWN;
 		SDL_PushEvent(&ev);
@@ -1053,6 +1133,14 @@ void window_input(uint32_t *b, uint8_t s[4]) {
 	if (gesture_wanted()) s[2] = s[3] = 128;   /* a gesture window: the right stick flicks a swipe (window_touch_gesture_hint) */
 	if (twist_wanted() && !kbm_on) s[0] = s[1] = s[2] = s[3] = 128;   /* a twist: the sticks are its fingers (window_touch_twist_hint) */
 	if (tilt_section && (kbm_on || !pad_gyro)) s[0] = 128;   /* a tilt section: left/right is the tilt (A / D, a gyro-less pad's stick), not a step or a steer */
+	if (kbm_on && window_pc_layout()) {   /* the PC layout's own presses */
+		const uint64_t t = SDL_GetTicksNS();
+		*b |= pc_bits;
+		if (t < pc_late_until) *b |= pc_late_bits; else pc_late_bits = 0;
+		if (t < pc_pulse_until && pc_pulse_bit) *b |= pc_pulse_bit;
+		if (t < pc_circle_until) { *b |= CIRCLE; s[0] = s[1] = 128; }   /* (talk / use: Circle alone, not a dodge with a direction) */
+		if (window_game_target_locked && window_game_target_locked()) { s[2] = s[3] = 128; if (t < pc_pulse_until && pc_stick_pulse) s[2] = pc_stick_pulse > 0 ? 255 : 0; }   /* (locked: the mouse turns nothing; the wheel's step) */
+	}
 }
 /* a PS TV's pad (display.c: the "2" reads of port 1): the handheld's L and R are its L1 and R1, as a PS TV gives them to a
  * game that never asks; the other shoulder pair is its L2 and R2, and the stick clicks are there */
@@ -1378,6 +1466,14 @@ void window_run(void *(*fn)(void *), void *arg) {
 					continue;
 				}
 			}
+			if (window_pc_layout() && !wheel_busy() && ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_KEY_UP)) {   /* the PC layout's keys */
+				const int dn = e.type == SDL_EVENT_KEY_DOWN;
+				if (dn ? !(SDL_GetModState() & SDL_KMOD_ALT) && pc_down(e.key.key) : pc_up(e.key.key)) {
+					if (dn) { kbm_used(); kbm_auto = 1; snprintf(kbm_why, sizeof kbm_why, "the key %s", SDL_GetKeyName(e.key.key)); }
+					continue;
+				}
+			}
+			if (e.type == SDL_EVENT_KEY_UP && pc_up(e.key.key)) continue;   /* (a key the layout took, let go while the wheel was open) */
 			if ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_KEY_UP) {   /* the bound keys (kb_binds) */
 				int i = kb_find(e.key.key), dn = e.type == SDL_EVENT_KEY_DOWN;
 				if (i >= KB_N - KB_SLOTS && window_slot_pos && window_slot_direct) {   /* an item slot key, a game that uses its slots itself: held while the key is */
@@ -1463,6 +1559,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 				else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_RIGHT) window_wheel_close(0);
 				continue;
 			}
+			if (rel_on && e.type == SDL_EVENT_MOUSE_WHEEL && e.wheel.y != 0.0f && window_pc_layout()) { pc_wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y); continue; }   /* (the PC layout: targets or pages) */
 			if (rel_on && e.type == SDL_EVENT_MOUSE_WHEEL && e.wheel.y != 0.0f) { if (window_item_cursor_offered) item_cursor_wheel(); continue; }   /* captured: a notch steps the item cursor (with item_cursor = own) */
 			if (rel_on && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP)) {   /* captured: the look, and R / L */
 				if (e.type == SDL_EVENT_MOUSE_MOTION && now_us() - rel_since_us < 60000) continue;
@@ -1496,6 +1593,11 @@ void window_run(void *(*fn)(void *), void *arg) {
 					look_dx_q8 += qx; look_dy_q8 += qy;
 				} else {
 					int dn = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+					if (window_pc_layout()) {   /* the PC layout: weapon actions, lock-on (in play), confirm and back (menus) */
+						const SDL_Keycode mk = 0x40000000 + e.button.button;
+						if (dn) pc_down(mk); else pc_up(mk);
+						continue;
+					}
 					if (e.button.button == SDL_BUTTON_LEFT) { kbm_lmb = dn; if (dn) buttons |= RTRIG; else buttons &= ~RTRIG; }
 					if (e.button.button == SDL_BUTTON_RIGHT) { kbm_rmb = dn; if (dn) buttons |= LTRIG; else buttons &= ~LTRIG; }
 				}

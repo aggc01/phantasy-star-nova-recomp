@@ -21,6 +21,8 @@
 extern void (*gfx_upload_hook)(uint32_t data, uint32_t format, int width, int height);
 int window_pad_family(void);   /* window.c: -1 no controller, 0 PlayStation (or another), 1 Xbox, 2 Nintendo */
 int window_kbm_active(void);
+int psn_key_icons_wanted(void);   /* key_icons.c: the PC keyboard layout's key pictures (0: none) */
+int psn_key_icon(float (*px)[4], int w, int h, int kind, int menu);
 
 enum { CIRCLE, CROSS, SQUARE, TRIANGLE, PILL_L, PILL_R, PILL_L1, PILL_R1, PILL_L2, PILL_R2, STICK_L3, STICK_R3, KIND_N };
 typedef struct { short x, y, w, h; unsigned char kind, menu; } Icon;   /* menu: a menu picture (Circle and Cross trade places) */
@@ -36,6 +38,11 @@ static const Icon common_icons[] = {
 	{205, 354, 32, 19, PILL_L, 1}, {240, 354, 32, 19, PILL_R, 1},
 	{3, 446, 32, 19, PILL_L1, 1}, {38, 446, 32, 19, PILL_R1, 1}, {3, 467, 32, 19, PILL_L2, 1}, {38, 467, 32, 19, PILL_R2, 1},
 	{3, 396, 40, 21, STICK_L3, 1}, {3, 422, 40, 21, STICK_R3, 1},
+	/* the keyboard set only (key_icons.c): the SELECT pill (KIND_N) and the menus' small L / R tabs (KIND_N + 1..4: L, R, L lit,
+	 * R lit), the Items category strip's ends and the pair beside page numbers -- placed as PSNova PC Overhaul found them */
+	{307, 456, 62, 23, KIND_N, 1},
+	{336, 280, 12, 20, KIND_N + 3, 1}, {350, 280, 12, 20, KIND_N + 4, 1}, {364, 280, 12, 20, KIND_N + 1, 1}, {378, 280, 12, 20, KIND_N + 2, 1},
+	{523, 451, 24, 14, KIND_N + 1, 1}, {548, 451, 24, 14, KIND_N + 2, 1}, {574, 451, 24, 14, KIND_N + 1, 1}, {599, 451, 24, 14, KIND_N + 2, 1},
 };
 static const Icon field_icons[] = {
 	{425, 166, 16, 16, CIRCLE, 0}, {444, 166, 16, 16, TRIANGLE, 0}, {464, 166, 24, 14, PILL_L, 0}, {491, 166, 24, 14, PILL_R, 0},
@@ -219,9 +226,9 @@ static uint32_t sig_of(const Atlas *a, uint32_t addr) {
 }
 static int wanted_state(void) {
 	char s[16]; const char *m = settings_str("button_icons", "auto", s, sizeof s);
-	int fam = !strcmp(m, "xbox") ? 1 : !strcmp(m, "ps") ? 0 : (window_kbm_active() ? 0 : window_pad_family() == 1);
+	int fam = !strcmp(m, "xbox") ? 1 : !strcmp(m, "ps") ? 0 : (window_kbm_active() ? (psn_key_icons_wanted() ? 2 : 0) : window_pad_family() == 1);
 	char c[16]; const int swap = !strcmp(settings_str("confirm_button", "circle", c, sizeof c), "cross");
-	return fam * 2 + swap;
+	return fam * 2 + swap + (fam == 2 ? 8 * psn_key_icons_wanted() : 0);
 }
 /* the atlas's pictures as `state` wants them, written into the game's copy */
 static void apply(int ai, int state) {
@@ -233,15 +240,15 @@ static void apply(int ai, int state) {
 		uint8_t px[16][4]; bc2_decode(f->orig + 16 * (by * nbx + bx), px);
 		for (int i = 0; i < 16; i++) memcpy(img[(by * 4 + i / 4) * W + bx * 4 + i % 4], px[i], 4);
 	}
-	const int fam = state / 2, swap = state & 1;
+	const int fam = state >= 4 ? 2 : state / 2, swap = state & 1;
 	char sb[16]; const int bump = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
 	uint8_t (*src)[4] = malloc((size_t)W * H * 4); if (src) memcpy(src, img, (size_t)W * H * 4);
 	for (int i = 0; i < a->n; i++) {
 		const Icon *ic = &a->icons[i]; int kind = ic->kind;
 		if (swap && ic->menu && (kind == CIRCLE || kind == CROSS)) kind = kind == CIRCLE ? CROSS : CIRCLE;
 		const int ox = ic->x - f->bx0 * 4, oy = ic->y - f->by0 * 4;
-		if (fam == 1 && ic->w <= 64 && ic->h <= 64) {
-			draw_xbox(pic, ic->w, ic->h, kind, bump);
+		if (ic->w <= 64 && ic->h <= 64 && ((fam == 1 && kind < KIND_N) || (fam == 2 && psn_key_icon(pic, ic->w, ic->h, kind, ic->menu)))) {
+			if (fam == 1) draw_xbox(pic, ic->w, ic->h, kind, bump);
 			for (int y = 0; y < ic->h; y++) for (int x = 0; x < ic->w; x++) {
 				uint8_t *o = img[(oy + y) * W + ox + x]; const float *p = pic[y * ic->w + x];
 				for (int k = 0; k < 3; k++) o[k] = (uint8_t)lroundf(p[k]); o[3] = (uint8_t)lroundf(p[3] * 255);
