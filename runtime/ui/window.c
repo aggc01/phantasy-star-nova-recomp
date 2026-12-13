@@ -41,6 +41,7 @@
 #include "metrics.h"
 #include "settings.h"
 #include "overlay.h"
+#include "game_wheel.h"
 
 enum { SELECT = 0x1, START = 0x8, UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80, LTRIG = 0x100, RTRIG = 0x200,
        TRIANGLE = 0x1000, CIRCLE = 0x2000, CROSS = 0x4000, SQUARE = 0x8000,
@@ -148,6 +149,7 @@ static KbBind kb_binds[] = {
 	{"bind_left", "D-pad left", "Left", LEFT}, {"bind_right", "D-pad right", "Right", RIGHT},
 	/* a game that reads a PS TV's extra buttons for things it otherwise does by touch (window_ext_buttons; Phantasy Star Nova:
 	 * R3 switches the view, L3 the radar, R2 presses the item cursor's slot) */
+	{"bind_wheel", "Weapon wheel (hold, point, let go)", "T", 0},
 	{"bind_view", "Switch view (normal / over the shoulder)", "Left Ctrl", 0}, {"bind_radar", "Radar zoom", "M", 0},
 	{"bind_item_use", "Use the item under the cursor", "", 0},
 	/* a game's item cursor, when it has its own button (window_item_cursor_held; the mouse wheel does the same) */
@@ -172,7 +174,11 @@ int window_slot_direct;
 static volatile int slot_held = -1;
 int window_slot_held(void) { return slot_held; }
 enum { KB_N = (int)(sizeof kb_binds / sizeof kb_binds[0]), KB_ITEM_CURSOR = KB_N - KB_SLOTS - 1,
-       KB_VIEW = KB_ITEM_CURSOR - 3, KB_RADAR = KB_ITEM_CURSOR - 2, KB_ITEM_USE = KB_ITEM_CURSOR - 1 };
+       KB_WHEEL = KB_ITEM_CURSOR - 4, KB_VIEW = KB_ITEM_CURSOR - 3, KB_RADAR = KB_ITEM_CURSOR - 2, KB_ITEM_USE = KB_ITEM_CURSOR - 1 };
+/* a game's weapon wheel (game_wheel.h): its hooks set these; NULL, no wheel (the key is then listed with the other game keys only for a game that offers them) */
+int (*window_wheel_request)(void); void (*window_wheel_point)(float, float, int); void (*window_wheel_step)(int);
+void (*window_wheel_close)(int); int (*window_wheel_get)(WindowWheel *); int (*window_wheel_busy)(void);
+static int wheel_busy(void) { return window_wheel_busy && window_wheel_busy(); }
 /* A game whose hooks read a PS TV's L2 / R2 / L3 / R3 for things it otherwise does by touch (Phantasy Star Nova:
  * packs/PCSG00351/hooks.c psn_cursor_pad) sets window_ext_offered; the Controls page then lists the view, radar and item-use
  * keys and offers "pad_layout": classic (the default: the other shoulder pair holds the touch cursor, L3 the item cursor)
@@ -236,7 +242,7 @@ static void kb_reload(void) {   /* the bindings from settings (at start, and whe
 	char sb[16]; shoulders_swapped = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
 	char pl[16]; settings_str("pad_layout", "recommended", pl, sizeof pl); pad_layout = !strcmp(pl, "classic") ? 0 : !strcmp(pl, "vitatv") ? 1 : 2;
 }
-int window_kb_count(void) { return window_slot_pos ? KB_N : window_item_cursor_offered ? KB_N - KB_SLOTS : window_ext_offered ? KB_ITEM_CURSOR : KB_VIEW; }   /* (the game's own keys last: listed for a game that has them) */
+int window_kb_count(void) { return window_slot_pos ? KB_N : window_item_cursor_offered ? KB_N - KB_SLOTS : window_ext_offered ? KB_ITEM_CURSOR : KB_WHEEL; }   /* (the game's own keys last: listed for a game that has them) */
 int window_pad_vitatv(void) { return window_ext_offered && pad_layout == 1; }
 int window_pad_recommended(void) { return window_ext_offered && window_slot_direct && pad_layout == 2; }
 static int game_in_play(void) { int x, y; return window_slot_pos && window_slot_pos(0, &x, &y); }   /* (the game's word: its field is up, no menu) */
@@ -573,6 +579,7 @@ static void gamepad_touch_release(void) {
 	twist_pad = 0; twist_down = twist_drag;
 	ext_l2 = ext_r2 = pad_l3 = pad_r3 = 0;   /* (the PS TV extras: window_ext_buttons) */
 	layer_on = 0; layer_btn = -1; sec_mode[0] = sec_mode[1] = 0;   /* (the Recommended layout's layer) */
+	if (wheel_busy() && window_wheel_close) window_wheel_close(0);   /* (an open weapon wheel: closed, no change) */
 	slot_held = -1;   /* (a held slot key: the menu took the keyboard) */
 	mouse_rear_down = 0;
 	for (int i = 0; i < ST_FINGERS; i++) st_down[i] = 0;   /* (and the screen's fingers: the menu takes the screen) */
@@ -626,6 +633,12 @@ static void pad_script(void) {
 		unsigned long long f; char kind[8], name[32];
 		if (sscanf(p, "%llu:%7[a-z]:%31[^;]", &f, kind, name) < 3) { p = ""; break; }
 		if (display_frames() < f) break;
+		if (!strcmp(kind, "axis")) {   /* "frame:axis:rightx=-32768": a stick held there (0 centres it) */
+			char an[24]; int v = 0; const SDL_GamepadAxis ga = sscanf(name, "%23[a-z]=%d", an, &v) == 2 ? SDL_GetGamepadAxisFromString(an) : SDL_GAMEPAD_AXIS_INVALID;
+			if (ga != SDL_GAMEPAD_AXIS_INVALID) SDL_SetJoystickVirtualAxis(vj, (int)ga, (Sint16)v);
+			fprintf(stderr, "    pad script: frame %llu: axis %s\n", (unsigned long long)display_frames(), name);
+			p = strchr(p, ';'); p = p ? p + 1 : ""; continue;
+		}
 		const SDL_GamepadButton gb = SDL_GetGamepadButtonFromString(name);
 		if (gb != SDL_GAMEPAD_BUTTON_INVALID) SDL_SetJoystickVirtualButton(vj, (int)gb, !strcmp(kind, "down"));
 		fprintf(stderr, "    pad script: frame %llu: %s %s%s\n", (unsigned long long)display_frames(), kind, name, gb == SDL_GAMEPAD_BUTTON_INVALID ? " (unknown)" : "");
@@ -1081,12 +1094,13 @@ static void pad_second(SDL_Gamepad *pad, int k, int dn) {
 			if (sec_mode[k] == 1) { layer_on = 0; if (layer_btn >= 0) { slot_held = -1; layer_btn = -1; } }
 			else if (sec_mode[k] == 2) { buttons &= ~lr; if (k ? rtrig_on : ltrig_on) buttons |= lr; }
 			else if (sec_mode[k] == 3) buttons &= ~RIGHT;
+			else if (sec_mode[k] == 5 && window_wheel_close) window_wheel_close(1);   /* (the weapon wheel: let go, equip) */
 			sec_mode[k] = 0; return;
 		}
 		if (!game_in_play()) { buttons |= lr; sec_mode[k] = 2; }
 		else if (!k) { layer_on = 1; sec_mode[k] = 1; }
 		else if (layer_on) { buttons |= RIGHT; sec_mode[k] = 3; }
-		else sec_mode[k] = 4;   /* (alone, in play: nothing yet -- the weapon wheel's, phase 4) */
+		else sec_mode[k] = window_wheel_request && window_wheel_request() ? 5 : 4;   /* (alone, in play: the weapon wheel, while held) */
 		return;
 	}
 	if (k) rb_held = dn; else lb_held = dn;
@@ -1294,6 +1308,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			 * closed. Opening (or re-opening by the same gamepad combo) clears whatever buttons/touch
 			 * were down so the game never sees them as still held on resume. */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F10) { overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } }
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE && wheel_busy() && !overlay_is_open()) { window_wheel_close(0); continue; }   /* (the weapon wheel: closed, no change) */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE) { if (overlay_is_open()) overlay_close(); else overlay_bar_dismiss(); }   /* (closed: Escape hides the menu bar and its menus) */
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) { overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } }
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) pad_back = 1;
@@ -1351,6 +1366,18 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F4) { extern void gfx_gpu_fsr_toggle(void); gfx_gpu_fsr_toggle(); }   /* FSR 3.1 anti-aliasing off and on, live (RECOMP_FSR: gfx_gpu.c) */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F7) { extern void camera_light_toggle(void); camera_light_toggle(); }   /* the rear camera's lamp (camera.c: Uncharted's hold-it-to-the-light puzzles) */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F2) { extern void gfx_gpu_render_scale_cycle(void); gfx_gpu_render_scale_cycle(); }   /* the GPU backend's internal resolution, 1x -> 2x -> ... -> 6x, from the next frame */
+			if ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_KEY_UP) {   /* a game's weapon wheel: its key held, the arrows step it */
+				const int i = kb_find(e.key.key), dn = e.type == SDL_EVENT_KEY_DOWN;
+				if (i == KB_WHEEL && window_wheel_request) {
+					if (dn && !wheel_busy()) window_wheel_request(); else if (!dn && wheel_busy()) window_wheel_close(1);
+					kb_binds[i].held = dn; if (dn) { kbm_auto = 1; snprintf(kbm_why, sizeof kbm_why, "the key %s", SDL_GetKeyName(e.key.key)); }
+					continue;
+				}
+				if (wheel_busy() && (e.key.key == SDLK_LEFT || e.key.key == SDLK_RIGHT || e.key.key == SDLK_RETURN)) {
+					if (dn) { if (e.key.key == SDLK_RETURN) window_wheel_close(1); else window_wheel_step(e.key.key == SDLK_LEFT ? -1 : 1); }
+					continue;
+				}
+			}
 			if ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_KEY_UP) {   /* the bound keys (kb_binds) */
 				int i = kb_find(e.key.key), dn = e.type == SDL_EVENT_KEY_DOWN;
 				if (i >= KB_N - KB_SLOTS && window_slot_pos && window_slot_direct) {   /* an item slot key, a game that uses its slots itself: held while the key is */
@@ -1429,6 +1456,13 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (!rel_on && e.type == SDL_EVENT_MOUSE_MOTION && now_us() - rel_since_us >= 60000 &&
 			    !overlay_mouse_captured() && settings_int("mouse_look", 1) &&   /* Ignore capture-release warps. */
 			    fabsf(e.motion.xrel) + fabsf(e.motion.yrel) > 3.0f && !(SDL_GetModState() & SDL_KMOD_ALT)) { kbm_auto = 1; snprintf(kbm_why, sizeof kbm_why, "the mouse, not captured"); }
+			if (wheel_busy() && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP || e.type == SDL_EVENT_MOUSE_WHEEL)) {
+				/* a game's weapon wheel is open: the mouse points (by its motion, captured or not), the left button equips, the right one closes it */
+				if (e.type == SDL_EVENT_MOUSE_MOTION) window_wheel_point(e.motion.xrel, e.motion.yrel, 1);
+				else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) window_wheel_close(1);
+				else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_RIGHT) window_wheel_close(0);
+				continue;
+			}
 			if (rel_on && e.type == SDL_EVENT_MOUSE_WHEEL && e.wheel.y != 0.0f) { if (window_item_cursor_offered) item_cursor_wheel(); continue; }   /* captured: a notch steps the item cursor (with item_cursor = own) */
 			if (rel_on && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP)) {   /* captured: the look, and R / L */
 				if (e.type == SDL_EVENT_MOUSE_MOTION && now_us() - rel_since_us < 60000) continue;
@@ -1500,6 +1534,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 					float x = pad ? SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)(2 * k)) / 32767.5f : 0, y = pad ? SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)(2 * k + 1)) / 32767.5f : 0;
 					if (dz > 0.001f) { const float m = sqrtf(x * x + y * y); const float g = m <= dz ? 0 : (m - dz) / ((1 - dz) * m); x *= g; y *= g; }
 					x = x < -1 ? -1 : x > 1 ? 1 : x; y = y < -1 ? -1 : y > 1 ? 1 : y;
+					if (k == 1 && wheel_busy()) { if (fabsf(x) + fabsf(y) > 0.3f) window_wheel_point(x, y, 0); x = y = 0; }   /* (a weapon wheel open: the right stick points; the camera stays) */
 					sticks[2 * k] = (uint8_t)lroundf(127.5f + x * 127.5f); sticks[2 * k + 1] = (uint8_t)lroundf(127.5f + y * 127.5f);
 				}
 			}

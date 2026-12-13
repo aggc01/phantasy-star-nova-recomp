@@ -282,12 +282,14 @@ void recomp_ihook_psn_fps_dt(Cpu *c, int reg) {
 }
 void psn_icons_frame(void);   /* buttons.c */
 void psn_aspect_frame(void);  /* widescreen.c */
+void psn_wheel_frame(void);   /* wheel.c */
 void recomp_hook_psn_frame_rate(Cpu *c) {
 	(void)c;
 	psn_icons_frame();
 	psn_slot_frame();
 	psn_cursor_frame();
 	psn_aspect_frame();
+	psn_wheel_frame();
 	static int last = 30;
 	const int fps = psn_fps();
 	int want = display_frame_rate_60() ? 60 : 30;

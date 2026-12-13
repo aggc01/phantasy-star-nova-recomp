@@ -1,0 +1,46 @@
+# Controls phase 4 (notes/controls-upgrade.md): the weapon wheel (packs/PCSG00351/wheel.c). issue10-own's way into the
+# field, then (wheel_pause = 0: scripted inputs count frames, and a paused game stops them):
+#   7400 T held, 7420 Right (next set), 7440 T let go (equip it, if it holds a weapon)
+#   7600 T held, 7620 Right, 7630 Right, 7650 Left, 7670 T let go     7800 T held, 7820 Esc (closed, no change)
+#   8000 RB held on the virtual controller (Recommended), 8010 right stick right (set 3), 8040 RB let go
+#   8200 RB held, 8210 right stick up (set 1), 8240 RB let go
+# RECOMP_PSN_WHEEL_TRACE lists the sets, the opening and every equip.
+# Run (test build): ROUTE_EXE=<worktree>/build/ctl/guest/game_host.exe python dev/psnova/route.py run ctl4-wheel
+description = "phase 4: the weapon wheel, keys and controller (60 fps, 6x)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 8400
+shots = [7300, 7320, 7340, 7360, 7380, 7400, 7420, 7440, 7460, 7480, 7500, 7520, 7540, 7560, 7580, 7600, 7620, 7640, 7660, 7680, 7700, 7720, 7740, 7760, 7780, 7800, 7820, 7840, 7860, 7880, 7900, 7920, 7940, 7960, 7980, 8000, 8020, 8040, 8060, 8080, 8100, 8120, 8140, 8160, 8180, 8200, 8220, 8240, 8260, 8280, 8300, 8320, 8340, 8360, 8380, 8400]
+min_fps = 50
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+]
+
+[settings]
+frame_rate = 60
+render_scale = 6
+item_cursor = "own"
+wheel_pause = 0
+
+[env]
+RECOMP_SHOT = "20"
+RECOMP_SHOT_FROM = "7300"
+RECOMP_SHOT_TO = "8400"
+RECOMP_KEY_SCRIPT = "7400:down:T;7420:down:Right;7422:up:Right;7440:up:T;7600:down:T;7620:down:Right;7622:up:Right;7630:down:Right;7632:up:Right;7650:down:Left;7652:up:Left;7670:up:T;7800:down:T;7820:down:Escape;7822:up:Escape;7830:up:T"
+RECOMP_PAD_SCRIPT = "7900:up:a;8000:down:rightshoulder;8010:axis:rightx=32767;8040:up:rightshoulder;8045:axis:rightx=0;8200:down:rightshoulder;8210:axis:righty=-32768;8240:up:rightshoulder;8245:axis:righty=0"
+RECOMP_PSN_WHEEL_TRACE = "1"
+
+[[windows]]
+name = "phase 4 tests"
+from = 7300
+to = 8400

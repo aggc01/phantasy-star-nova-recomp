@@ -50,6 +50,7 @@
 #include "savedlg.h"
 #include "ime.h"
 #include "nova_save_display.h"
+#include "game_wheel.h"   /* a game's weapon wheel (build_wheel) */
 #include "save_backups.h"   /* the Saves page's file work (save_backups.c) */
 #include "save_import.h"    /* and its Vita save import (save_import.c) */
 #include "ui_theme.h"
@@ -262,7 +263,8 @@ int overlay_is_open(void) { return g_ctx && g_open; }
  * or Game > Pause is on, whichever lasts longer (overlay_game_paused is what display.c and window.c's
  * audio actually poll) */
 static std::atomic<bool> g_focus_paused;   /* settings "focus_pause": paused while another window has the focus (window.c's focus events) */
-static void apply_pause(void) { display_set_paused(g_open || g_paused || g_focus_paused); }
+static std::atomic<bool> g_wheel_paused;    /* a game's weapon wheel is open and pauses it (game_wheel.h; Phantasy Star Nova: packs/PCSG00351/wheel.c) */
+static void apply_pause(void) { display_set_paused(g_open || g_paused || g_focus_paused || g_wheel_paused); }
 extern "C" void overlay_focus_changed(int focused) { g_focus_paused = !focused && settings_int("focus_pause", 0) != 0; if (g_ctx) apply_pause(); }
 void overlay_open(void) { if (g_ctx) { intro_end(); g_open = true; apply_pause(); } }   /* (F10 over the touch card: it's skipped) */
 static void intro_end(void) {   /* the touch card, done or skipped: never again */
@@ -279,7 +281,8 @@ void overlay_close(void) {   /* closing the menu resumes: a Game > Pause doesn't
 }
 void overlay_toggle(void) { if (g_open) overlay_close(); else overlay_open(); }
 void overlay_set_paused(int on) { if (g_ctx) { g_paused = on != 0; apply_pause(); } }
-int overlay_game_paused(void) { return g_ctx && (g_open || g_paused); }
+int overlay_game_paused(void) { return g_ctx && (g_open || g_paused || g_wheel_paused); }
+extern "C" int overlay_wheel_pause(int on) { if (!g_ctx) return 0; g_wheel_paused = on != 0; apply_pause(); return on != 0; }
 int overlay_wants_quit(void) { return g_want_quit.exchange(false); }
 int overlay_quit_confirm(void) {   /* (window.c, on a request to close the window) 1: the card is up now; 0: it already was, or can't be: quit */
 	if (!g_ctx || !g_has_window || g_quit_card) return 0;
@@ -1430,6 +1433,40 @@ static void build_slot_labels(float hgt) {
 		dl->AddText(font, fs, ImVec2(p0.x + pad.x, p0.y + pad.y), IM_COL32(240, 240, 240, 255), name);
 	}
 }
+/* a game's weapon wheel while it is open (game_wheel.h): six sectors around the picture's centre, the set in use ringed in
+ * gold, the one pointed at in blue with its name below, the pointer a dot. The look follows PSNova PC Overhaul's wheel by
+ * caesarnothere (GPL-2.0, nova_wheel_hud.inc); names only, no weapon icons yet */
+static void build_wheel(float w, float hgt) {
+	WindowWheel ww;
+	if (!window_wheel_get || !window_wheel_get(&ww)) return;
+	ImDrawList *dl = ImGui::GetForegroundDrawList(); ImFont *font = ImGui::GetFont();
+	const ImVec2 c(w * 0.5f, hgt * 0.5f);
+	const float k = fminf(w / 960.0f, hgt / 544.0f), outer = 138.0f * k, inner = 32.0f * k, sa = 6.2831853f / 6.0f;
+	dl->AddRectFilled(ImVec2(0, 0), ImVec2(w, hgt), IM_COL32(7, 13, 22, 110));
+	dl->AddCircleFilled(c, inner, IM_COL32(12, 22, 33, 243), 40);
+	for (int i = 0; i < WHEEL_SETS; i++) {
+		const int has = ww.occupied >> i & 1, sel = ww.selected == i;
+		const float a = i * sa - 1.5707963f, a0 = a - sa * 0.5f + 0.025f, a1 = a + sa * 0.5f - 0.025f;
+		dl->PathArcTo(c, outer, a0, a1, 12); dl->PathArcTo(c, inner, a1, a0, 12);
+		dl->PathFillConcave(sel ? IM_COL32(25, 117, 155, 247) : has ? IM_COL32(20, 41, 57, 243) : IM_COL32(21, 28, 33, 223));
+		if (ww.equipped == i || sel) { dl->PathArcTo(c, outer + 1.0f, a0, a1, 12); dl->PathStroke(sel ? IM_COL32(153, 231, 255, 255) : IM_COL32(232, 183, 93, 255), ImDrawFlags_None, 2.0f * k); }
+		const float r = (inner + outer) * 0.5f, fs = 13.0f * k;
+		const ImVec2 p(c.x + cosf(a) * r, c.y + sinf(a) * r);
+		char num[4]; snprintf(num, sizeof num, "%d", i + 1);
+		const ImU32 ink = has || sel ? IM_COL32(239, 248, 255, 255) : IM_COL32(120, 132, 146, 255);
+		const ImVec2 ns = font->CalcTextSizeA(fs * 1.3f, FLT_MAX, 0.0f, num);
+		dl->AddText(font, fs * 1.3f, ImVec2(p.x - ns.x * 0.5f, p.y - ns.y), ink, num);
+		const char *name = has ? ww.name[i] : "--";
+		const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, name); const float maxw = 78.0f * k, tf = fs * fminf(1.0f, maxw / fmaxf(1.0f, ts.x));
+		const ImVec2 t2 = font->CalcTextSizeA(tf, FLT_MAX, 0.0f, name);
+		dl->AddText(font, tf, ImVec2(p.x - t2.x * 0.5f, p.y + 2.0f * k), ink, name);
+	}
+	if (ww.selected >= 0 && (ww.occupied >> ww.selected & 1)) {
+		const float fs = 17.0f * k; const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, ww.name[ww.selected]);
+		dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f, c.y + outer + 10.0f * k), IM_COL32(239, 248, 255, 255), ww.name[ww.selected]);
+	}
+	dl->AddCircleFilled(ImVec2(c.x + ww.x * 104.0f * k, c.y + ww.y * 104.0f * k), fmaxf(2.0f, 3.0f * k), IM_COL32(241, 253, 255, 255), 14);
+}
 static void build_toasts(float w, float hgt, double t) {
 	(void)hgt;
 	ImFont *font = g_menu_font ? g_menu_font : ImGui::GetFont(); const float fs = ImGui::GetFontSize() * (w >= 1000 ? 2.0f : 1.0f) * (g_menu_font ? 1.15f : 1.0f) * menu_k();   /* (the game's font; the bitmap one at integer multiples stays crisp) */
@@ -1984,6 +2021,7 @@ static void build_closed(void) {
 	toasts_take(t);
 	if (g_ntoasts) build_toasts(w, hgt, t);
 	build_slot_labels(hgt);
+	build_wheel(w, hgt);
 }
 
 /* shared by overlay_frame, overlay_marks and overlay_render_forced: builds one ImGui frame and renders
