@@ -298,7 +298,7 @@ extern "C" { int window_kb_count(void); const char *window_kb_label(int i); cons
              extern int window_item_cursor_offered; extern int window_ext_offered; }   /* (window.c: the game offers an item cursor of its own: the Controls page's row) */
 static int g_rebind = -1;   /* the Controls page's Rebind: the next key pressed goes to this action */
 extern "C" { int window_pc_count(void); const char *window_pc_label(int i); const char *window_pc_key_name(int i, int slot);
-             void window_pc_bind(int i, int slot, SDL_Keycode k); void window_pc_reset(void); }
+             void window_pc_bind(int i, int slot, SDL_Keycode k); void window_pc_reset(void); int window_pc_layout(void); }
 static int g_pc_rebind = -1, g_pc_mouse_up;   /* the PC keys' Change: action x 2 + slot; the next key or mouse button (after the click that asked) goes there */
 void overlay_process_event(const SDL_Event *event) {
 	if (!g_ctx || !g_has_window) return;
@@ -769,7 +769,8 @@ static void page_controls(void) {
 			int v = 0; for (int i = 0; i < 3; i++) if (!strcmp(cur, ids[i])) v = i;
 			if (gl::choice(names, 3, &v)) { settings_set_str("input_mode", ids[v]); settings_save(); }
 		}
-		gl::row("Mouse look", "The mouse turns the camera and aims; left button R, right button L.");
+		gl::row("Mouse look", window_pc_layout() ? "The mouse turns the camera exactly; its buttons are the PC keys' weapon actions and lock-on (PC keys below). Outside the field it is a pointer in the menus."
+		                                         : "The mouse turns the camera and aims; left button R, right button L.");
 		{ bool look = settings_int("mouse_look", 1) != 0; if (gl::toggle("ml", &look)) { settings_set_int("mouse_look", look ? 1 : 0); settings_save(); } }
 		gl::row("Mouse aim", "Direct: the game turns exactly as far as the mouse moves (games with direct aim; the others use Stick by themselves). Stick: the mouse moves the right stick. F8 switches.");
 		{ static const char *const names[2] = {"Direct##ma", "Stick##ma"}; int v = window_raw_look() ? 0 : 1; if (gl::choice(names, 2, &v)) window_set_raw_look(v == 0); }
@@ -778,7 +779,8 @@ static void page_controls(void) {
 		  if (gl::slider("##ms", &sens, 0.1f, 5.0f, "%.2f×", ImGuiSliderFlags_Logarithmic)) { settings_set_float("mouse_sens", sens); settings_save(); } }
 		gl::row("Invert vertical look");
 		{ bool inv = settings_int("mouse_invert", 0) != 0; if (gl::toggle("mi", &inv)) { settings_set_int("mouse_invert", inv ? 1 : 0); settings_save(); } }
-		gl::row("L and R buttons", "The shoulder pair that is the game's L and R (aim and fire in a shooter). The other pair holds the touch cursor, or is L2 and R2 in a PS TV layout.");
+		gl::row("L and R buttons", window_ext_offered ? "The shoulder pair that is the game's L and R. The other pair is the item palette layer and the weapon wheel (Controller layout: Recommended), L2 and R2 (Vita TV) or the touch cursor (Classic)."
+		                                              : "The shoulder pair that is the game's L and R (aim and fire in a shooter). The other pair holds the touch cursor, or is L2 and R2 in a PS TV layout.");
 		{ static const char *const names[2] = {"Triggers (L2 / R2)##sb", "Bumpers (L1 / R1)##sb"}; char cur[16]; int v = !strcmp(settings_str("shoulder_buttons", "triggers", cur, sizeof cur), "bumpers");
 		  if (gl::choice(names, 2, &v)) { settings_set_str("shoulder_buttons", v ? "bumpers" : "triggers"); settings_save(); } }
 		if (game_option("confirm_button")) {   /* (a Japanese game's menus confirm with Circle: the hooks trade its confirm and back actions) */
@@ -796,7 +798,7 @@ static void page_controls(void) {
 			if (gl::choice(names, 3, &v)) { settings_set_str("button_icons", ids[v]); settings_save(); }
 		}
 		if (window_item_cursor_offered) {   /* (Phantasy Star Nova: its L also steps a cursor down the item palette; packs/PCSG00351/hooks.c) */
-			gl::row("Item cursor", "Own button (the default): L only locks on, and the mouse wheel, the Item cursor key or a controller's left stick click moves the cursor on the item palette. With L: L does both, as the game has it.");
+			gl::row("Item cursor", "Own button (the default): L only locks on, and the Item cursor key, the mouse wheel (Classic keyboard layout) or a controller's left stick click (Classic controller layout) moves the cursor on the item palette. With L: L does both, as the game has it. The PC and Recommended layouts use the slots directly and need no cursor.");
 			static const char *const ids[2] = {"l", "own"}, *const names[2] = {"With L (the game's own)##ic", "Own button##ic"};
 			char cur[8]; settings_str("item_cursor", "own", cur, sizeof cur);
 			int v = !strcmp(cur, "own");
@@ -883,7 +885,7 @@ static void page_controls(void) {
 		}
 		if (ImGui::Button("Reset PC keys to the defaults")) { window_pc_reset(); g_pc_rebind = -1; }
 	}
-	section_label("The game's controls");
+	section_label(window_ext_offered ? "The game's controls (Classic layouts)" : "The game's controls");
 	reference_table("controls", window_controls_count, window_controls_row);
 	section_label("Shortcuts");
 	reference_table("shortcuts", shortcuts_count, shortcuts_row);

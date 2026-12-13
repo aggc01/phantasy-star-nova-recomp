@@ -114,6 +114,15 @@ the overlay for keyboard play, not yet seen on screen. Open: an item used with H
 Equip Subpalette. D1 and D2 add Nova HOOKS (`psn_action`, `psn_buttons_check`), so they need a recompile and a full
 rebuild. Write-up: `docs/psnova/controls-confirm-icons-items-2026-12-07.md` .
 
+**D3. Controls as a PC game: keyboard and mouse, controllers, the touch features on buttons.** Status (2026-12-13):
+**built** (psnova 1303eca..0519233, PC key rebinding on branch `controls`). The game's own PS TV buttons for the view
+switch, the radar and the item palette; the item slot keys use their slots directly (held, so techniques charge);
+controller layouts Recommended (LB item palette layer, RB weapon wheel) / Classic / Vita TV; a weapon wheel; a PC
+keyboard and mouse layout (mouse camera, weapon actions on the mouse); key pictures; the mouse in every menu (the
+recompiler's new PREHOOKS); PC key rebinding. Much of it adapted from caesarnothere's PSNova PC Overhaul. Open: the
+"Cursor" controller layout (issue 9), controller button rebinding, Start / Select / PS pictures for Xbox, button marks
+in tutorial text, Nintendo button pictures. Player page: `docs/psnova/controls.md`.
+
 ## E. Picture and camera (one project: they share the camera and the HUD split)
 
 **E1. Widescreen.** The F10 Widescreen row (Off, 21:9, 32:9, Window) is shared by every game and is disabled for

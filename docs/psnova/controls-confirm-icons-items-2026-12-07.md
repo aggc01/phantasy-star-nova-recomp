@@ -108,3 +108,6 @@ for both the key and the real touch: HP was full. Open:
 `d1-confirm`, `d1-pic-orig`, `d1-pic-ps`, `d1-pic-xbox`, `d2-slots`, `d2-labels` (and research ones `d1-trace`, `d1-off-*`,
 `d1-xbox`, `d1-xprompt`). Note: `base-walk.toml` has its `buttons` after `[settings]`, which TOML reads as part of the
 settings table, so that route presses nothing and never loads its save. Put `buttons` before `[settings]`.
+
+Later (2026-12-13): the controller and keyboard layouts changed (Recommended and PC are now the defaults; the item
+slot keys use their slots directly instead of a touch). The current controls are in [controls.md](controls.md).

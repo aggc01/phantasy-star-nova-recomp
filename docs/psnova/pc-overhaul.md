@@ -1,5 +1,9 @@
 # PC controls: the PSNova PC Overhaul mod (optional, off by default)
 
+> **Note (2026-12-13):** most of the mod is now built into the game ([controls.md](controls.md)), and that work changed
+> the engine lines the separate client's patch recipe looks for (packs/PCSG00351/buttons.c among them). `pc_overhaul.py
+> build` therefore stops at "expected one patch site" on this tree until its recipe is ported or the client is retired.
+
 **Credit:** the controls, HUD and patch recipe are the work of **caesarnothere**, from
 [PSNova PC Overhaul](https://github.com/caesarnothere/PSNova-PC-Overhaul) (0.1.0 beta, commit `94e0fa5`), released
 under the GNU GPL version 2. The mod credits Phantasy Star Nova Recomp and Project Nativ, which it builds on. Report

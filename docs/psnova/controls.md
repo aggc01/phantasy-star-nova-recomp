@@ -28,6 +28,11 @@ While you play:
 | Items / Equipment / Story / Status | I / P / J / K |
 | Free cursor (touch the screen with the mouse) | hold Alt |
 
+**Rebinding:** F10 > Controls > **PC keys** puts each of these actions (the weapon actions, dodge, talk, lock-on, next
+page, centre, weapon wheel, autorun, main menu, Items / Equipment / Story / Status) on any two keys or mouse buttons:
+click Change, then press the key or click the button; Backspace clears it. The item slot keys, the view and radar keys
+and the movement keys are in the Keys table above it.
+
 In menus the mouse works as on a PC: point to move the focus, click to select, right click to go back, wheel to scroll.
 The keys: W A S D or the arrows move, Q / E change tabs and pages, Enter confirms, Esc goes back, F and R are the
 screen's extra actions (shown in its help bar), Tab sorts. The game's button pictures show your keys.

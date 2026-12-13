@@ -18,3 +18,6 @@ In the loaded base scene, D-pad Up opened the weapon palette. Start opened Nova'
 
 Later (2026-12-07): Cross as the confirm button, Xbox button pictures and keys for the item slots, in
 [controls-confirm-icons-items-2026-12-07.md](controls-confirm-icons-items-2026-12-07.md).
+
+Later (2026-12-13): the controller and keyboard layouts changed (Recommended and PC are now the defaults; the item
+slot keys use their slots directly instead of a touch). The current controls are in [controls.md](controls.md).
