@@ -790,11 +790,11 @@ static void page_controls(void) {
 			if (gl::choice(names, 2, &v)) { settings_set_str("item_cursor", ids[v]); settings_save(); }
 		}
 		if (window_ext_offered) {   /* (Phantasy Star Nova: its PS TV buttons; packs/PCSG00351/hooks.c psn_cursor_pad, window.c window_ext_buttons) */
-			gl::row("Controller layout", "Classic: the other shoulder pair holds the touch cursor and the left stick click moves the item cursor. Vita TV: the game's own layout for a PlayStation TV, with no touch at all: that pair shows and steps the item cursor (left) and uses the item under it (right), the left stick click switches the radar. In both, the right stick click switches the view.");
-			static const char *const ids[2] = {"classic", "vitatv"}, *const names[2] = {"Classic##pl", "Vita TV##pl"};
-			char cur[16]; settings_str("pad_layout", "classic", cur, sizeof cur);
-			int v = !strcmp(cur, "vitatv");
-			if (gl::choice(names, 2, &v)) { settings_set_str("pad_layout", ids[v]); settings_save(); }
+			gl::row("Controller layout", "Recommended: hold LB for the item palette -- Y, B, A, X, the D-pad and the stick clicks use its slots (hold to charge); RB with LB held turns its page. The left stick click switches the radar. In menus LB and RB are L and R. Classic: LB and RB hold the touch cursor, the left stick click moves the item cursor. Vita TV: the game's own layout for a PlayStation TV: LB shows and steps the item cursor, RB uses the item under it, the left stick click switches the radar. In every layout the right stick click switches the view.");
+			static const char *const ids[3] = {"recommended", "classic", "vitatv"}, *const names[3] = {"Recommended##pl", "Classic##pl", "Vita TV##pl"};
+			char cur[16]; settings_str("pad_layout", "recommended", cur, sizeof cur);
+			int v = 0; for (int i = 0; i < 3; i++) if (!strcmp(cur, ids[i])) v = i;
+			if (gl::choice(names, 3, &v)) { settings_set_str("pad_layout", ids[v]); settings_save(); }
 		}
 		gl::row("Touch cursor speed", "Hold the shoulder pair that isn't L and R, and move a stick: the cursor is a finger on the touch screen (Cross, L or R presses). Move both sticks for two fingers.");
 		ImGui::SetNextItemWidth(-FLT_MIN); if (gl::slider("##tcs", &P.tcs, 0.25f, 3.0f, "%.2f×")) set_tcs(P.tcs);

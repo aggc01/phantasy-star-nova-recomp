@@ -1,0 +1,45 @@
+# Controls phase 3 (notes/controls-upgrade.md): the Recommended controller layout, through a virtual controller
+# (RECOMP_PAD_SCRIPT, attached at frame 100). ctl2-slots' way into the enemies (hit by 8650), then:
+#   8700 LB down, 8705-8717 Y (slot 1, the Monomate: 10 -> 9, HP up), 8725 LB up
+#   8800-8806 Y alone (Attack 2, the game's own)   8900 R3 (view: over the shoulder)   9000 R3 (back)
+#   9100 L3 (radar close-up)   9200 L3 (back)   9300 Start (main menu)   9360 LB + 9365 Y in the menu (L, then "not now")
+#   9450 B (Circle: the menu's confirm or nothing)   9500 Start (close)
+# Run (test build): ROUTE_EXE=<worktree>/build/ctl/guest/game_host.exe python dev/psnova/route.py run ctl3-pad
+description = "phase 3: the Recommended controller layout, LB layer (damage first; 60 fps, 6x)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 9600
+shots = [8650, 8660, 8670, 8680, 8690, 8700, 8710, 8720, 8730, 8740, 8750, 8760, 8770, 8780, 8790, 8800, 8810, 8820, 8830, 8840, 8850, 8860, 8870, 8880, 8890, 8900, 8925, 8950, 8975, 9000, 9025, 9050, 9075, 9100, 9125, 9150, 9175, 9200, 9225, 9250, 9275, 9300, 9325, 9350, 9375, 9400, 9425, 9450, 9475, 9500, 9525, 9550, 9575, 9600]
+min_fps = 50
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "7300-7520:128,0", "7570-7690:128,0,200,128", "7700-7900:128,0",
+]
+
+[settings]
+frame_rate = 60
+render_scale = 6
+item_cursor = "own"
+
+[env]
+RECOMP_SHOT = "5"
+RECOMP_SHOT_FROM = "8650"
+RECOMP_SHOT_TO = "9600"
+RECOMP_PSN_SLOT_TRACE = "1"
+RECOMP_PSN_L_TRACE = "1"
+RECOMP_PAD_SCRIPT = "100:up:a;8700:down:leftshoulder;8705:down:y;8717:up:y;8725:up:leftshoulder;8800:down:y;8806:up:y;8900:down:rightstick;8906:up:rightstick;9000:down:rightstick;9006:up:rightstick;9100:down:leftstick;9106:up:leftstick;9200:down:leftstick;9206:up:leftstick;9300:down:start;9306:up:start;9360:down:leftshoulder;9365:down:y;9371:up:y;9380:up:leftshoulder;9450:down:b;9456:up:b;9500:down:start;9506:up:start"
+
+[[windows]]
+name = "phase 3 tests"
+from = 8650
+to = 9600

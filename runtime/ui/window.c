@@ -179,7 +179,23 @@ enum { KB_N = (int)(sizeof kb_binds / sizeof kb_binds[0]), KB_ITEM_CURSOR = KB_N
  * or vitatv (as a PS TV plays it: that pair is L2 / R2, L3 is L3). R3 is the game's R3 in both. window_ext_buttons: those
  * four as the bindings hold them now, in the PS TV's bits (0x100 L2, 0x200 R2, 2 L3, 4 R3). */
 int window_ext_offered;
-static int pad_vitatv;                       /* pad_layout = vitatv (kb_reload) */
+static int pad_layout;                       /* pad_layout (kb_reload): 0 classic, 1 vitatv, 2 recommended (the default) */
+/* The Recommended controller layout (controls phase 3; a game that uses its slots itself, window_slot_direct): held, the
+ * other shoulder pair's left one (LB with the triggers as L and R) is the Subpalette layer -- Y, B, A, X the right column's
+ * slots 1-4, the left stick click slot 5, the D-pad left, up, right, down the bottom row's 6-9, the right stick click slot
+ * 10, each held as long as its button is (window_slot_held), and the right one of the pair the next Subpalette page
+ * (the D-pad's right, the game's own). Out of the layer L3 is the radar and R3 the view (window_ext_buttons). Out of play
+ * (menus, scenes) that pair is L and R too, so pages and tabs work on the bumpers as on the triggers. */
+static int layer_on, layer_btn = -1;          /* the layer is held; the button using a slot now (-1 none) */
+static int sec_mode[2];                       /* what each of that pair did on its press: 1 the layer, 2 L / R, 3 the next page */
+static int layer_slot(int b) {
+	switch (b) {
+	case SDL_GAMEPAD_BUTTON_NORTH: return 0; case SDL_GAMEPAD_BUTTON_EAST: return 1; case SDL_GAMEPAD_BUTTON_SOUTH: return 2;
+	case SDL_GAMEPAD_BUTTON_WEST: return 3; case SDL_GAMEPAD_BUTTON_LEFT_STICK: return 4; case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return 5;
+	case SDL_GAMEPAD_BUTTON_DPAD_UP: return 6; case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return 7; case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return 8;
+	case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return 9; default: return -1;
+	}
+}
 static volatile int ext_l2, ext_r2, pad_l3, pad_r3;   /* the controller's: the Vita TV layout's shoulder pair, its stick clicks */
 /* A game's item cursor with a button of its own (Phantasy Star Nova, issue 10: its L both locks on and steps a cursor down
  * the Subpalette; packs/PCSG00351/hooks.c psn_cursor_pad). The game's hooks set window_item_cursor_offered, and the F10
@@ -218,15 +234,17 @@ static void kb_reload(void) {   /* the bindings from settings (at start, and whe
 		kb_binds[i].kc = k != SDLK_UNKNOWN ? k : SDL_GetKeyFromName(kb_binds[i].def);
 	}
 	char sb[16]; shoulders_swapped = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
-	char pl[16]; pad_vitatv = !strcmp(settings_str("pad_layout", "classic", pl, sizeof pl), "vitatv");
+	char pl[16]; settings_str("pad_layout", "recommended", pl, sizeof pl); pad_layout = !strcmp(pl, "classic") ? 0 : !strcmp(pl, "vitatv") ? 1 : 2;
 }
 int window_kb_count(void) { return window_slot_pos ? KB_N : window_item_cursor_offered ? KB_N - KB_SLOTS : window_ext_offered ? KB_ITEM_CURSOR : KB_VIEW; }   /* (the game's own keys last: listed for a game that has them) */
-int window_pad_vitatv(void) { return window_ext_offered && pad_vitatv; }
+int window_pad_vitatv(void) { return window_ext_offered && pad_layout == 1; }
+int window_pad_recommended(void) { return window_ext_offered && window_slot_direct && pad_layout == 2; }
+static int game_in_play(void) { int x, y; return window_slot_pos && window_slot_pos(0, &x, &y); }   /* (the game's word: its field is up, no menu) */
 uint32_t window_ext_buttons(void) {
 	if (!window_ext_offered || overlay_is_open() || overlay_dialog_active()) return 0;
-	const int tv = pad_vitatv;
+	const int tv = pad_layout == 1;
 	return (ext_l2 && tv ? 0x100u : 0) | ((ext_r2 && tv) || kb_binds[KB_ITEM_USE].held ? 0x200u : 0)
-	     | ((pad_l3 && tv) || kb_binds[KB_RADAR].held ? 0x2u : 0) | (pad_r3 || kb_binds[KB_VIEW].held ? 0x4u : 0);
+	     | ((pad_l3 && pad_layout) || kb_binds[KB_RADAR].held ? 0x2u : 0) | (pad_r3 || kb_binds[KB_VIEW].held ? 0x4u : 0);
 }
 const char *window_kb_label(int i) { return i >= 0 && i < KB_N ? kb_binds[i].label : ""; }
 const char *window_kb_key_name(int i) { return i >= 0 && i < KB_N ? SDL_GetKeyName(kb_binds[i].kc) : ""; }
@@ -443,8 +461,16 @@ static void touch_to_point(int tx, int ty, float *x, float *y) {
 }
 /* an item slot's key, for the overlay to draw over the slot (window points) with the key's name: only while the keyboard is
  * in use and the game takes a tap there now (window_slot_pos) -- not in its menus or story scenes. 0: nothing to draw */
+int window_pad_family(void);
 int window_slot_label(int slot, float *x, float *y, const char **name) {
 	int tx, ty;
+	if (window_slot_pos && layer_on && !kbm_on && slot >= 0 && slot < KB_SLOTS && window_pad_recommended()) {   /* the controller's layer: its buttons */
+		static const char *const xb[10] = {"Y", "B", "A", "X", "LS", "<", "^", ">", "v", "RS"};
+		static const char *const ps[10] = {"\xe2\x96\xb3", "\xe2\x97\x8b", "\xe2\x9c\x95", "\xe2\x96\xa1", "L3", "<", "^", ">", "v", "R3"};   /* (triangle, circle, cross, square) */
+		if (!window_slot_pos(slot, &tx, &ty)) return 0;
+		touch_to_point(tx, ty, x, y); *name = (window_pad_family() == 1 ? xb : ps)[slot];
+		return 1;
+	}
 	if (!window_slot_pos || !kbm_on || slot < 0 || slot >= KB_SLOTS) return 0;
 	const SDL_Keycode k = kb_binds[KB_N - KB_SLOTS + slot].kc;
 	if (k == SDLK_UNKNOWN || !window_slot_pos(slot, &tx, &ty)) return 0;
@@ -546,6 +572,7 @@ static void gamepad_touch_release(void) {
 	cur2_on = 0; cur_used_l = cur_used_r = 0; cur_cross = cur_trig[0] = cur_trig[1] = 0; trig_touch[0] = trig_touch[1] = 0;
 	twist_pad = 0; twist_down = twist_drag;
 	ext_l2 = ext_r2 = pad_l3 = pad_r3 = 0;   /* (the PS TV extras: window_ext_buttons) */
+	layer_on = 0; layer_btn = -1; sec_mode[0] = sec_mode[1] = 0;   /* (the Recommended layout's layer) */
 	slot_held = -1;   /* (a held slot key: the menu took the keyboard) */
 	mouse_rear_down = 0;
 	for (int i = 0; i < ST_FINGERS; i++) st_down[i] = 0;   /* (and the screen's fingers: the menu takes the screen) */
@@ -578,6 +605,33 @@ static void finger_script(void) {
 /* RECOMP_KEY_SCRIPT="frame:down|up:key;..." (SDL's key names: 1, Space, Return): those key events pushed into SDL's queue at
  * those frames, as finger_script's touches -- a bound key's test in a scripted run (the item slot keys). "frame:wheel:1" is a
  * notch of the mouse wheel for the item cursor (item_cursor_wheel), as a captured mouse gives it. */
+/* RECOMP_PAD_SCRIPT="frame:down|up:button;..." (SDL's gamepad button names: a, b, x, y, back, start, leftstick, rightstick,
+ * leftshoulder, rightshoulder, dpup, dpdown, dpleft, dpright): a virtual controller, attached at the first entry, presses
+ * those buttons at those frames -- a controller's test in a scripted run, through the same events a real one sends */
+static void pad_script(void) {
+	static const char *p = (const char *)1; if (p == (const char *)1) p = getenv("RECOMP_PAD_SCRIPT");
+	static SDL_Joystick *vj;
+	extern uint64_t display_frames(void);
+	if (!p || !*p) return;
+	if (!vj) {
+		SDL_VirtualJoystickDesc d; SDL_INIT_INTERFACE(&d);
+		d.type = SDL_JOYSTICK_TYPE_GAMEPAD; d.naxes = SDL_GAMEPAD_AXIS_COUNT; d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+		d.button_mask = (Uint32)((1ull << SDL_GAMEPAD_BUTTON_COUNT) - 1); d.axis_mask = (Uint32)((1u << SDL_GAMEPAD_AXIS_COUNT) - 1); d.name = "Scripted controller";
+		const SDL_JoystickID id = SDL_AttachVirtualJoystick(&d);
+		vj = id ? SDL_OpenJoystick(id) : 0;
+		fprintf(stderr, "    pad script: virtual controller %s\n", vj ? "attached" : SDL_GetError());
+		if (!vj) { p = 0; return; }
+	}
+	while (*p) {
+		unsigned long long f; char kind[8], name[32];
+		if (sscanf(p, "%llu:%7[a-z]:%31[^;]", &f, kind, name) < 3) { p = ""; break; }
+		if (display_frames() < f) break;
+		const SDL_GamepadButton gb = SDL_GetGamepadButtonFromString(name);
+		if (gb != SDL_GAMEPAD_BUTTON_INVALID) SDL_SetJoystickVirtualButton(vj, (int)gb, !strcmp(kind, "down"));
+		fprintf(stderr, "    pad script: frame %llu: %s %s%s\n", (unsigned long long)display_frames(), kind, name, gb == SDL_GAMEPAD_BUTTON_INVALID ? " (unknown)" : "");
+		p = strchr(p, ';'); p = p ? p + 1 : "";
+	}
+}
 static void key_script(void) {
 	static const char *p = (const char *)1; if (p == (const char *)1) p = getenv("RECOMP_KEY_SCRIPT");
 	extern uint64_t display_frames(void);
@@ -1021,6 +1075,20 @@ static void pad_main(SDL_Gamepad *pad, int k, int dn) {
 static void pad_second(SDL_Gamepad *pad, int k, int dn) {
 	if (display_pstv_active()) { const uint32_t bit = k ? PAD_R2 : PAD_L2; if (dn) buttons |= bit; else buttons &= ~bit; return; }
 	if (window_pad_vitatv()) { if (k) ext_r2 = dn; else ext_l2 = dn; return; }   /* (the game's own PS TV layout: L2 / R2, no touch cursor) */
+	if (window_pad_recommended()) {   /* the Subpalette layer, the next page, or L / R out of play */
+		const uint32_t lr = k ? RTRIG : LTRIG;
+		if (!dn) {
+			if (sec_mode[k] == 1) { layer_on = 0; if (layer_btn >= 0) { slot_held = -1; layer_btn = -1; } }
+			else if (sec_mode[k] == 2) { buttons &= ~lr; if (k ? rtrig_on : ltrig_on) buttons |= lr; }
+			else if (sec_mode[k] == 3) buttons &= ~RIGHT;
+			sec_mode[k] = 0; return;
+		}
+		if (!game_in_play()) { buttons |= lr; sec_mode[k] = 2; }
+		else if (!k) { layer_on = 1; sec_mode[k] = 1; }
+		else if (layer_on) { buttons |= RIGHT; sec_mode[k] = 3; }
+		else sec_mode[k] = 4;   /* (alone, in play: nothing yet -- the weapon wheel's, phase 4) */
+		return;
+	}
 	if (k) rb_held = dn; else lb_held = dn;
 	int m = rb_held ? 2 : lb_held ? 1 : 0;
 	if (m != cur_mode) { cur_cross = cur_trig[0] = cur_trig[1] = 0; cur2_on = 0; cur_used_l = cur_used_r = 0; }   /* a cursor touch (and the split) ends with its mode */
@@ -1187,7 +1255,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 	pthread_create(&t, &at, game_main, &g);
 	for (;;) {
 		SDL_Event e;
-		finger_script(); key_script();
+		finger_script(); key_script(); pad_script();
 		while (SDL_PollEvent(&e)) {
 			/* _exit, not SDL_Quit()+exit(): the game thread is still running and may be mid-call
 			 * into SDL (audio_output, window_present) or guest code; tearing down SDL subsystems
@@ -1306,15 +1374,24 @@ void window_run(void *(*fn)(void *), void *arg) {
 				if (e.gsensor.sensor == SDL_SENSOR_ACCEL) motion_feed_accel(e.gsensor.data, e.gsensor.sensor_timestamp);
 				else if (e.gsensor.sensor == SDL_SENSOR_GYRO) motion_feed_gyro(e.gsensor.data, e.gsensor.sensor_timestamp);
 			}
-			if ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) && e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK) {
-				const int dn = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
-				pad_l3 = dn && window_pad_vitatv();                            /* the Vita TV layout: the game's L3 (window_ext_buttons) */
-				ic_pad = dn && !display_pstv_active() && !window_pad_vitatv();   /* else L3: the item cursor's own button (window_item_cursor_held) */
+			int layer_took = 0;   /* the Recommended layout's Subpalette layer (LB held): its buttons use slots, the game doesn't see them */
+			if ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) && layer_on && window_pad_recommended()) {
+				const int b = e.gbutton.button, s = layer_slot(b);
+				if (s >= 0 && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+					int x, y; layer_took = 1;
+					if (slot_held < 0 && window_slot_pos(s, &x, &y)) { slot_held = s; layer_btn = b; }
+					fprintf(stderr, "    item slot %d (controller): %s\n", s + 1, layer_btn == b ? "held" : "not now");
+				} else if (s >= 0 && layer_btn == b) { slot_held = -1; layer_btn = -1; layer_took = 1; buttons &= ~pad_bit(b); fprintf(stderr, "    item slot %d (controller): let go\n", s + 1); }
 			}
-			if ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) && e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)
+			if (!layer_took && (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) && e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK) {
+				const int dn = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+				pad_l3 = dn && (window_pad_vitatv() || window_pad_recommended());   /* Vita TV and Recommended: the game's L3, the radar (window_ext_buttons) */
+				ic_pad = dn && !display_pstv_active() && !window_pad_vitatv() && !window_pad_recommended();   /* Classic: the item cursor's own button (window_item_cursor_held) */
+			}
+			if (!layer_took && (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) && e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)
 				pad_r3 = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && window_ext_offered;   /* R3: the game's R3 (window_ext_buttons) */
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) motion_recenter();   /* R3 (the Vita has no stick clicks): the gyro's heading becomes straight ahead */
-			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+			if (!layer_took && (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP)) {
 				int dn = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN, b = e.gbutton.button;
 				if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
 					const int k = b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
