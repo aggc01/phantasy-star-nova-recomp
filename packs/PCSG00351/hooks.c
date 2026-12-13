@@ -400,6 +400,9 @@ void recomp_ihook_psn_job_idle(Cpu *c, int reg) {
  * workers' own polling fixed (the sampler: 313 of 484 samples of the busiest thread in fn_81a7859e). fn_81b1dd98
  * has about 1200 callers, so the yield goes on these two call sites only (after 0x81a785da and 0x81a7860e: the
  * barrier's two loops). RECOMP_PSN_JOB_IDLE=0 turns it off with the workers' yield.
+ * Two more job-manager spins take the same hook (2026-12-13): fn_81a78042 waits until every worker's busy flag
+ * (+0x34) is clear (its two loops, after 0x81a7806e and 0x81a78092), and fn_81a786cc, which hands a job to an idle
+ * worker, starts over when none is free (after 0x81a7877c).
  */
 #include <time.h>
 static uint64_t psn_now_us(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)(ts.tv_nsec / 1000); }
