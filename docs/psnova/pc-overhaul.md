@@ -1,43 +1,32 @@
-# PC controls: the PSNova PC Overhaul mod (optional, off by default)
+# PSNova PC Overhaul: built into the game
 
-> **Note (2026-12-13):** most of the mod is now built into the game ([controls.md](controls.md)), and that work changed
-> the engine lines the separate client's patch recipe looks for (packs/PCSG00351/buttons.c among them). `pc_overhaul.py
-> build` therefore stops at "expected one patch site" on this tree until its recipe is ported or the client is retired.
-
-**Credit:** the controls, HUD and patch recipe are the work of **caesarnothere**, from
+**Credit:** the PC controls are the work of **caesarnothere**, from
 [PSNova PC Overhaul](https://github.com/caesarnothere/PSNova-PC-Overhaul) (0.1.0 beta, commit `94e0fa5`), released
 under the GNU GPL version 2. The mod credits Phantasy Star Nova Recomp and Project Nativ, which it builds on. Report
-problems with the controls here first: the mod's author supports only its own 0.1.0 Beta 4 install.
+problems with the controls here first: the mod's author supports only their own 0.1.0 Beta 4 install.
 
-## What it adds
+Since 2026-12-13 its controls are part of the normal game: F10 > Controls > Keyboard layout: **PC** (the default with a
+keyboard). How to play with them: [controls.md](controls.md).
 
-Keyboard and mouse in the field:
-- a mouse camera (Normal and over-the-shoulder; Left Ctrl switches between them);
-- weapon actions on the left and right mouse buttons and Q/E;
-- lock-on on the middle button (the wheel switches targets);
-- the weapon wheel on Tab (the game pauses while you pick);
-- the subpalette on 1-5 and F1-F5 (R for the next page).
+| From the mod | In the game now |
+|---|---|
+| Mouse camera, weapon actions on the mouse and Q / E, lock-on on the middle button, dodge, talk, autorun | `packs/PCSG00351/pcplay.c`, `runtime/ui/window.c` (PC layout) |
+| Weapon wheel (the game pauses while you pick) | `packs/PCSG00351/wheel.c`, drawn by `runtime/ui/overlay.cpp` |
+| Key pictures in the HUD and the menus | `packs/PCSG00351/key_icons.c`, `buttons.c` |
+| The mouse in menus, shops, conversations and settings | `packs/PCSG00351/nova_menu.c` and `nova_layout.c` (copied, with its credit line), `pcmenu.c` |
+| Rebinding the keys you play with | F10 > Controls > PC keys |
 
-The mouse also works in the main menu, the base's shops and counters, conversations and settings. A PC HUD shows your
-keys, and every key can be rebound in F10 > Controls. A gamepad keeps working. It was made for single player; co-op
-and online play are untested. The full key table is in `third_party/psnova-pc-overhaul/README.md`.
+Not taken: its PC HUD (your keys drawn on the game's own art, from a `nova-hud.bin` made from your game files), F1-F5
+as second item-palette keys, and rebinding the menu keys.
 
-## How to use it
+## The separate client is retired
 
-Most of it is now **built into the normal game** (F10 > Controls > Keyboard layout: PC; see [controls.md](controls.md)): the mouse camera, the weapon actions on the mouse, the weapon wheel, the key pictures and the mouse in menus. What stays in the separate client only is its PC HUD and its rebinding of every key. The separate client below is still the mod as its author ships it.
+Until 2026-12-13 `dev/psnova/pc_overhaul.py` built the whole mod as a separate client, by applying the mod's patch
+recipe to a copy of the engine. The built-in controls changed the engine lines that recipe looks for, and the client
+gave little the game doesn't now have, so the script is gone. The last commit it can build from is `62dadf7`
+(untested there).
 
-```
-python dev/psnova/pc_overhaul.py build            (about 2 minutes; build the game once first)
-python dev/psnova/pc_overhaul.py run --import-saves
-```
+If you built and played that client, its saves and settings stay in `build/pc-overhaul/Player/`; it never wrote your
+normal saves. You can delete `build/pc-overhaul/` once you no longer need them.
 
-- `build` works only with the Japanese 1.05 game, and stops on anything else.
-- `run` keeps its own saves and settings in `build/pc-overhaul/Player/`. `--import-saves` copies your saves in once.
-  Your normal saves are never written.
-- In that client the controls stay **off** until you switch on F10 > Controls > "Nova PC profile (preview)". The
-  author's credit is shown under that row.
-
-Not tested yet: combat, the weapon wheel, the subpalette keys and every shop. If something looks wrong, compare with
-the normal game.
-
-The mod is in `third_party/psnova-pc-overhaul/` (see `SOURCE.md`, `LICENSE` and `THIRD_PARTY.md`).
+The mod's source stays in `third_party/psnova-pc-overhaul/` (`SOURCE.md`, `LICENSE`) as the origin of the code above.

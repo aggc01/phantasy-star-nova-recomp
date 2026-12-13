@@ -7,7 +7,7 @@ The work plan after Beta 2 (bugs, requests, each objective's status): [roadmap.m
 
 Controls (keyboard and mouse as a PC game, Xbox / PlayStation layouts, every touch feature on a key and a button, the
 weapon wheel, the mouse in menus): [controls.md](controls.md). Much of it adapted from caesarnothere's PSNova PC
-Overhaul, which also exists as a separate client: [pc-overhaul.md](pc-overhaul.md).
+Overhaul ([pc-overhaul.md](pc-overhaul.md): what came from it; its separate client is retired).
 
 Setup installs the game's add-ons (DLC) from your folders, ZIP or DLC PKGs, ships with 0.2.0 Beta: [setup-dlc.md](setup-dlc.md).
 
