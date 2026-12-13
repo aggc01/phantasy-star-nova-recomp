@@ -1,6 +1,56 @@
-# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.1.0 Beta 4
+# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.2.0 Beta
 
 These notes are for whoever builds and shares the release. They are not for players. The player-facing instructions are in [README.md](README.md). Delete this file from the download if you do not want to share it.
+
+## 0.2.0 Beta (13 December 2026)
+
+Feed release 6, version `0.2.0-beta`, tag `v0.2.0`, built from `psnova` at 9f27bc9. The tag goes on the commit that adds this section on top of 9f27bc9 (only this file changes). The folder was first built before the unpushed history was squashed; the tree is the same, and the folder was restamped and compared again at 9f27bc9. Not published yet.
+
+### What changed since Beta 4
+
+- Engine: graphics presets Low / Medium / High / Very high with a first-start auto-pick, and the F10 menu and every overlay screen in the game's own look (f0bd2d9..573187a); the shader-freeze fix (a14e3e9); frame pacing (b7c14c7..7f4b4ea); frame rates above 60 (67fedbc); the F1 stats (9257c0d); widescreen (261ddcf, 15ac254); UI HD and English text cuts (5c6cfd8..706c6cb); the boot notice in Noto Sans Medium (d1e64f8); the PC controls and the weapon wheel (971a890..98c76e7). The controls add PREHOOKS in the recompiler, so every install does a full rebuild.
+- Setup: it finds and installs the add-ons (DLC) next to the game files (ffa6e06); the DLC English text (c467620) is part of the text component.
+- `localization\fonts` gains `NotoSans-Medium.ttf` (the boot notice).
+- The feed carries engine, text and movies, but not Setup and not `localization\fonts`. A Beta 4 install that updates through the feed gets the game changes and the DLC English text, but no DLC install and no NotoSans-Medium (the boot notice falls back to the text font). The release notes recommend the download.
+
+### How it was built
+
+- `git -c core.autocrlf=false archive` of psnova, laid out as Beta 4 (`engine\`, `localization\`, root Setup files; the release layer without `SOURCE.md`). `source_version.txt` stamped `9f27bc9 2026-12-13`.
+- Copied from the Beta 4 folder, SHA-256 identical: `engine\python`, `engine\toolchain`, the FFmpeg files, `Play Nova.exe`, `Setup Phantasy Star Nova.exe`. `play_nova.c`, `setup_launcher.c`, `requirements.txt` and `TOOLCHAIN.md` are unchanged since ec21fc7, so the launchers were not rebuilt.
+- `release.json` release 6, version `0.2.0-beta`; `version.txt` `0.2.0-beta`.
+- Fonts: `NotoSans-ExtraCondensedMedium.ttf`, `NotoSans-Medium.ttf`, `OFL.txt`, `ATTRIBUTION.md`. No Glenth, no NovaData. `prune_release.ps1` run (nothing left to remove). Folder: 9691 files, 770 MB.
+- Compared with 9f27bc9 by git blob hash: 412 files; only `source_version.txt` (the stamp) and `release.json` (release 6) differ.
+- ZIP `Phantasy-Star-Nova-Recomp-0.2.0-beta-windows.zip`: 9690 files, 255,407,691 bytes, SHA-256 `3cdad262030be672be4e9bc42e6dee31fe2de80121a858306029319b5e689173`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
+
+### Feed release 6 (prepared, not pushed)
+
+Signed with the main key into a local folder and verified with the main public key (published 2026-12-13T20:50:30Z): `engine-c280adbdecab14b6.zip` (3,631,057 bytes), `text-f26a4220bd9388f4.zip` (1,067,663 bytes), `movies-8b070a9f5709c5ec.zip` (77,869 bytes). All 356 files in the three payloads are byte-identical to the release folder. To publish: copy the manifest, signature and the three payloads into the `update-feed` working copy, keep the old payloads, commit and push. The next release after this one is 7.
+
+### Clean install (passed)
+
+From the exact ZIP into a folder with `é` in its path, real game files, under `dev/memcap.py 40`: exit 0 after 2074 s (34.6 min), RAM peak 8.8 GB for the whole job. Setup found the 28 add-ons beside the game's folder on its own and installed them ("Add-ons installed: 28 of 28", "Add-ons in the game: 28"); the build's `fs\addcont0` matches the add-ons byte for byte.
+
+First start, on the installed build's own `game_host.exe` (dev routes with `ROUTE_EXE`, a fixed save, scripted input):
+
+- Preset auto-pick: first guess High from the GPU name (RTX 5060 Ti), then 4.66 ms GPU time a frame at 4x over 300 frames, projected Very high 8.4 ms under the 10 ms limit: Very high (6x). The field then held 60 fps (field A 60.01, worst frame 20.2 ms).
+- 6x: base-walk 60.0-60.01 fps (worst 22.8 ms), mission-field 59.92-59.99 (worst 42.6 ms, one hitch).
+- Weapon wheel by keys and controller: opens, equips set 2, closes with no change; 60.0 fps (worst 25.7 ms). PC keyboard and mouse layout: 60.01 fps (worst 23.4 ms).
+- F10 Display: the new look, Frame rate 120 offered and held at the title (frame 8.3 ms, speed 1.00x).
+- DLC: the planet map lists the DLC quests (EXP Fever, Gran Energy Rush, Wave Defense) in English.
+
+### Update from Beta 4 (passed)
+
+A copy of the Beta 4 clean install (release 5) pointed at a loopback `http://127.0.0.1` feed with `allow_loopback_http`, production keys kept, `qa` false; feed release 6 served by `python -m http.server`. The live feed was not used.
+
+- Check: "release 6 is available, 0.2.0-beta, 4.8 MB, rebuild: full".
+- Install: exit 0 after 2138 s (35.6 min); the prepared game was copied from the Beta 4 build (10.0 GB in 134 s), everything from analysis on rebuilt. No warning in the log.
+- After: highest_release 6, previous build kept, can roll back. `NovaData\Player` byte-identical before and after.
+- As designed, no add-ons are installed (the old Setup cannot), and `release.json` / `version.txt` keep Beta 4's values.
+- 6x on the updated build: base-walk 60.0-60.01 fps (worst 25.0 ms), mission-field 60.0-60.01 (worst 21.2 ms).
+
+### Not tested
+
+The live feed; Roll back after this update; the update from Beta 3 or older; Windows 10; AMD or Intel graphics; a physical controller (the controller paths ran on the virtual pad); a real ultra-wide monitor; an add-on PKG or a ZIP with add-ons (only add-on folders).
 
 ## Beta 4 (9 December 2026)
 
