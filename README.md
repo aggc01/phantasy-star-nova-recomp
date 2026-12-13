@@ -1,5 +1,7 @@
 # Phantasy Star Nova Recomp
 
+![Phantasy Star Nova Recomp 0.2.0 Beta](docs/media/0.2.0/00-banner.jpg)
+
 *Phantasy Star Nova* (PS Vita, Japan, 2014) as a native Windows game, with an English translation.
 
 It is not an emulator. Your PC translates the game's code to C once and builds a normal Windows program from it. You
@@ -10,15 +12,27 @@ bring your own copy of the game; nothing from the game is in this repository. Ba
 
 - The full game: title screen, gameplay, movies and saves.
 - English menus, dialogue, UI art and movie subtitles.
-- Up to 6× the Vita's resolution, and 60 FPS.
-- Keyboard and mouse, or an Xbox-style controller.
+- Up to 6× the Vita's resolution, 60 FPS and above, widescreen.
+- Keyboard and mouse as a PC game, or an Xbox or PlayStation controller.
 - An in-game menu (**F10**) for graphics, controls, language and saves.
 - Save backups, and import of a save from a real Vita.
 
 ## Status
 
-**0.1.0 Beta 4.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
+**0.2.0 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
 [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
+
+New in 0.2.0 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.2.0)):
+
+- PC controls: a mouse camera, weapon actions on the mouse, your keys on screen, a weapon wheel, the mouse in every
+  menu, and your own keys. Xbox and PlayStation controllers get a Recommended layout. Much of it comes from
+  caesarnothere's PSNova PC Overhaul.
+- 120, 144, 165, 240 and Unlimited FPS.
+- Widescreen: 21:9 and 32:9.
+- Sharp menus, HUD and text at 2× and up.
+- Graphics presets, picked for your PC at the first start, and a new F10 menu.
+- Setup installs the game's add-ons (DLC), and their quests are in English.
+- Fixed: a freeze of up to 80 seconds when the game loaded certain shaders.
 
 New in Beta 4:
 
@@ -65,19 +79,20 @@ More help: the [release guide](dev/psnova/release/README.md) (it is also `README
 
 ## Controls
 
-| Action | Keyboard and mouse | Controller |
+| Action | Keyboard and mouse (PC layout) | Controller (Recommended) |
 | --- | --- | --- |
-| Move | W A S D | Left stick |
-| Camera | Mouse | Right stick |
-| Confirm / Back | C / Space | B / A |
-| Square / Triangle | F / E | X / Y |
-| L / R | Q / R, or the mouse buttons | LB / RB |
-| D-pad | Arrow keys | D-pad |
-| Start / Select | Enter / Tab | Menu / View |
-| Item slots | 1 to 0 | |
-| In-game menu | F10 | |
+| Move / camera | W A S D / the mouse | left / right stick |
+| Weapon actions | left / right mouse button, Q / E | X / Y (RT switches the palette) |
+| Jump / dodge | Space / Left Shift | A / B |
+| Lock on | middle mouse button | LT |
+| Item palette | 1 to 0, R the next page | hold LB |
+| Weapon wheel | hold Tab | hold RB |
+| Talk, use | F | the game's confirm button |
+| Main menu / recomp menu | Esc / F10 | Menu / Guide |
 
-Change them in **F10 → Controls**, where you can also make Cross confirm.
+Every key and button is on the [controls page](docs/psnova/controls.md) (the game's own Button Settings can move
+the controller's face buttons). Change them in **F10 → Controls**, where you
+can also pick the earlier **Classic** layouts and make Cross confirm.
 
 ## Documentation
 

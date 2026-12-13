@@ -1,6 +1,6 @@
 # Phantasy Star Nova Recomp for Windows
 
-**0.1.0 Beta 4**
+**0.2.0 Beta**
 
 Play the Japanese PS Vita release of *Phantasy Star Nova* on a Windows PC from your own game files. You extract this release, run one setup program, and point it at your copy of the game. Setup builds the game on your PC, applies the English localization and the graphics and performance enhancements, and creates **Phantasy Star Nova.exe**.
 
@@ -72,20 +72,25 @@ Windows or your antivirus may ask about the program you just built, because it w
 
 The first launch uses English at 4× internal resolution and a 60 FPS target. It starts with a card that explains how touch input works on a PC. Press **Esc** to skip it. Press **F10** at any time to open the overlay, where you can change the controls, resolution, frame rate and language.
 
-**Keyboard and mouse** (change them in F10 → Controls)
+**Keyboard and mouse** (the **PC** layout; change any key in F10 → Controls → PC keys)
 
 | Action | Key |
 | --- | --- |
-| Start / Select | Enter / Tab |
-| Confirm (Circle) / Cancel (Cross) | C / Space |
-| Square / Triangle | F / E |
-| L / R | Q / R (or the right / left mouse button) |
 | Move | W A S D |
-| D-pad | Arrow keys |
-| Camera | Mouse |
-| Overlay | F10 |
+| Camera | the mouse |
+| Weapon actions 1 / 2 | left / right mouse button (hold to charge) |
+| Weapon actions 3 / 4 | Q / E |
+| Jump / Dodge | Space / Left Shift |
+| Talk, use | F |
+| Lock on | middle mouse button |
+| Item palette slots | 1 to 0; R the next page |
+| Weapon wheel | hold Tab, point with the mouse, let go |
+| Main menu | Esc |
+| Recomp menu | F10 |
 
-**Controller**: plug in an Xbox-style pad at any time. The default **Auto** input mode follows the device you used last, so you can swap between controller and keyboard and mouse without changing a setting. In the game, **B / Circle** confirms and **A / Cross** cancels, as in the original Japanese game. The PC save and load picker is the opposite: **A / Cross** selects and **B / Circle** goes back. The left and right triggers act as L and R. The left stick moves and the right stick looks.
+In menus the mouse points and clicks, the right button goes back, and the wheel scrolls. **Classic** in F10 → Controls is the layout of the earlier betas. Every key is in `docs\psnova\controls.md` in the source, or on the project page.
+
+**Controller**: plug in an Xbox or PlayStation pad at any time. The default **Auto** input mode follows the device you used last, so you can swap between controller and keyboard and mouse without changing a setting. In the **Recommended** layout, hold **LB** for the item palette and **RB** for the weapon wheel. **B / Circle** confirms and **A / Cross** cancels, as in the original Japanese game (F10 → Controls → Confirm button swaps them).
 
 **Character names** can be typed on the keyboard, or entered with the controller on the on-screen grid.
 

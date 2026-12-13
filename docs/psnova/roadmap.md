@@ -3,7 +3,7 @@
 What is done, what comes next, and what is only an idea. Each item keeps its ID, so a report or a release note can
 name it. Ideas and bug reports are welcome in the [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
 
-## Coming in 0.2.0 Beta
+## New in 0.2.0 Beta
 
 - **D3. Controls as a PC game.** Keyboard and mouse with a mouse camera, Xbox and PlayStation layouts, a weapon wheel,
   the touch features on keys and buttons, the mouse in every menu, and PC key rebinding. Much of it adapted from
