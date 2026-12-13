@@ -20,8 +20,7 @@ The game's own files are only read. The runtime swaps in a file from lang/<code>
 drawing instructions and the SHA-256 of each original file they apply to.
 
 The text, UI art and subtitles are drawn with Noto Sans ExtraCondensed Medium (in fonts/, SIL Open Font License), or with
-any TrueType or OpenType font passed with --font: each font gets its own size (text/font_fit.py). A copy of Glenth
-Regular, the font the layout was first made with, at fonts/glenthregular.ttf is used instead of the default.
+any TrueType or OpenType font passed with --font: each font gets its own size (text/font_fit.py).
 
 Usage: localize.py <library title folder> [--font F] [--ffmpeg F] [--force]
 """
@@ -38,10 +37,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 FONT_NAME = 'NotoSans-ExtraCondensedMedium.ttf'   # shipped with the pack (fonts/OFL.txt)
-GLENTH = HERE / 'fonts' / 'glenthregular.ttf'      # your own copy, if you added one: it stays the default
-DEFAULT_FONT = GLENTH if GLENTH.is_file() else HERE / 'fonts' / FONT_NAME
-# the Glenth Regular 1.004 TrueType file the English layout was checked with; another Glenth build works, spacing may differ
-GLENTH_SHA256 ='eb9bf6e6c482e82307a6b505c58a3e70499c137dfddb98c7a53fc404d3745e0f'
+DEFAULT_FONT = HERE / 'fonts' / FONT_NAME
 
 BASE, MOVIE, PATCH = 'NOVA_FileList_Vita.cpk', 'NOVA_FileList_Vita_movie.cpk', 'NOVA_FileList_Vita_patch.cpk'
 # the unmodified Japanese 1.00 game and 1.05 update archives the recipes were made from
@@ -98,9 +94,6 @@ def check_font(font):
         raise Stop(f'{font} cannot be opened as a font') from error
     digest = file_hash(font)
     print(f'English font: {family} {style} ({font.name})', flush=True)
-    if family.lower() == 'glenth' and digest != GLENTH_SHA256:
-        print(f'Note: {font.name} is not the Glenth Regular 1.004 file the English layout was checked with; '
-              'text spacing may differ slightly.', flush=True)
     return digest
 
 

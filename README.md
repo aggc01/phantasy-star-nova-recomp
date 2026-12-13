@@ -93,6 +93,5 @@ GPL version 2 or later, like Project Nativ: see [LICENSE](LICENSE). Third-party 
 
 - Built on [Project Nativ](https://github.com/TheLostPantheon/nativ) ([support it on Ko-fi](https://ko-fi.com/kingtorro)).
 - The English text started from Arks-Layer's fan translation and was revised and extended here.
-- Font: Noto Sans ExtraCondensed Medium by the Noto Project Authors (SIL Open Font License). The layout was first made
-  with Glenth Regular by OWPictures.
+- Font: Noto Sans ExtraCondensed Medium by the Noto Project Authors (SIL Open Font License).
 - Movie subtitles are encoded with [FFmpeg](https://ffmpeg.org/) (Gyan Doshi's Windows build).

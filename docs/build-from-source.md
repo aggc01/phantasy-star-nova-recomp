@@ -108,8 +108,6 @@ want another font:
   `vitarecomp localize PCSG00351 --font "C:\path\to\font.ttf"`.
 - To see first how a font fits, after step 5: `.\.venv\Scripts\python.exe packs\PCSG00351\english\check_font.py
   "C:\path\to\font.ttf" dump\decrypted\PCSG00351`. It writes a report and preview pictures to a `font-check-…` folder.
-- If you have Glenth Regular, the font the English layout was first made with, copy `glenthregular.ttf` into
-  `packs\PCSG00351\english\fonts\`. It is then used instead of Noto. Git never uploads it.
 
 ### 5. Add your game
 

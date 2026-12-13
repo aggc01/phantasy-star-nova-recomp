@@ -154,18 +154,61 @@ def build_opening(ffmpeg, font, source, output, recipe):
     encode(ffmpeg, source, output, recipe['frames'], captions.apply)
 
 
+def wrap_words(font, size, text, width):
+    """greedy word wrap of text to lines no wider than width pixels at this font size"""
+    from PIL import ImageFont
+    face = ImageFont.truetype(str(font), size, layout_engine=ImageFont.Layout.BASIC)
+    lines, line = [], ''
+    for word in text.split():
+        trial = f'{line} {word}' if line else word
+        if line and face.getlength(trial) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    return lines + ([line] if line else [])
+
+
+def notice_rows(font, recipe):
+    """the notice's lines as (text, size, center, align): the recipe's "layout" (the Japanese original's: heading
+    centred, the body left-aligned at its margin over its four rows, each paragraph wrapped into the rows it is given,
+    the size stepped down until every paragraph fits) or, from an older recipe or for a font too wide to fit even at
+    min_size (no words are ever dropped), its fixed centred "rows" """
+    layout = recipe.get('layout')
+    body = layout and layout['body']
+    if layout:
+        width, size = body['right'] - body['left'], body['size']
+        while size >= body['min_size']:
+            wrapped = [wrap_words(font, size, para['text'], width) for para in body['paragraphs']]
+            if all(len(lines) <= para['lines'] for lines, para in zip(wrapped, body['paragraphs'])):
+                break
+            size -= 1
+        else:
+            layout = None
+    if not layout:
+        factor = font_scale(font)   # the notice's sizes were chosen for Glenth (font_fit.py)
+        return [(row['text'], scaled(row['size'], factor), row['center'], 'center') for row in recipe['rows']]
+    heading = layout['heading']
+    rows = [(heading['text'], size, heading['center'], 'center')]
+    centers = iter(body['centers'])
+    for lines, para in zip(wrapped, body['paragraphs']):
+        slots = [next(centers) for _ in range(para['lines'])]
+        rows += [(line, size, center, ('left', body['left'])) for line, center in zip(lines, slots)]
+    return rows
+
+
 def build_notice(ffmpeg, font, source, output, recipe):
     # Use fixed relative names for drawtext so spaces, apostrophes, drive letters
     # and Unicode in the release and font paths do not need FFmpeg filter escaping.
     shutil.copyfile(font, source.parent / 'font.ttf')
-    factor = font_scale(font)   # the notice's sizes were chosen for Glenth (font_fit.py)
     filters = []
-    for index, row in enumerate(recipe['rows']):
+    for index, (line, size, center, align) in enumerate(notice_rows(font, recipe)):
         text = f'line{index}.txt'
-        (source.parent / text).write_text(row['text'], encoding='utf-8')
+        (source.parent / text).write_text(line, encoding='utf-8')
+        x = '(w-text_w)/2' if align == 'center' else str(align[1])
         filters.append(
-            f'drawtext=fontfile=font.ttf:textfile={text}:text_shaping=1:fontsize={scaled(row["size"], factor)}:'
-            f'fontcolor=white:x=(w-text_w)/2:y={row["center"]}-(ascent-descent)/2',
+            f'drawtext=fontfile=font.ttf:textfile={text}:text_shaping=1:fontsize={size}:'
+            f'fontcolor=white:x={x}:y={center}-(ascent-descent)/2',
         )
     frames = recipe['frames']
     filters.extend(['fade=t=in:s=0:n=30', f'fade=t=out:s={frames - 30}:n=30', 'format=yuv420p'])

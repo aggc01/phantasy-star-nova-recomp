@@ -35,7 +35,7 @@ The English font comes with the release: **Noto Sans ExtraCondensed Medium** (SI
 1. **Extract** the whole release to a folder you can write to, such as `C:\Games\Phantasy Star Nova`. Do not run setup from inside the zip.
 2. Open **Setup Phantasy Star Nova.exe**.
 3. Choose your game files (see the table below), your **Game license**, and `PSVUPDAT.PUP`.
-4. **English font (optional).** Leave it empty for the included font. **Use Segoe UI** picks Windows' own font, and **Browse…** takes any `.ttf` or `.otf`. Each font gets its own size, so the text fits the game's boxes. If you copied Glenth Regular (`glenthregular.ttf`) into `localization\fonts` for an earlier release, it stays your font.
+4. **English font (optional).** Leave it empty for the included font. **Use Segoe UI** picks Windows' own font, and **Browse…** takes any `.ttf` or `.otf`. Each font gets its own size, so the text fits the game's boxes.
 5. Click **Build and install** and leave the window open. Setup reads the package headers first, before it builds anything. If a package is the wrong game or version, damaged, or missing, or if the license does not match, it stops and names the file. Each stage is listed as it runs.
 6. When setup says it is complete, click **Play**, or open **Phantasy Star Nova.exe** from the release folder. Use that file from now on.
 

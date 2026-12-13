@@ -34,14 +34,10 @@ FFMPEG = ENGINE / "release/ffmpeg.exe"
 ENGINE_SOURCES = U.ENGINE_DIRS
 # The English font: Noto Sans ExtraCondensed Medium, shipped in localization\fonts (SIL Open Font License, OFL.txt beside
 # it). Any TrueType or OpenType font works: the builders give each font its own size (localization\text\font_fit.py).
-# A Glenth Regular file a player copied into localization\fonts for an earlier release stays their default.
 FONT_NAME = "NotoSans-ExtraCondensedMedium.ttf"
-GLENTH = LOCALIZATION / "fonts" / "glenthregular.ttf"
-DEFAULT_FONT = GLENTH if GLENTH.is_file() else LOCALIZATION / "fonts" / FONT_NAME
+DEFAULT_FONT = LOCALIZATION / "fonts" / FONT_NAME
 WINDOWS_FONT = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "segoeui.ttf"   # the setup window's "Segoe UI" choice
 FALLBACK_FONT = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "segoeuib.ttf"   # the text builder's fallback (build_text.py)
-# The Glenth Regular 1.004 TrueType file the English layout was first made and checked with.
-GLENTH_SHA256 = "eb9bf6e6c482e82307a6b505c58a3e70499c137dfddb98c7a53fc404d3745e0f"
 SONY_FIRMWARE = "https://www.playstation.com/en-us/support/hardware/psvita/system-software/"
 PUP_SHA256 = "6ef6dc8da6db026f28647713e473486d770087a605c52a8d751bfca7478386cf"
 BASE = "NOVA_FileList_Vita.cpk"
@@ -674,9 +670,6 @@ def prepare_from_folders_or_packages(args, report, attempt, unzipped):
     family, style = check_font(font)
     font_sha = digest(font)
     report(f"English font: {family} {style} ({font.name})")
-    if family.lower() == "glenth" and font_sha != GLENTH_SHA256:
-        report(f"Note: this {family} {style} file is not the Glenth Regular 1.004 TrueType file the English layout was "
-               "checked with. Setup will continue, but text spacing may differ slightly.")
 
     attempt.stage("fingerprinting the inputs")
     inputs = hashlib.sha256()

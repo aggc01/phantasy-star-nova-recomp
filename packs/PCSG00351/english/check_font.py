@@ -48,9 +48,13 @@ def subtitle_fit(font):
                 smaller.append((used.size, text))
         except ValueError:
             failed.append(text)
-    notice = [(row['text'], ImageFont.truetype(str(font), font_fit.scaled(row['size'], factor)).getlength(row['text']))
-              for row in recipes['notice']['rows']]
-    return subtitles.SIZE, len(cues), smaller, failed, [(t, w) for t, w in notice if w > 960 - 40]
+    import build_movies   # the boot notice's own layout code: the Japanese layout, or the centred rows as a fallback
+    notice = [(text, ImageFont.truetype(str(font), size).getlength(text), size, align)
+              for text, size, _, align in build_movies.notice_rows(font, recipes['notice'])]
+    too_wide = [(t, w) for t, w, _, align in notice if w > (960 - 40 if align == 'center' else 860 - align[1])]
+    layout = (f'the Japanese layout at {notice[-1][2]} px' if notice[-1][3] != 'center' else
+              'the older centred layout (the text does not fit the Japanese rows in this font)')
+    return subtitles.SIZE, len(cues), smaller, failed, too_wide, layout
 
 
 def menu_sheet(font, stats, path):
@@ -127,9 +131,10 @@ def main():
     report.append(f'UI labels that do not fit their box: {len(labels)} of {log.getvalue().count(" size ")}')
     report += [f'  {name}: {line}' for name, line in labels]
     report.append('')
-    sub_size, cues, smaller, failed, notice = subtitle_fit(font)
+    sub_size, cues, smaller, failed, notice, notice_layout = subtitle_fit(font)
     report.append(f'Movie subtitles: {sub_size} px; {len(smaller)} of {cues} cues drawn smaller, {len(failed)} do not fit')
     report += [f'  does not fit: {t!r}' for t in failed]
+    report.append(f'Boot notice: {notice_layout}')
     report += [f'  boot notice line too wide ({w:.0f} px): {t!r}' for t, w in notice]
     report.append('')
 
