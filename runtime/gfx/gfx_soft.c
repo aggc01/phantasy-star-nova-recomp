@@ -2492,9 +2492,23 @@ static void shot(uint32_t base, uint32_t w, uint32_t h, uint32_t pitch) {
 	char name[64]; snprintf(name, sizeof name, "shot_%05llu.ppm", (unsigned long long)frame);
 	FILE *f = fopen(name, "wb");
 	if (!f) return;
+	setvbuf(f, NULL, _IOFBF, 65536);
 	fprintf(f, "P6\n%u %u\n255\n", w, h);
-	for (uint32_t y = 0; y < h; y++)
-		for (uint32_t x = 0; x < w; x++) { uint32_t p = RD32(base + 4 * (y * pitch + x)); uint8_t rgb[3] = {p, p >> 8, p >> 16}; fwrite(rgb, 1, 3, f); }
+	/* A capture runs on the display thread. Pack the pixels in chunks so
+	 * a 960x544 shot needs 544 writes instead of over half a million. */
+	enum { CHUNK = 1024 };
+	uint8_t rgb[CHUNK * 3];
+	for (uint32_t y = 0; y < h; y++) {
+		for (uint32_t x = 0; x < w; ) {
+			uint32_t n = w - x < CHUNK ? w - x : CHUNK;
+			for (uint32_t i = 0; i < n; i++) {
+				uint32_t p = RD32(base + 4 * (y * pitch + x + i));
+				rgb[3*i] = p; rgb[3*i+1] = p >> 8; rgb[3*i+2] = p >> 16;
+			}
+			fwrite(rgb, 3, n, f);
+			x += n;
+		}
+	}
 	fclose(f);
 }
 static int shot_window(void) { return (long)frame >= shot_from && (shot_to < 0 || (long)frame <= shot_to); }
