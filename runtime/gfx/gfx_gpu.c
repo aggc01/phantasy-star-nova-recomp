@@ -4755,6 +4755,21 @@ int gfx_gpu_hud_touch_map(float xw, float yw, float *xn) {   /* 1: (xw, yw), NDC
 	pthread_mutex_unlock(&hud_touch_mx);
 	return hit;
 }
+/* a menu on screen (RECOMP_HUD_MENU_AREA=<NDC area>, a game's RUN_ENV): a HUD group at least that big (the screen is 4) is
+ * a menu panel, and while one is up every HUD group is placed in one centred 16:9 frame, so the menu keeps its own layout.
+ * Anchored by edges instead, Nova's Player menu came apart at 32:9: its panels at the left edge, its list in the middle,
+ * three of its four bottom tabs at the right edge (issue 4, 2026-12-14). A frame's flushes and the frame after the last
+ * one with a panel count (hud_menu_present): the tabs drawn in another flush than the panel, and the frame the menu
+ * closes, keep the same placement. */
+static int hud_menu_cur, hud_menu_prev;
+static float hud_menu_area(void) { static float v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_MENU_AREA"); v = e && *e ? (float)atof(e) : 0; } return v; }
+/* markers that follow the world (RECOMP_HUD_MARKER_H=<NDC height>, a game's RUN_ENV): a HUD group shorter than that is a
+ * marker -- Nova's name tags, a plate 0.041 tall and its name, which the game places with its widened camera -- and keeps
+ * its own centre, never an edge. Taken for an edge group (near a side of the screen, or beside an edge panel), a tag was
+ * pinned to that edge and slid off its character at 32:9 (issue 4). Nova's fixed panels are all taller (0.06 and up).
+ * By motion instead (a tag moves, a panel stands still) it failed: Nova's panels slide in after a menu closes. */
+static float hud_marker_h(void) { static float v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_MARKER_H"); v = e && *e ? (float)atof(e) : 0; } return v; }
+static void hud_menu_present(void) { hud_menu_prev = hud_menu_cur; hud_menu_cur = 0; }
 static void hud_layout(void) {
 	const float k = window_aspect_widen();
 	int idx[256], n = 0;
@@ -4801,14 +4816,18 @@ static void hud_layout(void) {
 			if (beside || above) { edge[a] = edge[c]; changed = 1; break; }
 		}
 	}
+	if (hud_menu_area() > 0 && scene_hud) for (int a = 0; a < n; a++) if (par[a] == a && (g[a][1] - g[a][0]) * (g[a][3] - g[a][2]) >= hud_menu_area()) hud_menu_cur = 1;
+	const int menu = hud_menu_area() > 0 && (hud_menu_cur || hud_menu_prev);
+	int marker[256] = {0};
+	if (hud_marker_h() > 0) for (int a = 0; a < n; a++) if (par[a] == a) marker[a] = g[a][3] - g[a][2] < hud_marker_h();
 	for (int a = 0; a < n; a++) if (par[a] == a) {
 		const float cx = 0.5f * (g[a][0] + g[a][1]), w = g[a][1] - g[a][0];
-		anc[a] = edge[a] ? (hud_mode_cur == 1 ? 0.0f : (float)edge[a]) : (fabsf(cx) < 0.15f && w < 0.5f) ? 0.0f : cx;
+		anc[a] = menu ? 0.0f : marker[a] ? cx : edge[a] ? (hud_mode_cur == 1 ? 0.0f : (float)edge[a]) : (fabsf(cx) < 0.15f && w < 0.5f) ? 0.0f : cx;
 	}
 	{	static int log = -1; if (log < 0) { const char *e = getenv("RECOMP_HUD_LOG"); log = e ? atoi(e) : 0; }
 		if (log >= 2) for (int a = 0; a < n; a++) if (par[a] == a) {   /* RECOMP_HUD_LOG=2: the groups */
 			int m = 0; for (int x = 0; x < n; x++) m += par[x] == a;
-			fprintf(stderr, "    hud group %d: %d draws, x %.3f..%.3f y %.3f..%.3f, edge %d, anchor %.3f\n", a, m, g[a][0], g[a][1], g[a][2], g[a][3], edge[a], anc[a]);
+			fprintf(stderr, "    hud group %d: %d draws, x %.3f..%.3f y %.3f..%.3f, edge %d, anchor %.3f%s%s\n", a, m, g[a][0], g[a][1], g[a][2], g[a][3], edge[a], anc[a], menu ? " (menu)" : "", marker[a] ? " (marker)" : "");
 		}
 	}
 	if (scene_hud) {   /* the groups as they land, for a touch on them (gfx_gpu_hud_touch_map) */
@@ -7020,6 +7039,7 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
 	gfx_soft_present(base, width, height, pitch, format);
 	flat_next_frame();   /* (the next frame's shape: flat_on) */
 	hud_touch_present();
+	hud_menu_present();
 	{	/* RECOMP_RENDER_SCALE_SWITCH=frame:n,...: request scale n after that present -- F2 without a window, for tests */
 		static const char *sw = (const char *)1; if (sw == (const char *)1) sw = getenv("RECOMP_RENDER_SCALE_SWITCH");
 		for (const char *p = sw; p && *p; p += strcspn(p, ",") + (p[strcspn(p, ",")] != 0)) {
