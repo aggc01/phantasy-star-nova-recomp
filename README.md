@@ -111,3 +111,8 @@ GPL version 2 or later, like Project Nativ: see [LICENSE](LICENSE). Third-party 
 - The English text started from Arks-Layer's fan translation and was revised and extended here.
 - Fonts: Noto Sans ExtraCondensed Medium and Noto Sans Medium by the Noto Project Authors (SIL Open Font License).
 - Movie subtitles are encoded with [FFmpeg](https://ffmpeg.org/) (Gyan Doshi's Windows build).
+
+**Forks, reuse and launchers.** You're welcome to fork this project, reuse any part of it under the GPL, or list or
+bundle it in a launcher or catalog such as Recomp Launcher or Decomp Buddy. If you do, please credit
+*Phantasy Star Nova Recomp* by aggc01 with a link to [this repository](https://github.com/aggc01/phantasy-star-nova-recomp),
+and keep the credits above.
