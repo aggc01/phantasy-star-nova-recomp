@@ -1688,6 +1688,24 @@ int gfx_draw_clip_bounds(const GfxDraw *d, int samples, float out[6]) {
 	memcpy(out, b, sizeof b);
 	return ok;
 }
+/* where each index of a 2D draw lands (NDC x, y): its vertex program run for all of them. The number written; 0 when there are
+ * more than max, the program is beyond the interpreter, or one has w != 1 (not 2D) */
+int gfx_draw_ndc(const GfxDraw *d, float (*xy)[2], int max) {
+	const UsseProgram *vp = d->vprog ? usse_get(d->vprog) : 0;
+	if (!vp || !usse_supported(vp) || !d->count || d->count > (uint32_t)max || gfx_prim_kind(d->prim) == GFX_PRIM_POINTS) return 0;
+	const UsseVertexLayout *vl = usse_vertex_layout(vp);
+	static UsseDraw vd; UsseInst inst;   /* (static: big; the render thread's only) */
+	memset(&vd, 0, sizeof vd);
+	usse_setup_registers(vp, &vd, d->vuniforms, d->vubuf);
+	memset(&inst, 0, sizeof inst); usse_run_secondary(vp, &inst, &vd);
+	for (uint32_t k = 0; k < d->count; k++) {
+		gfx_fetch_vertex_pa(d, vl, index_at(d, k), &inst);
+		usse_run_primary(vp, &inst, &vd, (void *)d->vtex, usse_texfn);
+		if (!(fabsf(inst.o[3].f - 1.0f) < 0.001f) || !isfinite(inst.o[0].f) || !isfinite(inst.o[1].f)) return 0;
+		xy[k][0] = inst.o[0].f; xy[k][1] = inst.o[1].f;
+	}
+	return (int)d->count;
+}
 struct GfxBoundsJob {
 	const UsseProgram *vp; UsseDraw vd; GfxTexture vtex[16];
 	uint32_t *pa; int cap, nv, npa;   /* nv distinct vertices' first npa PA words */

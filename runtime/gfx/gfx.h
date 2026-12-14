@@ -268,6 +268,7 @@ void gfx_soft_use_interp(void);   /* the software path on the shader interpreter
 /* gfx_soft.c's vertex-attribute-fetch/pack (§1.11), shared with gfx_gpu.c: see its definition */
 void gfx_fetch_vertex_pa(const GfxDraw *d, const UsseVertexLayout *vl, uint32_t ix, UsseInst *inst);
 int gfx_draw_clip_bounds(const GfxDraw *d, int samples, float out[6]);
+int gfx_draw_ndc(const GfxDraw *d, float (*xy)[2], int max);   /* every index of a 2D draw's NDC position (gfx_soft.c) */
 /* the same extent over EVERY vertex of a draw of up to GFX_BOUNDS_MAX indices, in three steps so the vertex program runs can
  * go to another thread: prepare (render thread: the program, its secondary, each distinct vertex's PA words copied; 0 can't,
  * 1 run it, 2 the cached result is ready), run (any thread, the job's own copies only), result (render thread: caches it;

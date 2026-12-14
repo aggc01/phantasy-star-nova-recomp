@@ -2845,18 +2845,60 @@ hit:
 static int hud_draws(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_DRAWS"); v = !e ? 0 : !strcmp(e, "scene") ? 2 : !strcmp(e, "2d") ? 1 : 0; } return v; }
 int gfx_gpu_hud_supported(void) { return hud_draws() != 0; }
 int gfx_gpu_ui_filter_default_hd(void) { const char *d = getenv("RECOMP_UI_FILTER_DEFAULT"); return d && !strcmp(d, "hd"); }
+static int hud_windows(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_WINDOWS"); v = e && *e == '1'; } return v; }
+/* a text whose unused letters are parked far off the screen: its extent without them. Nova's "5 EXP" over a beaten enemy
+ * is one draw of ten quads, four with the text and six above the screen at y 3.1: as big as a backdrop by its extent, it was
+ * left stretched k times, or its place was taken from the middle of both. Triangles wholly beyond 1.5 don't count */
+static void hud_parked(const GfxDraw *d, float b[6]) {
+	if ((b[0] > -1.5f && b[1] < 1.5f && b[2] > -1.5f && b[3] < 1.5f) || b[0] > 1 || b[1] < -1 || b[2] > 1 || b[3] < -1 || d->prim || d->count > 384) return;
+	static float v[384][2]; float r[4] = { 1e30f, -1e30f, 1e30f, -1e30f }; int parked = 0;
+	const int n = gfx_draw_ndc(d, v, 384);
+	for (int t = 0; t + 3 <= n; t += 3) {
+		const float x0 = fminf(v[t][0], fminf(v[t + 1][0], v[t + 2][0])), x1 = fmaxf(v[t][0], fmaxf(v[t + 1][0], v[t + 2][0])), y0 = fminf(v[t][1], fminf(v[t + 1][1], v[t + 2][1])), y1 = fmaxf(v[t][1], fmaxf(v[t + 1][1], v[t + 2][1]));
+		if (x0 > 1.5f || x1 < -1.5f || y0 > 1.5f || y1 < -1.5f) { parked = 1; continue; }
+		r[0] = fminf(r[0], x0); r[1] = fmaxf(r[1], x1); r[2] = fminf(r[2], y0); r[3] = fmaxf(r[3], y1);
+	}
+	if (parked && r[0] <= r[1]) memcpy(b, r, sizeof r);
+}
 static int hud_classify(const GfxDraw *d, float out[4]) {   /* 1: a HUD draw, its NDC extent in out */
 	if (window_aspect_widen() < 1.01f || !hud_mode_cur || !hud_draws() || frame_flat) return 0;
 	uint64_t t0 = us_now(); float b[6];
 	/* (with flat frames on, a strip running off one side of the screen -- Nova's loading banner slides in from the left, its
 	 * bar -1.5..1.02 and its text -0.5..1.02 -- is HUD too, so both parts go together; a strip over both sides stays a backdrop) */
-	const int ok = gfx_draw_clip_bounds(d, 16, b), slide = ok && flat_on() && ((b[0] < -1.1f && b[1] < 1.1f) || (b[1] > 1.1f && b[0] > -1.1f));
+	const int ok = gfx_draw_clip_bounds(d, 16, b);
+	if (ok && hud_windows() && b[4] > 0.999f && b[5] < 1.001f) hud_parked(d, b);
+	const int slide = ok && flat_on() && ((b[0] < -1.1f && b[1] < 1.1f) || (b[1] > 1.1f && b[0] > -1.1f));
 	int hud = ok && (hud_draws() == 2 || (b[4] > 0.999f && b[5] < 1.001f)) && (b[1] - b[0] < 1.8f || slide) && b[3] - b[2] < 1.8f;   /* (full height: a backdrop, see above) */
 	t_hud += us_now() - t0;
 	static int log = -1; if (log < 0) log = getenv("RECOMP_HUD_LOG") != 0;
 	if (log) fprintf(stderr, "    hud: vprog %#x %u verts %s x %.3f..%.3f y %.3f..%.3f w %.3f..%.3f\n", d->vprog, d->count, !ok ? "no bounds" : hud ? "HUD" : "not HUD", b[0], b[1], b[2], b[3], b[4], b[5]);
 	if (hud) memcpy(out, b, 4 * sizeof(float));
 	return hud;
+}
+/* a window in the HUD (RECOMP_HUD_WINDOWS=1, a game's RUN_ENV): Nova cuts its minimap out by depth. First a mask, four quads
+ * over the whole screen but a hole, written to the depth buffer; then the map's panel, ground, outline and markers, tested
+ * against it, each far larger than the hole; the next draw of the HUD has its depth test off (always) and ends it. On a
+ * wide screen the mask stayed where the game had it while the map moved to the edge: part of the map showed outside its frame, and
+ * the ground, as a group bigger than a menu panel (RECOMP_HUD_MENU_AREA), took the whole HUD to the middle. So the mask
+ * and everything drawn through it are HUD with the hole as their extent: one place, moved alike, and (hud_layout's
+ * scissor) nothing beyond what was the screen's edge. 2 and the hole: a draw of a window; 0 not */
+static int hud_win; static float hud_win_b[4];
+static int hud_window(const GfxDraw *d, float out[4]) {
+	if (!hud_windows() || window_aspect_widen() < 1.01f || !hud_mode_cur || !hud_draws() || frame_flat) return 0;
+	if (d->depth_func == 7) { hud_win = 0; return 0; }
+	float b[6];
+	if (!gfx_draw_clip_bounds(d, 16, b) || !(b[4] > 0.999f && b[5] < 1.001f)) return 0;
+	if (d->depth_write && d->count >= 12 && b[0] < -0.999f && b[1] > 0.999f && b[2] < -0.999f && b[3] > 0.999f) {
+		float v[96][2], h[4] = { 1, -1, 1, -1 }; const int n = gfx_draw_ndc(d, v, 96);
+		for (int i = 0; i < n; i++) {   /* the hole: the mask's corners inside the screen */
+			if (fabsf(v[i][0]) < 0.999f) { h[0] = fminf(h[0], v[i][0]); h[1] = fmaxf(h[1], v[i][0]); }
+			if (fabsf(v[i][1]) < 0.999f) { h[2] = fminf(h[2], v[i][1]); h[3] = fmaxf(h[3], v[i][1]); }
+		}
+		if (h[0] < h[1] && h[2] < h[3]) { hud_win = 1; memcpy(hud_win_b, h, sizeof hud_win_b); }
+	}
+	if (!hud_win) return 0;
+	memcpy(out, hud_win_b, sizeof hud_win_b);
+	return 2;
 }
 /* ---- screen-space ambient occlusion (ssao.c) on a game's main 3D scene, named by its RUN_ENV: RECOMP_SSAO=<colour
  * format>:<vertex uniform buffer>:<float offset> -- the scene whose colour surface has that SceGxmColorFormat (gamma bits
@@ -3376,7 +3418,7 @@ void gfx_gpu_begin_scene(const GfxTarget *t) {
 	batch_flush("scene begun without an end");   /* normally empty: gfx_gpu_end_scene flushed (targets and depth surfaces may be evicted below) */
 	vis_complete(0);   /* visibility counters the GPU has finished: into guest memory */
 	scene_target = *t;
-	scene_hud = hud_scene(t->data); scene_disp_draws = 0;
+	scene_hud = hud_scene(t->data); scene_disp_draws = 0; hud_win = 0;
 	static int no_depth_only = -1; if (no_depth_only < 0) no_depth_only = getenv("RECOMP_GPU_NO_DEPTH_ONLY") != 0;   /* RECOMP_GPU_NO_DEPTH_ONLY=1: depth-only scenes on the software path, as before */
 	scene_entry = t->data ? get_target(t) : t->depth && t->ds_data && t->width && !no_depth_only ? scratch_target(t) : 0;
 	scene_first_draw = 1;
@@ -4824,7 +4866,8 @@ static void hud_layout(void) {
 			if (beside || above) { edge[a] = edge[c]; changed = 1; break; }
 		}
 	}
-	if (hud_menu_area() > 0 && scene_hud) for (int a = 0; a < n; a++) if (par[a] == a && (g[a][1] - g[a][0]) * (g[a][3] - g[a][2]) >= hud_menu_area()) hud_menu_cur = 1;
+	if (hud_menu_area() > 0 && scene_hud) for (int a = 0; a < n; a++) if (par[a] == a && g[a][0] < 1 && g[a][1] > -1 && g[a][2] < 1 && g[a][3] > -1   /* (on the screen; a panel sliding off counts until it is gone) */
+		&& (g[a][1] - g[a][0]) * (g[a][3] - g[a][2]) >= hud_menu_area()) hud_menu_cur = 1;
 	const int menu = hud_menu_area() > 0 && (hud_menu_cur || hud_menu_prev);
 	int marker[256] = {0};
 	if (hud_marker_h() > 0) for (int a = 0; a < n; a++) if (par[a] == a) marker[a] = g[a][3] - g[a][2] < hud_marker_h();
@@ -4850,6 +4893,10 @@ static void hud_layout(void) {
 	for (int a = 0; a < n; a++) {
 		SDL_GPUViewport *vp = &batch.d[idx[a]].vp; const float A = anc[par[a]];
 		vp->x += 0.5f * (A + 1.0f) * vp->w * (1.0f - 1.0f / k); vp->w /= k;   /* NDC A lands where it did; everything about it 1/k as wide */
+		if (batch.d[idx[a]].hud == 2) {   /* a window's draw (hud_window): its mask ends where the game's screen did */
+			SDL_Rect *sc = &batch.d[idx[a]].sc; const int x0 = (int)floorf(vp->x), x1 = (int)ceilf(vp->x + vp->w), e = sc->x + sc->w;
+			if (x0 > sc->x) sc->x = x0; sc->w = (x1 < e ? x1 : e) - sc->x; if (sc->w < 0) sc->w = 0;
+		}
 		n_hud_draws++;
 	}
 }
@@ -6566,7 +6613,8 @@ void gfx_gpu_draw(const GfxDraw *d) {
 		batch.clear_ds = ds_clear; batch.clear_z = scene_target.ds_data ? scene_target.ds_background_depth : 1.0f; batch.clear_s = scene_target.ds_data ? scene_target.ds_background_stencil : 0;
 	}
 	b->pipe = pipe; b->stencil_ref = d->stencil_ref; b->indexed = indexed; b->nsbuf = vs->nldst || vs_layout_uniform() ? 2 : 1; b->ntsb = ntsb; b->qslot = -1;
-	b->hud = scene_hud && d->viewport_set && !d->viewport_disabled && vp2.w > 0 && hud_classify(d, b->hud_b);   /* the HUD at its native shape (hud_layout, at the flush) */
+	b->hud = scene_hud && d->viewport_set && !d->viewport_disabled && vp2.w > 0 ? hud_window(d, b->hud_b) : 0;
+	if (!b->hud) b->hud = scene_hud && d->viewport_set && !d->viewport_disabled && vp2.w > 0 && hud_classify(d, b->hud_b);   /* the HUD at its native shape (hud_layout, at the flush) */
 	if (b->hud) disp_note(DISP_HUD);
 	scene_ndraws++;
 	b->mv = 0;
