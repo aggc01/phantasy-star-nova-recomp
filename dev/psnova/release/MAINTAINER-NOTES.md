@@ -4,7 +4,7 @@ These notes are for whoever builds and shares the release. They are not for play
 
 ## 0.2.0 Beta (13 December 2026)
 
-Feed release 6, version `0.2.0-beta`, tag `v0.2.0`, built from `psnova` at 9f27bc9. The tag goes on the commit that adds this section on top of 9f27bc9 (only this file changes). The folder was first built before the unpushed history was squashed; the tree is the same, and the folder was restamped and compared again at 9f27bc9. Not published yet.
+Feed release 6, version `0.2.0-beta`, built from `psnova` at 9f27bc9. Published 2026-12-14: GitHub release `v0.2.0` (tag at 17bd1ed, which adds only this file's 0.2.0 section on top of 9f27bc9), marked latest, asset the 9f27bc9 ZIP (GitHub's SHA-256 digest of the upload matches); psnova pushed to 17bd1ed; feed commit 5d2fa26 on `update-feed` (release 6, the files exactly as signed on 2026-12-13). Verified: the live manifest and signature read through raw.githubusercontent.com are byte-identical to the signed ones, and `verify` with the main public key passes with all three payloads downloaded; an untouched Beta 4 install pointed at the live feed reports "release 6 is available, 0.2.0-beta (release 6), 4.8 MB, rebuild: full". The next feed release must be 7. The folder was first built before the unpushed history was squashed; the tree is the same, and the folder was restamped and compared again at 9f27bc9.
 
 ### What changed since Beta 4
 
@@ -22,9 +22,9 @@ Feed release 6, version `0.2.0-beta`, tag `v0.2.0`, built from `psnova` at 9f27b
 - Compared with 9f27bc9 by git blob hash: 412 files; only `source_version.txt` (the stamp) and `release.json` (release 6) differ.
 - ZIP `Phantasy-Star-Nova-Recomp-0.2.0-beta-windows.zip`: 9690 files, 255,407,691 bytes, SHA-256 `3cdad262030be672be4e9bc42e6dee31fe2de80121a858306029319b5e689173`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
 
-### Feed release 6 (prepared, not pushed)
+### Feed release 6 (published 2026-12-14, feed commit 5d2fa26)
 
-Signed with the main key into a local folder and verified with the main public key (published 2026-12-13T20:50:30Z): `engine-c280adbdecab14b6.zip` (3,631,057 bytes), `text-f26a4220bd9388f4.zip` (1,067,663 bytes), `movies-8b070a9f5709c5ec.zip` (77,869 bytes). All 356 files in the three payloads are byte-identical to the release folder. To publish: copy the manifest, signature and the three payloads into the `update-feed` working copy, keep the old payloads, commit and push. The next release after this one is 7.
+Signed with the main key into a local folder and verified with the main public key (published 2026-12-13T20:50:30Z): `engine-c280adbdecab14b6.zip` (3,631,057 bytes), `text-f26a4220bd9388f4.zip` (1,067,663 bytes), `movies-8b070a9f5709c5ec.zip` (77,869 bytes). All 356 files in the three payloads are byte-identical to the release folder. Published by copying the manifest, the signature and the three payloads into the `update-feed` working copy (the old payloads kept). The next release after this one is 7.
 
 ### Clean install (passed)
 
