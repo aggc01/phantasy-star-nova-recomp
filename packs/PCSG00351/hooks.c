@@ -301,12 +301,15 @@ int recomp_phook_psn_pad_clear(Cpu *c) {
 }
 /*
  * The camera's turn above 60 fps (issue 4, once the stick held steady: at 240 the camera turned 4 times as fast). The
- * camera's input stages, Normal (fn_8188385e) and over the shoulder (fn_816c5580), take the frame's step in s0 and clamp
- * it to 2..6 (s16), then scale everything by it: the turn's speed up and down and the angle added to yaw and pitch
- * (speed * s16 / 60, in degrees). A 60 fps frame gets 2, and so did every frame above 60: the same turn per frame.
- * psn_cam_step, before the first instruction after the clamp (0x818838ba / 0x816c55f0, where both of the clamp's paths
- * meet), above 60 fps: s16 = 2 * 60 * the frame's real seconds, at most 6, so the camera turns as fast in real time as
- * at 60. RECOMP_PSN_CAM_TRACE=1 logs the step and the camera's yaw (r4 + 0x180, radians) every 120th call, =2 every call.
+ * camera's input stages, Normal (fn_8188385e, camera vtable 0x82416e58), over the shoulder (fn_816c5580, 0x8240c7bc)
+ * and the base camera's own (fn_81115290, through fn_811165a0, which two other cameras keep: vtables at 0x82405bf0 and
+ * 0x82405e00), take the frame's step in s0 and clamp it to 2..6 (s16), then scale everything by it: the turn's speed up
+ * and down and the angle added to yaw and pitch (speed * s16 / 60, in degrees). A 60 fps frame gets 2, and so did every
+ * frame above 60: the same turn per frame.
+ * psn_cam_step, before the first instruction after the clamp (0x818838ba / 0x816c55f0 / 0x811152ec, where both of the
+ * clamp's paths meet), above 60 fps: s16 = 2 * 60 * the frame's real seconds, at most 6, so the camera turns as fast in
+ * real time as at 60. RECOMP_PSN_CAM_TRACE=1 logs the camera (r4, its vtable), its yaw (Normal: r4 + 0x180, radians) and
+ * the step every 120th call, =2 every call.
  */
 int recomp_phook_psn_cam_step(Cpu *c) {
 	static int tr = -1; static unsigned n;
@@ -318,8 +321,8 @@ int recomp_phook_psn_cam_step(Cpu *c) {
 		c->vfp.f[16] = s < 6.0f ? s : 6.0f;
 	}
 	if (tr && (tr > 1 || n++ % 120 == 0))
-		fprintf(stderr, "    psn cam: frame %llu cam %#x yaw %.4f step %.3f -> %.3f (dt %.4f s)\n", (unsigned long long)display_frames(),
-		        c->r[4], rdf(c->r[4] + 0x180u), was, c->vfp.f[16], psn_fps_dt_s);
+		fprintf(stderr, "    psn cam: frame %llu cam %#x vt %#x yaw %.4f step %.3f -> %.3f (dt %.4f s)\n", (unsigned long long)display_frames(),
+		        c->r[4], RD32(c->r[4]), rdf(c->r[4] + 0x180u), was, c->vfp.f[16], psn_fps_dt_s);
 	return 0;
 }
 void psn_icons_frame(void);   /* buttons.c */
