@@ -2775,13 +2775,21 @@ static int hud_mode_cur = 2;        /* 0 stretch, 1 16:9, 2 edges: settings "hud
  * at the present before it, so its HUD layout and its picture's shape agree. */
 static int flat_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_ASPECT_FLAT_2D"); v = e && *e == '1'; } return v; }
 static int frame_flat, frame_world, frame_noworld, scene_ndraws;
+/* a frame without the world while a movie plays (video.c decoded a picture 640 wide or more within the last 15 presented
+ * frames) is flat at once: waiting the 6 frames, a movie that starts straight after play showed its first frames stretched
+ * across the wide screen. A world frame still turns it wide at once: put first, the movie's pictures held the world flat
+ * (squeezed into 16:9) for up to 15 frames after a movie that ends straight into play, or while one buffers during play */
+static volatile uint32_t movie_pictures; static uint32_t movie_seen; static int movie_ago = 1000;
+void gfx_gpu_movie_picture(void) { __atomic_add_fetch(&movie_pictures, 1, __ATOMIC_RELAXED); }
 static void flat_note_scene(void) {   /* gfx_gpu_end_scene */
 	if (!scene_hud && scene_target.depth && scene_entry && scene_target.width >= 960 && scene_ndraws >= 20) frame_world = 1;
 	scene_ndraws = 0;
 }
 static void flat_next_frame(void) {   /* gfx_gpu_present, after this frame went to the window */
 	if (!flat_on() || window_aspect_widen() < 1.01f) { frame_flat = 0; frame_world = 0; frame_noworld = 0; return; }
+	{ const uint32_t m = __atomic_load_n(&movie_pictures, __ATOMIC_RELAXED); if (m != movie_seen) { movie_seen = m; movie_ago = 0; } else if (movie_ago < 1000) movie_ago++; }
 	if (frame_world) { frame_noworld = 0; frame_flat = 0; }
+	else if (movie_ago < 15) { frame_flat = 1; frame_noworld = 6; }
 	else if (++frame_noworld >= 6) frame_flat = 1;
 	frame_world = 0;
 }

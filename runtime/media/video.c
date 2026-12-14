@@ -149,9 +149,11 @@ static int au_annexb(Dec *d, const uint8_t *p, uint32_t n) {
 
 static inline uint8_t clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : (uint8_t)v; }
 /* a decoded picture into the caller's SceAvcdecPicture (size, SceAvcdecFrame at +4, SceAvcdecInfo at +0x44) */
+void gfx_gpu_movie_picture(void);   /* gfx_gpu.c: a movie is playing (a full-size picture decoded) */
 static void put_picture(Dec *d, uint32_t pic, const AVFrame *f) {
 	uint32_t type = RD32(pic + 4), pitch = RD32(pic + 8), bufh = RD32(pic + 0x10), p0 = RD32(pic + 0x3c), p1 = RD32(pic + 0x40);
 	int w = f->width, h = f->height;
+	if (w >= 640) gfx_gpu_movie_picture();
 	if (!pitch) pitch = (uint32_t)w;
 	if (!bufh) bufh = (uint32_t)h;
 	if ((uint32_t)w > pitch) w = (int)pitch;
