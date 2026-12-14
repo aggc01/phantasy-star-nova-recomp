@@ -280,6 +280,48 @@ void recomp_ihook_psn_fps_dt(Cpu *c, int reg) {
 	psn_fps_armed = 0;
 	c->vfp.f[0] = psn_fps_dt_s;   /* stored to +0xb0 next */
 }
+/*
+ * The controller above 60 fps (issue 4: the right stick stopped turning the camera at 240). The pad device keeps two
+ * buffers, 40 bytes each at +0x30: held buttons +0x30, the held buttons before +0x32, the events since the game last
+ * looked +0x34..+0x3d (pressed, released, ...), the sticks +0x3e..+0x45 and as floats +0x48..+0x57. Its sample
+ * (fn_81b1c958) fills the back one, the input task's swap (fn_81b1a2bc) makes it the front, and once the game has read
+ * the front, fn_81b1a284 (vtable +0x2c) zeroes all of it. At 60 a sample comes every frame. Above that the input task
+ * runs about every other frame at 240 (2026-12-14: the front's right stick read 1, 0, 1, 0 frame by frame with the stick
+ * held), so every other frame the game saw a centred stick and nothing held (the camera's turns in 86 frames: 180: 28-32,
+ * 220: 9, 240: about 2).
+ * psn_pad_clear, before fn_81b1a284 above 60 fps: clear the events only (a press still counts once) and keep what is
+ * held and where the sticks are until the next sample. At 60 and below the game's own clear runs.
+ */
+int recomp_phook_psn_pad_clear(Cpu *c) {
+	if (psn_fps() < 0) return 0;
+	const uint32_t o = c->r[0], b = o + 0x28u * RD32(o + 0x80);   /* the front buffer (at +0x30 from here) */
+	WR32(b + 0x34, 0); WR32(b + 0x38, 0); WR16(b + 0x3c, 0);
+	WR8(o + 0x13, 0);
+	return 1;   /* on to its `bx lr` */
+}
+/*
+ * The camera's turn above 60 fps (issue 4, once the stick held steady: at 240 the camera turned 4 times as fast). The
+ * camera's input stages, Normal (fn_8188385e) and over the shoulder (fn_816c5580), take the frame's step in s0 and clamp
+ * it to 2..6 (s16), then scale everything by it: the turn's speed up and down and the angle added to yaw and pitch
+ * (speed * s16 / 60, in degrees). A 60 fps frame gets 2, and so did every frame above 60: the same turn per frame.
+ * psn_cam_step, before the first instruction after the clamp (0x818838ba / 0x816c55f0, where both of the clamp's paths
+ * meet), above 60 fps: s16 = 2 * 60 * the frame's real seconds, at most 6, so the camera turns as fast in real time as
+ * at 60. RECOMP_PSN_CAM_TRACE=1 logs the step and the camera's yaw (r4 + 0x180, radians) every 120th call, =2 every call.
+ */
+int recomp_phook_psn_cam_step(Cpu *c) {
+	static int tr = -1; static unsigned n;
+	if (tr < 0) { const char *e = getenv("RECOMP_PSN_CAM_TRACE"); tr = e ? atoi(e) : 0; }
+	const float was = c->vfp.f[16];
+	if (psn_fps() >= 0) {
+		float s = 120.0f * psn_fps_dt_s;
+		if (!(s > 0)) s = 2.0f;
+		c->vfp.f[16] = s < 6.0f ? s : 6.0f;
+	}
+	if (tr && (tr > 1 || n++ % 120 == 0))
+		fprintf(stderr, "    psn cam: frame %llu cam %#x yaw %.4f step %.3f -> %.3f (dt %.4f s)\n", (unsigned long long)display_frames(),
+		        c->r[4], rdf(c->r[4] + 0x180u), was, c->vfp.f[16], psn_fps_dt_s);
+	return 0;
+}
 void psn_icons_frame(void);   /* buttons.c */
 void psn_aspect_frame(void);  /* widescreen.c */
 void psn_wheel_frame(void);   /* wheel.c */
