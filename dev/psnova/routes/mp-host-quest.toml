@@ -1,0 +1,35 @@
+# Multiplayer (ad hoc co-op) on one PC, two copies, up to a quest together: this route leads, mp-guest-quest joins.
+# Slot 1 of base-2026-11-22 (Multiplayer Room open). The walk to the Multiplayer Counter is mp-host's; then Circle 6110
+# = Form Party, Circle 11500 = Member Selection (the guest has asked to join by then): both copies load the party's
+# room. The door by the counter (stick 12600-12815, Circle 12900) = Go Outside: the base, still in the party. Walk to
+# the Quest Gate (87, 1648), which opens the planet map; mission-field's buttons pick the quest and Izuna, Start Quest.
+# The quest starts once the guest has pressed Depart at its own Quest Gate ("Other players are not ready yet" until
+# then): both copies load Steel Wastelands 1 together (from about 16700 here).
+# Run this, then mp-guest-quest 20 s later, both with the fixed clock and the same env as mp-host:
+#   ROUTE_EXE=<a build with online> route.py run mp-host-quest --env RECOMP_ONLINE=1 --env RECOMP_ONLINE_NO_DHT=1
+description = "slot 1: base -> ship door -> Multiplayer Room -> Multiplayer Counter -> Form Party, Member Selection, Quest Gate, Start Quest"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 19600
+shots = [15800, 15900, 16000, 16100, 16200, 16300, 16400, 16500, 16600, 16700, 16800, 16900, 17000, 17100, 17200, 17300, 17400, 17500, 17600, 17700, 17800, 17900, 18000, 18100, 18200, 18300, 18400, 18500, 18600, 18700, 18800, 18900, 19000, 19100, 19200, 19300, 19400, 19500, 19600]
+gfx = "gpu"
+clock = "fixed"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4515:4000", "5000-5012:40", "5060-5072:2000", "5860-5872:2000", "6030-6042:4000", "6110-6122:2000", "11500-11506:2000", "16800-16806:2000", "17100-17106:2000", "17400-17406:2000", "14200-14220:2000", "14400-14420:2000", "14600-14620:2000", "14900-14920:2000", "15150-15170:2000", "15400-15420:2000", "15650-15665:4000", "15820-15850:40", "16000-16020:2000", "16200-16220:2000", "16400-16420:2000", "12900-12906:2000",  
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "4710-4750:128,0", "4760-4905:229,51", "5810-5824:31,46", "12600-12760:5,160", "12780-12815:128,255", "13300-13340:128,0", "13360-13530:9,173", "13531-13640:1,145", "13660-13710:62,236", "13715-13745:7,90",
+]
+
+[settings]
+frame_rate = 60
+
+[env]
+RECOMP_SHOT = "100"
+RECOMP_SHOT_FROM = "15800"
+RECOMP_SHOT_TO = "19600"
