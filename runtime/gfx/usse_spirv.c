@@ -56,7 +56,8 @@ enum {
 enum { SpvStorageUniformConstant = 0, SpvStorageInput = 1, SpvStorageUniform = 2, SpvStorageOutput = 3, SpvStoragePrivate = 6 };
 enum { SpvExecModelVertex = 0, SpvExecModelFragment = 4 };
 enum { SpvDecorationLocation = 30, SpvDecorationBinding = 33, SpvDecorationDescriptorSet = 34,
-       SpvDecorationBuiltIn = 11, SpvDecorationFlat = 14, SpvDecorationBlock = 2, SpvDecorationOffset = 35, SpvDecorationInputAttachmentIndex = 43 };
+       SpvDecorationBuiltIn = 11, SpvDecorationFlat = 14, SpvDecorationBlock = 2, SpvDecorationOffset = 35, SpvDecorationInputAttachmentIndex = 43,
+       SpvDecorationNonWritable = 24 };
 enum { SpvBuiltInPosition = 0, SpvBuiltInVertexIndex = 42, SpvBuiltInFragDepth = 22, SpvBuiltInFragCoord = 15 };
 enum { GLSLRoundEven = 2, GLSLFAbs = 4, GLSLFloor = 8, GLSLFClamp = 43, GLSLLog2 = 30, GLSLExp2 = 29, GLSLSqrt = 31, GLSLInverseSqrt = 32, GLSLFMin = 37, GLSLFMax = 40, GLSLPow = 26 };
 
@@ -2179,6 +2180,11 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
 		uint32_t vstruct = nid(s); INS(&s->types, 30, vstruct, rtarr);
 		INS(&s->decos, SpvOpDecorate, vstruct, SpvDecorationBlock);
 		INS(&s->decos, SpvOpMemberDecorate, vstruct, 0, SpvDecorationOffset, 0);
+		/* read only, and said so: Vulkan requires NonWritable on every storage buffer of a vertex shader unless the device
+		 * enables vertexPipelineStoresAndAtomics, which gfx_gpu_create_device doesn't ask for (SDL_GPU binds graphics
+		 * storage buffers for reading). NVIDIA ran the modules without it; issue 15 (black-sided characters, RADV only)
+		 * is the open case where a driver may not. Neither block is ever written (the PA record is copied to Private). */
+		INS(&s->decos, SpvOpMemberDecorate, vstruct, 0, SpvDecorationNonWritable);
 		g.var_vin = global_var(s, t_ptr(s, 12 /*StorageBuffer*/, vstruct), 12, 0);
 		INS(&s->decos, SpvOpDecorate, g.var_vin, SpvDecorationDescriptorSet, 0);
 		INS(&s->decos, SpvOpDecorate, g.var_vin, SpvDecorationBinding, (uint32_t)g.nsmp);
