@@ -31,7 +31,15 @@ static int dialog_open[DLG_N];
 	static void h_##name##_status(Cpu *c) { RET(dialog_open[kind] ? 2 : 0); } /* FINISHED : NONE */ \
 	static void h_##name##_term(Cpu *c) { dialog_open[kind] = 0; RET(0); }
 DIALOG(DLG_TROPHY, trophy_dlg)
-DIALOG(DLG_NETCHECK, net_dlg)
+/* SceNetCheckDialogParam: mode at +0x50 (1: ad hoc), then the ad hoc group's 9-byte name at +0x54. In ad hoc mode the
+ * dialog joins that group (net.c) before it finishes, as a Vita's does: Nova's co-op (AdhocPortonPSV, 0x81b18232) */
+static void h_net_dlg_init(Cpu *c) {
+	if (A0 && RD32(A0 + 0x50) == 1 && net_online()) net_adhoc_join(G(A0 + 0x54));
+	dialog_open[DLG_NETCHECK] = 1; RET(0);
+}
+static void h_net_dlg_status(Cpu *c) { RET(dialog_open[DLG_NETCHECK] ? 2 : 0); }   /* FINISHED : NONE */
+static void h_net_dlg_term(Cpu *c) { dialog_open[DLG_NETCHECK] = 0; RET(0); }
+static void h_net_dlg_abort(Cpu *c) { RET(0); }   /* (it finished already) */
 DIALOG(DLG_MSG, msg_dlg)
 DIALOG(DLG_EULA, eula_dlg)
 static void h_dialog_result(Cpu *c) { if (A0) WR32(A0, 0); RET(0); }
@@ -1103,6 +1111,7 @@ const HleEntry hle_apputil[] = {
 	{"sceNetCheckDialogGetStatus", h_net_dlg_status},
 	{"sceNetCheckDialogGetResult", h_net_dlg_result},
 	{"sceNetCheckDialogTerm", h_net_dlg_term},
+	{"sceNetCheckDialogAbort", h_net_dlg_abort},
 	{"sceMsgDialogInit", h_msg_dlg_init},
 	{"sceMsgDialogGetStatus", h_msg_dlg_status},
 	{"sceMsgDialogGetResult", h_dialog_result},

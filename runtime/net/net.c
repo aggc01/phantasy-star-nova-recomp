@@ -587,6 +587,15 @@ static int host_flags(uint32_t f) { int h = 0; if (f & 0x2) h |= MSG_PEEK; if (f
 	h |= MSG_NOSIGNAL;
 #endif
 	return h; }
+/* MSG_DONTWAIT (0x80) on a host without it (Windows): nothing queued is EAGAIN, as the Vita does it (Nova's ad hoc
+ * receive loop, 0x81ffd3ee, polls with it every frame on its game thread) */
+static int dontwait_empty(uint32_t id, int fd, uint32_t f) {
+#ifdef MSG_DONTWAIT
+	(void)id; (void)fd; (void)f; return 0;
+#else
+	return (f & 0x80) && !socks[id].nbio && wait_readable(fd, 0) <= 0;
+#endif
+}
 static void h_net_send(Cpu *c) {
 	int fd = sock_fd(A0); if (fd < 0) { RET(fail(9)); return; }
 	if (socks[A0].type == 3) { RET(A2); return; }   /* (ICMP: sent, as far as anyone knows) */
@@ -611,6 +620,7 @@ static void h_net_sendto(Cpu *c) {   /* (s, buf, len, flags, to, tolen) */
 }
 static void h_net_recv(Cpu *c) {
 	int fd = sock_fd(A0); if (fd < 0) { RET(fail(9)); return; }
+	if (dontwait_empty(A0, fd, A3)) { RET(fail(35)); return; }
 	if (on_mux(A0)) { long n = mux_recv(A0, A1, A2, host_flags(A3), 0, 0); RET(n < 0 ? fail_host() : (uint32_t)n); return; }
 	if (socks[A0].hello) stream_hello(A0);
 	long n = (long)recv(fd, (char *)G(A1), A2, host_flags(A3)); if (n < 0) SOCK_ERRNO();
@@ -624,6 +634,7 @@ static void h_net_recv(Cpu *c) {
 }
 static void h_net_recvfrom(Cpu *c) {   /* (s, buf, len, flags, from, fromlen) */
 	int fd = sock_fd(A0); if (fd < 0) { RET(fail(9)); return; }
+	if (dontwait_empty(A0, fd, A3)) { RET(fail(35)); return; }
 	if (on_mux(A0)) { long n = mux_recv(A0, A1, A2, host_flags(A3), STK(0), STK(1)); RET(n < 0 ? fail_host() : (uint32_t)n); return; }
 	struct sockaddr_in sa; socklen_t l = sizeof sa; memset(&sa, 0, sizeof sa);
 	long n = (long)recvfrom(fd, (char *)G(A1), A2, host_flags(A3), (struct sockaddr *)&sa, &l);
@@ -888,6 +899,57 @@ static void h_netctl_nat(Cpu *c) {   /* (SceNetCtlNatInfo *): {size, stun_status
 static void h_netctl_register(Cpu *c) { if (A2) WR32(A2, 1); RET(0); }   /* (func, arg, *cid): the state never changes, so it never runs */
 static void h_netctl_zero(Cpu *c) { RET(0); }
 static void h_netctl_adhoc_state(Cpu *c) { if (A0) WR32(A0, 0); RET(0); }
+/* ---- ad hoc: SceNetCtl's ad hoc mode, the Vita's local wireless group (Phantasy Star Nova's co-op). A game joins a group
+ * through the network check dialog in ad hoc mode (its group name: apputil.c), then reads its own address and the
+ * others' and talks to them over P2P sockets (above). Here the group is every copy of the game that joined a group of
+ * that name: discovery (online/discovery.c) finds them, on the network or over the overlay, and the peer list is their
+ * addresses (virtual ones with the overlay on, so two copies on one machine are told apart). Only for a game run online
+ * (net.h); otherwise the game is alone in its group. The game polls: no ad hoc events are sent to its callback. */
+static struct { int joined, said; uint8_t name[9]; } adhoc;
+static void adhoc_comm(char comm[13]) {   /* discovery's game id for the group: "AH" and the group's name */
+	memset(comm, 0, 13); comm[0] = 'A'; comm[1] = 'H';
+	for (int i = 0; i < 9 && adhoc.name[i]; i++) comm[2 + i] = adhoc.name[i] > 0x20 && adhoc.name[i] < 0x7f ? (char)adhoc.name[i] : '_';
+}
+void net_adhoc_join(const uint8_t name[9]) {
+	memcpy(adhoc.name, name, 9); adhoc.joined = 1; adhoc.said = -1;
+	char comm[13]; adhoc_comm(comm);
+	fprintf(stderr, "    net: ad hoc group '%s' joined (%s)\n", comm + 2, ov_on() ? "the overlay" : "this network only");
+	m2_online_start(comm);
+	disc_adhoc(1);
+}
+static void h_netctl_adhoc_inaddr(Cpu *c) {   /* (SceNetInAddr *): this copy's address, as the game's network info gives it */
+	if (!A0) { RET(0x80412102u); return; }
+	char ip[32], mask[32]; game_ipv4(ip, mask, sizeof ip); struct in_addr a; inet_pton(AF_INET, ip, &a); memcpy(G(A0), &a, 4);
+	RET(0);
+}
+/* (int *count, SceNetCtlAdhocPeerInfo *buf): the other members. Without a buffer the count; with one, at most *count
+ * entries of 0x50 bytes, the address in the first 4 (the only field Nova reads, 0x81b184c2), and the count written */
+static void h_netctl_adhoc_peers(Cpu *c) {
+	if (!A0) { RET(0x80412102u); return; }
+	uint32_t ips[16]; int n = adhoc.joined ? disc_adhoc_peers(ips, 16) : 0;
+	if (n != adhoc.said) {
+		adhoc.said = n; fprintf(stderr, "    net: ad hoc group: %d other member(s)", n);
+		for (int i = 0; i < n; i++) { char s[32]; inet_ntop(AF_INET, &ips[i], s, sizeof s); fprintf(stderr, " %s", s); }
+		fprintf(stderr, "\n");
+	}
+	if (A1) {
+		const int room = (int)RD32(A0) < 0 ? 0 : (int)RD32(A0); if (n > room) n = room;
+		memset(G(A1), 0, (size_t)n * 0x50);
+		for (int i = 0; i < n; i++) memcpy(G(A1 + (uint32_t)i * 0x50), &ips[i], 4);
+	}
+	WR32(A0, (uint32_t)n);
+	RET(0);
+}
+static void h_netctl_adhoc_disconnect(Cpu *c) {
+	if (adhoc.joined) { adhoc.joined = 0; disc_adhoc(0); fprintf(stderr, "    net: ad hoc group left\n"); }
+	RET(0);
+}
+static void h_net_shutdown(Cpu *c) {   /* (s, how): a stream's host socket shut down; a datagram socket has nothing to do */
+	const int fd = net_socket_fd(A0);
+	if (fd >= 0 && A0 < MAXSOCK && socks[A0].type != 2 && socks[A0].type != 6) shutdown(fd, (int)A1);
+	RET(0);
+}
+
 /* SceNetCtl_E8E8DF18(int *state): np_matching2's signaling waits for 4 before it starts STUN (with sceNetCtlGetNatInfo's
  * STUN status set) -- connected, as far as it is concerned */
 static void h_netctl_if_state(Cpu *c) { if (A0) WR32(A0, 4); RET(0); }
@@ -919,5 +981,7 @@ const HleEntry hle_net[] = {
 	{"sceNetCtlGetNatInfo", h_netctl_nat}, {"sceNetCtlInetRegisterCallback", h_netctl_register}, {"sceNetCtlInetUnregisterCallback", h_netctl_zero},
 	{"sceNetCtlCheckCallback", h_netctl_zero}, {"sceNetCtlAdhocRegisterCallback", h_netctl_register}, {"sceNetCtlAdhocUnregisterCallback", h_netctl_zero},
 	{"sceNetCtlAdhocGetState", h_netctl_adhoc_state}, {"SceNetCtl_E8E8DF18", h_netctl_if_state},
+	{"sceNetCtlAdhocGetInAddr", h_netctl_adhoc_inaddr}, {"sceNetCtlAdhocGetPeerList", h_netctl_adhoc_peers},
+	{"sceNetCtlAdhocDisconnect", h_netctl_adhoc_disconnect}, {"sceNetShutdown", h_net_shutdown},
 	{0, 0},
 };

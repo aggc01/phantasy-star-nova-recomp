@@ -1,0 +1,34 @@
+# Multiplayer (ad hoc co-op) on one PC, two copies: mp-host hosts, this route joins. Slot 1 of base-2026-11-22 (its
+# story has the Multiplayer Room open: flag MP01_020_027_ed). Walk: mission-field's inputs to the planet map, Cross
+# back to the base, walk onto the ship door (gt_001_T01_R01), Down + Circle = Multiplayer Room, walk to the Multiplayer
+# Counter (sh_010 at (0, -590)), Circle, Cross closes the first-visit tutorial.
+# The fixed clock keeps the walk in step when two copies load at once. Run the host, then the guest about 110 s later
+# (when the host waits at the counter), both with:
+#   ROUTE_EXE=<a build with online> route.py run mp-guest --env RECOMP_ONLINE=1 --env RECOMP_NET_LOG=1 --env RECOMP_ONLINE_NO_DHT=1
+# Then a short Down + Circle = Join Party, Start (Update List) three times: the host's party shows in the list.
+description = "slot 1: base -> ship door -> Multiplayer Room -> Multiplayer Counter -> Join Party (the guest)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 9000
+shots = [6400, 6550, 6700, 7000, 7300, 7600, 8100, 8500, 9000]
+gfx = "gpu"
+clock = "fixed"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4515:4000", "5000-5012:40", "5060-5072:2000", "5860-5872:2000", "6030-6042:4000", "6100-6103:40", "6140-6146:2000", "6500-6505:8", "7200-7205:8", "8000-8005:8",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "4710-4750:128,0", "4760-4905:229,51", "5810-5824:31,46",
+]
+
+[settings]
+frame_rate = 60
+
+[env]
+RECOMP_SHOT = "25"
+RECOMP_SHOT_FROM = "25"
+RECOMP_SHOT_TO = "9000"

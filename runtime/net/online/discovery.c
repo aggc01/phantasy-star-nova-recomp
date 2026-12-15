@@ -55,7 +55,8 @@ enum { ROOM_BYTES = 6 + 4 + 2 + 16 + 8 + 1 + 32 + 24 + 1 + 16 + 1, HEAD_BYTES = 
 static uint64_t self; static char comm[12], player[17]; static int rx = -1, tx = -1; static uint16_t msg_port, ov_port;
 static int no_lan;   /* RECOMP_ONLINE_NO_LAN=1 (a test): no multicast, as copies on different networks (they meet by the DHT) */
 static struct { RemoteRoom r; uint64_t from, seen; } remote[MAXREMOTE];
-static struct { uint64_t from, seen; char player[16], host[64]; uint16_t port, room_port; int rooms; } peers[MAXREMOTE];   /* every copy heard of */
+static struct { uint64_t from, seen; char player[16], host[64]; uint16_t port, room_port; int rooms, adhoc; } peers[MAXREMOTE];   /* every copy heard of */
+static int adhoc_in;   /* this copy is in its game's ad hoc group (net.c): the byte after an advert's rooms */
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t poke_cv = PTHREAD_COND_INITIALIZER; static int poked;
 
@@ -82,10 +83,11 @@ static size_t advert(uint8_t *b) {
 		memcpy(p, a->owner, 24); p += 24;
 		*p++ = a->addr_len; memcpy(p, a->addr, 16); p += 16; *p++ = a->gen;
 	}
+	*p++ = (uint8_t)adhoc_in;   /* (a copy that doesn't know it reads up to the rooms' end only) */
 	return (size_t)(p - b);
 }
 static void advertise(void) {
-	uint8_t b[HEAD_BYTES + 8 * ROOM_BYTES]; const size_t n = advert(b);
+	uint8_t b[HEAD_BYTES + 8 * ROOM_BYTES + 1]; const size_t n = advert(b);
 	struct sockaddr_in g; memset(&g, 0, sizeof g); g.sin_family = AF_INET; g.sin_port = htons(PORT); inet_pton(AF_INET, GROUP, &g.sin_addr);
 	if (!no_lan) sendto(tx, (const char *)b, (int)n, 0, (struct sockaddr *)&g, sizeof g);
 	for (int i = 0; i < nknown; i++) unicast(b, n, &known[i]);
@@ -103,7 +105,7 @@ static void query(int multicast) {
 static void heard(const uint8_t *b, size_t n, const struct sockaddr_in *from, int via_overlay) {
 	if (n >= 25 && !memcmp(b, "NVMQ", 4) && b[4] == 1) {   /* someone new: tell it now (and it, straight back: a firewall in front of it lets a reply in) */
 		if (r64(b + 5) != self && !memcmp(b + 13, comm, 12)) {
-			uint8_t a[HEAD_BYTES + 8 * ROOM_BYTES]; const size_t an = advert(a);
+			uint8_t a[HEAD_BYTES + 8 * ROOM_BYTES + 1]; const size_t an = advert(a);
 			if (via_overlay) ov_broadcast_disc(a, an); else unicast(a, an, from);
 			/* (no disc_poke: the answer is this advert. Poking made this copy query everyone too, whose answers poked them:
 			 * over the overlay, with four copies linked, thousands of adverts a second) */
@@ -130,6 +132,9 @@ static void heard(const uint8_t *b, size_t n, const struct sockaddr_in *from, in
 		if (i == MAXREMOTE) i = free_i >= 0 ? free_i : old;
 		if (peers[i].from != id || peers[i].rooms != k) fprintf(stderr, "    m2: discovery: %d room(s) from %s:%u\n", k, host, port);   /* (a copy new, or its rooms changed) */
 		peers[i].rooms = k;
+		const int ah = n > HEAD_BYTES + (size_t)k * ROOM_BYTES && b[HEAD_BYTES + (size_t)k * ROOM_BYTES];
+		if (ah != peers[i].adhoc || peers[i].from != id) fprintf(stderr, "    m2: discovery: copy at %s %s its ad hoc group\n", host, ah ? "is in" : "is not in");
+		peers[i].adhoc = ah;
 		peers[i].from = id; peers[i].seen = now; memcpy(peers[i].player, b + 30, 16); peers[i].port = r16(b + 28); peers[i].room_port = port;
 		snprintf(peers[i].host, sizeof peers[i].host, "%s", host);
 	}
@@ -199,6 +204,17 @@ int disc_room_server(const char online_id[16], char host[64], uint16_t *port) {
 		if (peers[i].from && now - peers[i].seen <= TTL_MS && peers[i].room_port && !strncmp(peers[i].player, online_id, 16)) { snprintf(host, 64, "%s", peers[i].host); *port = peers[i].room_port; r = 0; }
 	pthread_mutex_unlock(&lock);
 	return r;
+}
+void disc_adhoc(int joined) { adhoc_in = joined != 0; disc_poke(); }
+int disc_adhoc_peers(uint32_t *ips, int max) {   /* the copies in this game's ad hoc group lately (network order), not this one */
+	const uint64_t now = now_ms(); int n = 0;
+	pthread_mutex_lock(&lock);
+	for (int i = 0; i < MAXREMOTE && n < max; i++)
+		if (peers[i].from && peers[i].adhoc && now - peers[i].seen <= TTL_MS) {
+			struct in_addr a; if (inet_pton(AF_INET, peers[i].host, &a) == 1) ips[n++] = a.s_addr;
+		}
+	pthread_mutex_unlock(&lock);
+	return n;
 }
 void disc_poke(void) { pthread_mutex_lock(&lock); poked = 1; pthread_cond_signal(&poke_cv); pthread_mutex_unlock(&lock); }
 

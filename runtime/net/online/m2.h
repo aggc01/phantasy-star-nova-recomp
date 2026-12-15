@@ -11,7 +11,11 @@
  * couldn't start). Its second listener stands for the server's TLS port 443, mapped there by net.c. */
 int m2_service_port(void);
 int m2_log(void);   /* RECOMP_M2_LOG=1: every message in and out, decoded (2: whole fields) */
-void m2_online_start(const char *comm_id);   /* the service, discovery, the overlay and the DHT now (np.c, at sceNpInit) */
+void m2_online_start(const char *comm_id);
+/* the game's ad hoc group (net.c): discovery says whether this copy is in it, and lists the copies that are (their
+ * addresses, network order, at most max) */
+void disc_adhoc(int joined);
+int disc_adhoc_peers(uint32_t *ips, int max);   /* the service, discovery, the overlay and the DHT now (np.c, at sceNpInit) */
 /* the online service at a glance (status.c): the F10 menu's Online rows; while a game plays online the same goes beside
  * the shared settings every 5 s (online_status.txt, the launcher's) */
 typedef struct { int started, port, linked, known, dht_nodes, rooms_heard, rooms_mine, clash; char name[17], pub[32]; } OnlineStatus;

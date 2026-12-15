@@ -21,6 +21,8 @@ int net_online(void);
 /* the update online play needs ("1.12"), when this copy isn't a version the pack's ONLINE_VERSIONS names (RECOMP_ONLINE_NEEDS,
  * set by vitarecomp): online stays off, and the player is told (apputil.c's network check, the F10 menu); 0 otherwise */
 const char *net_online_needs(void);
+/* the network check dialog in ad hoc mode joins the game's ad hoc group of that name (9 bytes): net.c's ad hoc section */
+void net_adhoc_join(const uint8_t name[9]);
 
 /* http.c: a game server answered inside this process -- a pack's stand-in for its long-gone server (Killzone's server.c),
  * used unless the player names a server of their own for that host (settings private_server, net_redirect). The handler
