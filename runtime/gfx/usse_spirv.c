@@ -188,6 +188,13 @@ typedef struct {
 	const UsseVertexLayout *vl; const UsseFragLayout *fl;
 	int color_kind;   /* the target's texture family, for raw-word colour (see usse_spirv.h) */
 	uint32_t var_pos;                 /* vertex: Output vec4 gl_Position */
+	/* vertex, after a dispatcher loop: a bool, true when the loop stopped at DISPATCH_MAX_STEPS before the program's end (0:
+	 * no loop). gl_Position goes through a select on it (emit_vert_epilogue), so that it is a value made after the loop and
+	 * not one of the loop's own register values. RADV's NGG culling (RDNA1 and RDNA2; Mesa's ac_nir_lower_ngg.c,
+	 * apply_repacked_pos_output) computes the position in a first pass, then in the second pass replaces every use of the
+	 * values gl_Position was built from with that position, uses inside the loop included: O0..O3 can be a loop counter
+	 * before they are the position (the character light loop, issue 15: black on the screen's left half, where x < 0). */
+	uint32_t cut_short;
 	uint32_t var_vary[16];             /* vertex: Output vec4 per Location; fragment: Input vec4 per Location (word group (loc*4+4)) */
 	int nvary;
 	uint32_t var_frag_color;            /* fragment: Output vec4 colour */
@@ -1869,6 +1876,10 @@ static void emit_vert_epilogue(Gen *g, int *ok) {
 		uint32_t pv = nid(s); INS(&s->func, SpvOpCompositeConstruct, t_vec(s, tf, 4), pv, u, v, zero, one);
 		store(s, g->var_point, pv);
 	}
+	if (g->cut_short) {   /* (see Gen.cut_short) a program the step limit cut short: (0,0,0,1), as an unwritten position */
+		static const float unwritten[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+		for (int c = 0; c < 4; c++) pos[c] = result3(s, &s->func, SpvOpSelect, t_float(s), g->cut_short, c_float(s, unwritten[c]), pos[c]);
+	}
 	uint32_t id = nid(s); INS(&s->func, SpvOpCompositeConstruct, t_vec(s, t_float(s), 4), id, pos[0], pos[1], pos[2], pos[3]);
 	store(s, g->var_pos, id);
 	if (g->var_vprobe) {   /* RECOMP_PROBE (vertex mode): the snapshot's bits as the extra flat varying's .x */
@@ -2385,6 +2396,7 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
 		}
 	}
 	for (int tap = 0; tap < taps && ok; tap++) {
+		g.cut_short = 0;
 		if (taps > 1) {
 			int side = taps == 16 ? 4 : taps == 9 ? 3 : 2;
 			if (tap) { for (int k = 0; k < 6; k++) store(s, pcf_vars[k], pcf_saved[k]); memcpy(g.inc, pcf_inc0, sizeof pcf_inc0); }
@@ -2514,7 +2526,8 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
 			INS(&s->func, SpvOpLabel, d_cont);
 			/* at most DISPATCH_MAX_STEPS blocks a vertex or pixel: a loop whose exit never comes (a counter or predicate this
 			 * GPU's compiler sees differently) then ends with whatever the registers hold instead of hanging the GPU until the
-			 * driver resets it -- an RX 6700 XT on Linux (RADV) hung its gfx ring when the first character models drew */
+			 * driver resets it -- an RX 6700 XT on Linux (RADV) hung its gfx ring when the first character models drew (most
+			 * likely issue 15's NGG culling rewrite, see Gen.cut_short: the light loop's counter became the position's x) */
 			uint32_t steps = uop2(s, SpvOpIAdd, load(s, t_uint(s), d_steps), c_uint(s, 1));
 			store(s, d_steps, steps);
 			uint32_t more = result2(s, &s->func, SpvOpLogicalAnd, t_bool(s),
@@ -2522,6 +2535,7 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
 				result2(s, &s->func, SpvOpULessThan, t_bool(s), steps, c_uint(s, DISPATCH_MAX_STEPS)));
 			INS(&s->func, SpvOpBranchConditional, more, d_header, d_merge);
 			INS(&s->func, SpvOpLabel, d_merge);
+			if (!g.is_fragment) g.cut_short = result2(s, &s->func, SpvOpULessThan, t_bool(s), load(s, t_uint(s), d_pc), c_uint(s, (uint32_t)nblk));
 		}
 		free(d_lab);
 		if (ok) { if (g.is_fragment) emit_frag_epilogue(&g, &ok); else emit_vert_epilogue(&g, &ok); }
