@@ -31,7 +31,8 @@ New in 0.2.0 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-
 - Widescreen: 21:9 and 32:9.
 - Sharp menus, HUD and text at 2× and up.
 - Graphics presets, picked for your PC at the first start, and a new F10 menu.
-- Setup installs the game's add-ons (DLC), and their quests are in English.
+- Setup installs the game's add-ons (DLC). In 0.2.0 Beta their quests still show in Japanese: Setup builds their
+  English text from the next release.
 - Fixed: a freeze of up to 80 seconds when the game loaded certain shaders.
 
 New in Beta 4:
