@@ -49,6 +49,8 @@
  *                             with saves from before keeps the old fixed one in its own file
  *   online_id     np.c        the player's name online, after "ntv_" (at most 10 letters, digits, '-' or '_'; empty:
  *                             a tag of this install's own)
+ *   party_code    net.c       text (default empty): an ad hoc game's group online, met only by copies with the same code
+ *                             (empty: every copy online; RECOMP_PARTY_CODE wins; read when the game joins its group)
  *   fullscreen    window.c    0 | 1                     also kept when the window's own button (or the OS) changes it
  *   window_mode   window.c    0 windowed | 1 borderless | 2 exclusive (default 1 when fullscreen): the Display page's Window mode
  *   display_index window.c    0.. (SDL_GetDisplays' order)   the monitor the window opens on (the Display page's Monitor)

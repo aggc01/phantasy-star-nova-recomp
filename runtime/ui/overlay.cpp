@@ -743,6 +743,13 @@ static void page_game(void) {
 			if (ImGui::IsItemDeactivatedAfterEdit() && ok) { settings_set_str("online_id", oid); settings_save(); }
 			if (!ok) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextUnformatted("Not saved: letters, digits, '-' or '_' only"); ImGui::PopStyleColor(); }
 		}
+		if (game_option("adhoc")) {   /* (a game whose multiplayer is ad hoc: net.c's party code) */
+			static char pc[33]; static int pc_loaded;
+			if (!pc_loaded) { pc_loaded = 1; settings_str("party_code", "", pc, sizeof pc); }
+			gl::row("Party code", "Empty: you meet every player online in this game, and the game lists all their parties. A code: you meet only the players who type the same code (your friends). Applies when you next go to the multiplayer counter.");
+			ImGui::SetNextItemWidth(-FLT_MIN); ImGui::InputText("##pcode", pc, sizeof pc);
+			if (ImGui::IsItemDeactivatedAfterEdit()) { settings_set_str("party_code", pc); settings_save(); }
+		}
 		if (game_option("private_server")) {   /* (a game whose online needs its makers' servers) */
 			gl::row("Private server", "The community server that stands in for the game's own (host, or host:port). Empty: the game's own, long offline.");
 			ImGui::SetNextItemWidth(-FLT_MIN); ImGui::InputText("##srv", srv, sizeof srv); if (ImGui::IsItemDeactivatedAfterEdit()) { settings_set_str("private_server", srv); settings_save(); }

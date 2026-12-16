@@ -55,6 +55,7 @@ typedef int socklen_t;
 #include "platform.h"
 #include "online/m2.h"
 #include "online/overlay.h"
+#include "sha1.h"
 
 static int net_log(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_NET_LOG"); v = e ? (atoi(e) > 0 ? atoi(e) : 1) : 0; } return v; }
 const char *net_online_needs(void) { const char *e = getenv("RECOMP_ONLINE_NEEDS"); return e && *e ? e : 0; }   /* (net.h) */
@@ -906,14 +907,26 @@ static void h_netctl_adhoc_state(Cpu *c) { if (A0) WR32(A0, 0); RET(0); }
  * addresses (virtual ones with the overlay on, so two copies on one machine are told apart). Only for a game run online
  * (net.h); otherwise the game is alone in its group. The game polls: no ad hoc events are sent to its callback. */
 static struct { int joined, said; uint8_t name[9]; } adhoc;
-static void adhoc_comm(char comm[13]) {   /* discovery's game id for the group: "AH" and the group's name */
+/* discovery's game id for the group (the DHT's key too): "AH" and the group's name, which every copy of the game shares,
+ * so with no party code all copies that go online meet in one group (the game lists every party). With a party code
+ * (settings party_code, RECOMP_PARTY_CODE wins) it is "AH" and 10 hex digits of SHA-1(name, code): only copies with
+ * the same code meet. */
+static int adhoc_comm(char comm[13]) {   /* 1: with a party code */
 	memset(comm, 0, 13); comm[0] = 'A'; comm[1] = 'H';
+	char code[64]; const char *e = getenv("RECOMP_PARTY_CODE");
+	if (e) snprintf(code, sizeof code, "%s", e); else settings_str("party_code", "", code, sizeof code);
+	if (code[0]) {
+		char k[96]; const int kn = snprintf(k, sizeof k, "%.9s/%s", (const char *)adhoc.name, code); uint8_t h[20]; sha1(k, (size_t)kn, h);
+		for (int i = 0; i < 5; i++) snprintf(comm + 2 + 2 * i, 3, "%02x", h[i]);
+		return 1;
+	}
 	for (int i = 0; i < 9 && adhoc.name[i]; i++) comm[2 + i] = adhoc.name[i] > 0x20 && adhoc.name[i] < 0x7f ? (char)adhoc.name[i] : '_';
+	return 0;
 }
 void net_adhoc_join(const uint8_t name[9]) {
 	memcpy(adhoc.name, name, 9); adhoc.joined = 1; adhoc.said = -1;
-	char comm[13]; adhoc_comm(comm);
-	fprintf(stderr, "    net: ad hoc group '%s' joined (%s)\n", comm + 2, ov_on() ? "the overlay" : "this network only");
+	char comm[13]; const int coded = adhoc_comm(comm);
+	fprintf(stderr, "    net: ad hoc group '%.9s' joined (%s%s)\n", (const char *)name, ov_on() ? "the overlay" : "this network only", coded ? ", a party code" : "");
 	m2_online_start(comm);
 	disc_adhoc(1);
 }
