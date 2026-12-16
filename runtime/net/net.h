@@ -23,6 +23,7 @@ int net_online(void);
 const char *net_online_needs(void);
 /* the network check dialog in ad hoc mode joins the game's ad hoc group of that name (9 bytes): net.c's ad hoc section */
 void net_adhoc_join(const uint8_t name[9]);
+int net_adhoc_vita3k(void);   /* ad hoc with Vita3K on this network (settings adhoc_with = vita3k): net.c */
 
 /* http.c: a game server answered inside this process -- a pack's stand-in for its long-gone server (Killzone's server.c),
  * used unless the player names a server of their own for that host (settings private_server, net_redirect). The handler

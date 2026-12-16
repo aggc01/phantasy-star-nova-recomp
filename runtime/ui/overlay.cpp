@@ -746,6 +746,9 @@ static void page_game(void) {
 		if (game_option("adhoc")) {   /* (a game whose multiplayer is ad hoc: net.c's party code) */
 			static char pc[33]; static int pc_loaded;
 			if (!pc_loaded) { pc_loaded = 1; settings_str("party_code", "", pc, sizeof pc); }
+			gl::row("Play with", "Project Nativ players: other copies of this game on your network and online (the party code below). Vita3K: copies of this game in the Vita3K emulator on your network (and copies here set the same way). Applies the next time the game starts.");
+			{ static const char *const names[2] = {"Project Nativ##aw", "Vita3K##aw"}; char aw[16]; settings_str("adhoc_with", "", aw, sizeof aw);
+			  int v = !strcasecmp(aw, "vita3k"); if (gl::choice(names, 2, &v)) { settings_set_str("adhoc_with", v ? "vita3k" : ""); settings_save(); } }
 			gl::row("Party code", "Empty: you meet every player online in this game, and the game lists all their parties. A code: you meet only the players who type the same code (your friends). Applies when you next go to the multiplayer counter.");
 			ImGui::SetNextItemWidth(-FLT_MIN); ImGui::InputText("##pcode", pc, sizeof pc);
 			if (ImGui::IsItemDeactivatedAfterEdit()) { settings_set_str("party_code", pc); settings_save(); }

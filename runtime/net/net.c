@@ -170,7 +170,9 @@ void net_set_guest_errno(int host_errno) { WR32(errno_addr(), (uint32_t)vita_err
 
 /* ---- sockets: Vita ids 1.. over host descriptors */
 #define MAXSOCK 256
-static struct { int used, fd, type, nbio; char name[32]; int mux; uint16_t vport, lport; struct sockaddr_in peer; uint16_t peer_vport; uint8_t hello; uint32_t hello_ip; } socks[MAXSOCK];
+static struct { int used, fd, type, nbio; char name[32]; int mux; uint16_t vport, lport; struct sockaddr_in peer; uint16_t peer_vport; uint8_t hello, v3k; uint32_t hello_ip; } socks[MAXSOCK];   /* v3k: a P2P socket in Vita3K's ad hoc, plain UDP */
+static int v3k_on(void); static void v3k_start(void); static void v3k_port_out(struct sockaddr_in *sa, uint32_t guest_addr); static void v3k_from(uint32_t ga); static void v3k_bind_addr(struct sockaddr_in *sa); static void v3k_ipv4(char *ip, char *mask, size_t n); static uint32_t v3k_lan(void);
+void np_online_id(char out[17]);
 /* STREAM_P2P connections accepted but not yet reported: waiting for their preamble (below, before h_net_bind) */
 enum { HELLO_LEN = 12, MAXSTAGE = 8 };
 static int host_flags(uint32_t f);
@@ -222,8 +224,8 @@ static int route_of(const struct sockaddr_in *to) {   /* (sock_lock held) the li
 		if (routes[i].ip == to->sin_addr.s_addr && routes[i].port == to->sin_port && routes[i].port) { const int m = routes[i].mux; return m >= 0 && muxes[m].used && !muxes[m].closing ? m : -1; }
 	return -1;
 }
-static int is_p2p(uint32_t id) { return id > 0 && id < MAXSOCK && socks[id].used && socks[id].type == 6; }
-static int on_mux(uint32_t id) { return id > 0 && id < MAXSOCK && socks[id].used && (socks[id].type == 6 || (socks[id].type == 2 && socks[id].mux >= 0)); }
+static int is_p2p(uint32_t id) { return id > 0 && id < MAXSOCK && socks[id].used && socks[id].type == 6 && !socks[id].v3k; }
+static int on_mux(uint32_t id) { return id > 0 && id < MAXSOCK && socks[id].used && ((socks[id].type == 6 && !socks[id].v3k) || (socks[id].type == 2 && socks[id].mux >= 0)); }
 static int wait_readable(int fd, int ms) {
 	struct pollfd pf = { fd, POLLIN, 0 };
 #ifdef _WIN32
@@ -399,7 +401,8 @@ static void h_net_socket(Cpu *c) {   /* (name, domain, type, protocol) */
 	uint16_t lport = 0;
 	/* P2P: the loopback socket its port's mux delivers to; raw ICMP (np_matching2's signaling opens one and gives up
 	 * without it): one that sends nowhere and hears nothing, as on a network that answers no pings */
-	int fd = type == 6 || type == 3 ? loopback_socket(&lport) : (int)socket(AF_INET, htype, 0);
+	const int plain_p2p = type == 6 && v3k_on();   /* (Vita3K's ad hoc: P2P as plain UDP) */
+	int fd = (type == 6 && !plain_p2p) || type == 3 ? loopback_socket(&lport) : (int)socket(AF_INET, htype, 0);
 	if (fd < 0) { SOCK_ERRNO(); RET(fail_host()); return; }
 #ifdef SO_NOSIGPIPE
 	{ int one = 1; setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one); }
@@ -409,7 +412,7 @@ static void h_net_socket(Cpu *c) {   /* (name, domain, type, protocol) */
 	if (id < MAXSOCK) {
 		socks[id].used = 1; socks[id].fd = fd; socks[id].type = type; socks[id].nbio = 0; snprintf(socks[id].name, sizeof socks[id].name, "%s", A0 ? (const char *)G(A0) : "");
 		socks[id].mux = -1; socks[id].vport = 0; socks[id].lport = lport; socks[id].peer_vport = 0; memset(&socks[id].peer, 0, sizeof socks[id].peer);
-		socks[id].hello = 0; socks[id].hello_ip = 0;
+		socks[id].hello = 0; socks[id].hello_ip = 0; socks[id].v3k = (uint8_t)plain_p2p;
 	}
 	pthread_mutex_unlock(&sock_lock);
 	if (id == MAXSOCK) { CLOSESOCK(fd); RET(fail(24)); return; }
@@ -469,6 +472,14 @@ static int stage_take(uint32_t listener, struct sockaddr_in *sa, uint16_t *vport
 static void h_net_bind(Cpu *c) {
 	int fd = sock_fd(A0); if (fd < 0 || !A1) { RET(fail(9)); return; }
 	if (is_p2p(A0)) { p2p_bind(c); return; }
+	if (socks[A0].v3k) {   /* port + vport, on this copy's ad hoc address when one is given */
+		struct sockaddr_in sa; to_host_addr(A1, &sa); v3k_port_out(&sa, A1); v3k_bind_addr(&sa); char s[48];
+		int one = 1; setsockopt(fd, SOL_SOCKET, SO_BROADCAST, (const char *)&one, sizeof one);
+		if (!sa.sin_addr.s_addr) setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);   /* (not on one address: Windows refuses it next to Vita3K's socket on all) */
+		const int r = bind(fd, (struct sockaddr *)&sa, sizeof sa); if (r < 0) SOCK_ERRNO();
+		fprintf(stderr, "    net: bind %u '%s' as Vita3K's P2P: %s -> %d\n", A0, socks[A0].name, addr_str(&sa, s, sizeof s), r < 0 ? errno : 0);
+		RET(r < 0 ? fail_host() : 0); return;
+	}
 	if (socks[A0].type == 3) { RET(0); return; }
 	struct sockaddr_in sa; to_host_addr(A1, &sa); char s[48];
 	if (socks[A0].type == 2 && sa.sin_port) {   /* (a port P2P sockets have: shared through its mux) */
@@ -516,6 +527,7 @@ static void h_net_connect(Cpu *c) {
 	int fd = sock_fd(A0); if (fd < 0 || !A1) { RET(fail(9)); return; }
 	struct sockaddr_in sa; to_host_addr(A1, &sa); char s[48];
 	if (on_mux(A0)) { socks[A0].peer = sa; memcpy(&socks[A0].peer_vport, G(A1 + 8), 2); RET(0); return; }   /* (the address send uses) */
+	if (socks[A0].v3k) v3k_port_out(&sa, A1);
 	if (ov_is_vip(sa.sin_addr.s_addr) && (socks[A0].type == 1 || socks[A0].type == 10)) {   /* another copy's: a stream over the overlay */
 		const int nfd = ov_stream_open(sa.sin_addr.s_addr, ntohs(sa.sin_port));
 		if (net_log()) fprintf(stderr, "    net: connect %u %s over the overlay -> %s\n", A0, addr_str(&sa, s, sizeof s), nfd < 0 ? "no link" : "0");
@@ -615,6 +627,7 @@ static void h_net_sendto(Cpu *c) {   /* (s, buf, len, flags, to, tolen) */
 		if (!sa.sin_port) { RET(fail(39)); return; }
 		long n = mux_send(A0, G(A1), A2, &sa, v); RET(n < 0 ? fail_host() : (uint32_t)n); return;
 	}
+	if (socks[A0].v3k && to) v3k_port_out(&sa, to);
 	long n = (long)sendto(fd, (const char *)G(A1), A2, host_flags(A3), to ? (struct sockaddr *)&sa : 0, to ? sizeof sa : 0); if (n < 0) SOCK_ERRNO();
 	if (net_log() > 1 || (net_log() && n < 0)) { char s[48]; fprintf(stderr, "    net: sendto %u %u bytes %s -> %ld\n", A0, A2, to ? addr_str(&sa, s, sizeof s) : "-", n < 0 ? -(long)errno : n); }
 	RET(n < 0 ? fail_host() : (uint32_t)n);
@@ -641,6 +654,7 @@ static void h_net_recvfrom(Cpu *c) {   /* (s, buf, len, flags, from, fromlen) */
 	long n = (long)recvfrom(fd, (char *)G(A1), A2, host_flags(A3), (struct sockaddr *)&sa, &l);
 	if (n < 0) { SOCK_ERRNO(); RET(fail_host()); return; }
 	to_guest_addr(&sa, STK(0), STK(1));
+	if (socks[A0].v3k) v3k_from(STK(0));
 	RET((uint32_t)n);
 }
 /* options: the Vita's level/name to the host's; an option with no host counterpart is accepted and ignored */
@@ -862,6 +876,7 @@ static void host_ipv4(char *ip, char *mask, size_t n) {
 /* the address the game is told it has: with the overlay on, this copy's virtual one (what other copies reach it at) */
 static void game_ipv4(char *ip, char *mask, size_t n) {
 	host_ipv4(ip, mask, n);
+	if (v3k_on()) { v3k_ipv4(ip, mask, n); return; }   /* (Vita3K's ad hoc: this copy's address on the network) */
 	if (ov_on()) { const uint32_t v = ov_self_vip(); inet_ntop(AF_INET, &v, ip, (socklen_t)n); snprintf(mask, n, "255.254.0.0"); }
 }
 void net_host_ipv4(char *ip, size_t n) { char mask[32]; game_ipv4(ip, mask, n); }
@@ -907,6 +922,128 @@ static void h_netctl_adhoc_state(Cpu *c) { if (A0) WR32(A0, 0); RET(0); }
  * addresses (virtual ones with the overlay on, so two copies on one machine are told apart). Only for a game run online
  * (net.h); otherwise the game is alone in its group. The game polls: no ad hoc events are sent to its callback. */
 static struct { int joined, said; uint8_t name[9]; } adhoc;
+
+/* ---- Vita3K's ad hoc (settings adhoc_with = "vita3k", RECOMP_ADHOC_WITH=vita3k wins): this copy plays with Vita3K
+ * on the local network the way Vita3K plays with itself (its SceNetCtl.cpp adhoc_thread and net/src/p2psocket.cpp,
+ * read 2026-12-16, nothing copied). Instead of discovery and the overlay:
+ *   - every copy broadcasts its SceNetCtlAdhocPeerInfo (0x50 bytes: address, NpId, a u64, app version, NpId valid,
+ *     user name) once a second to the subnet's broadcast address, UDP port 3658 + vport 0x8235 (36991); whoever was
+ *     heard in the last 5 s is a member (no group name: every Vita3K copy on the network);
+ *   - a P2P socket is a plain UDP socket on port 3658 + its vport (Nova's vport 5: UDP 3663), the game's bytes with
+ *     no frame, and a datagram from port p > 3658 is from vport p - 3658.
+ * The address: RECOMP_ADHOC_ADDR or settings adhoc_addr ("ip" or "ip/prefix"), else the one this machine sends from
+ * (a /24, a /16 for 169.254). With an address given, the sockets bind to it: Vita3K and this copy on one PC, each on
+ * its own address (two copies here on 127.0.0.2/8 and 127.0.0.3/8). Vita3K binds the game's P2P socket to its adapter's
+ * address (192.168.x:3663, not all addresses), so with Vita3K on the same PC this copy needs a second address on the
+ * same network card; loopback can't reach it. LAN only (Vita3K has no ad hoc over the internet). */
+enum { V3K_INFO = 0x50, V3K_PEER_PORT = 3658 + 0x8235, V3K_MAXPEER = 16 };
+int net_adhoc_vita3k(void) {
+	static int v = -1;
+	if (v < 0) { char b[32]; const char *e = getenv("RECOMP_ADHOC_WITH"); if (e) snprintf(b, sizeof b, "%s", e); else settings_str("adhoc_with", "", b, sizeof b); v = !strcasecmp(b, "vita3k"); }
+	return v;
+}
+static int v3k_on(void) { return net_adhoc_vita3k(); }
+static struct { int started, bound; uint32_t self, bcast, mask; struct { uint32_t ip; uint64_t seen; } peer[V3K_MAXPEER]; } v3k;
+static pthread_mutex_t v3k_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t v3k_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u; }
+static void v3k_address(void) {   /* v3k.self, v3k.bcast (network order) and whether sockets bind to it */
+	char a[64]; const char *e = getenv("RECOMP_ADHOC_ADDR"); if (e) snprintf(a, sizeof a, "%s", e); else settings_str("adhoc_addr", "", a, sizeof a);
+	int prefix = -1; char *sl = strchr(a, '/'); if (sl) { *sl = 0; prefix = atoi(sl + 1); }
+	struct in_addr ia;
+	if (a[0] && inet_pton(AF_INET, a, &ia) == 1) v3k.bound = 1;
+	else ia.s_addr = v3k_lan();
+	const uint32_t h = ntohl(ia.s_addr);
+	if (prefix < 0) prefix = (h >> 16) == 0xa9fe ? 16 : 24;
+	const uint32_t mask = prefix <= 0 ? 0 : prefix >= 32 ? 0xffffffffu : ~((1u << (32 - prefix)) - 1);
+	v3k.self = ia.s_addr; v3k.bcast = htonl(h | ~mask); v3k.mask = htonl(mask);
+}
+static int v3k_rx_on(uint32_t ip, int reuse) {   /* a socket on that address, port 36991: the fd, or -1 */
+	int fd = (int)socket(AF_INET, SOCK_DGRAM, 0), one = 1; if (fd < 0) return -1;
+	if (reuse) setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
+	struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_port = htons(V3K_PEER_PORT); a.sin_addr.s_addr = ip;
+	if (bind(fd, (struct sockaddr *)&a, sizeof a)) { CLOSESOCK(fd); return -1; }
+	return fd;
+}
+static uint32_t v3k_lan(void) {   /* the address this machine sends from (a connected UDP socket sends nothing) */
+	uint32_t ip = htonl(INADDR_LOOPBACK); int fd = (int)socket(AF_INET, SOCK_DGRAM, 0); if (fd < 0) return ip;
+	struct sockaddr_in d; memset(&d, 0, sizeof d); d.sin_family = AF_INET; d.sin_port = htons(53); inet_pton(AF_INET, "192.0.2.1", &d.sin_addr);
+	struct sockaddr_in l; socklen_t ll = sizeof l;
+	if (!connect(fd, (struct sockaddr *)&d, sizeof d) && !getsockname(fd, (struct sockaddr *)&l, &ll)) ip = l.sin_addr.s_addr;
+	CLOSESOCK(fd); return ip;
+}
+static void *v3k_main(void *arg) {
+	(void)arg;
+	/* the peers' port on every address; where Vita3K on this PC has it (Windows refuses a second socket on all
+	 * addresses), on this copy's address and on the machine's own one instead: a socket on an address hears the
+	 * broadcasts that reach it, next to Vita3K's (without SO_REUSEADDR, which Windows refuses too) */
+	int rx[2] = { v3k_rx_on(htonl(INADDR_ANY), 1), -1 };
+	if (rx[0] < 0) {
+		const uint32_t lan = v3k_lan();
+		rx[0] = v3k_rx_on(v3k.self, 0); if (lan != v3k.self) rx[1] = v3k_rx_on(lan, 0);
+		char s1[32], s2[32]; inet_ntop(AF_INET, &v3k.self, s1, sizeof s1); inet_ntop(AF_INET, &lan, s2, sizeof s2);
+		fprintf(stderr, "    net: Vita3K ad hoc: port %d is taken on all addresses here (Vita3K on this PC?): on %s%s%s instead%s\n", V3K_PEER_PORT, s1,
+		        rx[1] >= 0 ? " and " : "", rx[1] >= 0 ? s2 : "", rx[0] < 0 ? " (failed)" : "");
+	}
+	int tx = (int)socket(AF_INET, SOCK_DGRAM, 0), one = 1;
+	setsockopt(tx, SOL_SOCKET, SO_BROADCAST, (const char *)&one, sizeof one);
+	struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_addr.s_addr = v3k.bound ? v3k.self : htonl(INADDR_ANY);
+	bind(tx, (struct sockaddr *)&a, sizeof a);   /* (an address given: the broadcast goes out from it) */
+	uint8_t me[V3K_INFO]; memset(me, 0, sizeof me);
+	memcpy(me, &v3k.self, 4);
+	char oid[17]; np_online_id(oid); memcpy(me + 4, oid, strnlen(oid, 16));   /* NpId: its online id first */
+	const uint32_t ver = 0x00010000; memcpy(me + 48, &ver, 4);              /* app version 1.00, as Vita3K's default */
+	const uint32_t valid = 1; memcpy(me + 52, &valid, 4);
+	memcpy(me + 56, oid, strnlen(oid, 16));                                 /* user name */
+	struct sockaddr_in to; memset(&to, 0, sizeof to); to.sin_family = AF_INET; to.sin_port = htons(V3K_PEER_PORT); to.sin_addr.s_addr = v3k.bcast;
+	uint64_t sent = 0;
+	for (;;) {
+		const uint64_t now = v3k_ms();
+		if (adhoc.joined && now - sent >= 1000) { sendto(tx, (const char *)me, V3K_INFO, 0, (struct sockaddr *)&to, sizeof to); sent = now; }
+		int r = -1; for (int k = 0; k < 2 && r < 0; k++) if (rx[k] >= 0 && wait_readable(rx[k], 50) > 0) r = rx[k];
+		if (r < 0) continue;
+		uint8_t b[256]; struct sockaddr_in f; socklen_t fl = sizeof f;
+		const long n = (long)recvfrom(r, (char *)b, sizeof b, 0, (struct sockaddr *)&f, &fl);
+		if (n != V3K_INFO || f.sin_addr.s_addr == v3k.self || !adhoc.joined) continue;
+		pthread_mutex_lock(&v3k_lock);
+		int i, free_i = -1; for (i = 0; i < V3K_MAXPEER && v3k.peer[i].ip != f.sin_addr.s_addr; i++) if (!v3k.peer[i].ip && free_i < 0) free_i = i;
+		if (i == V3K_MAXPEER && free_i >= 0) { i = free_i; v3k.peer[i].ip = f.sin_addr.s_addr; char s[32]; inet_ntop(AF_INET, &f.sin_addr, s, sizeof s); fprintf(stderr, "    net: Vita3K ad hoc: %s (%.16s) is here\n", s, (const char *)b + 56); }
+		if (i < V3K_MAXPEER) v3k.peer[i].seen = now;
+		pthread_mutex_unlock(&v3k_lock);
+	}
+	return 0;
+}
+static int v3k_peers(uint32_t *ips, int max) {   /* who was heard in the last 5 s */
+	const uint64_t now = v3k_ms(); int n = 0;
+	pthread_mutex_lock(&v3k_lock);
+	for (int i = 0; i < V3K_MAXPEER; i++) {
+		if (v3k.peer[i].ip && now - v3k.peer[i].seen > 5000) v3k.peer[i].ip = 0;
+		else if (v3k.peer[i].ip && n < max) ips[n++] = v3k.peer[i].ip;
+	}
+	pthread_mutex_unlock(&v3k_lock);
+	return n;
+}
+static void v3k_start(void) {
+	if (v3k.started) return;
+	v3k.started = 1; v3k_address();
+	char s[32], b[32]; inet_ntop(AF_INET, &v3k.self, s, sizeof s); inet_ntop(AF_INET, &v3k.bcast, b, sizeof b);
+	fprintf(stderr, "    net: Vita3K ad hoc: this copy is %s, peers by broadcast to %s:%d%s\n", s, b, V3K_PEER_PORT, v3k.bound ? " (sockets bound to it)" : "");
+	pthread_t t; pthread_create(&t, 0, v3k_main, 0); pthread_detach(t);
+}
+static void v3k_ipv4(char *ip, char *mask, size_t n) {
+	v3k_start(); inet_ntop(AF_INET, &v3k.self, ip, (socklen_t)n);
+	inet_ntop(AF_INET, &v3k.mask, mask, (socklen_t)n);
+}
+static void v3k_bind_addr(struct sockaddr_in *sa) { v3k_start(); if (v3k.bound) sa->sin_addr.s_addr = v3k.self; }
+/* a P2P socket in Vita3K mode: the guest address's {port, vport} as a host port, and back */
+static void v3k_port_out(struct sockaddr_in *sa, uint32_t guest_addr) {
+	uint16_t vport; memcpy(&vport, G(guest_addr + 8), 2);
+	sa->sin_port = htons((uint16_t)(ntohs(sa->sin_port) + ntohs(vport)));
+}
+static void v3k_from(uint32_t ga) {   /* (the guest's from, already written by to_guest_addr) port p > 3658: vport p - 3658 */
+	if (!ga) return;
+	uint16_t p; memcpy(&p, G(ga + 2), 2); const uint16_t hp = ntohs(p);
+	if (hp > 3658) { const uint16_t port = htons(3658), vport = htons((uint16_t)(hp - 3658)); memcpy(G(ga + 2), &port, 2); memcpy(G(ga + 8), &vport, 2); }
+}
 /* discovery's game id for the group (the DHT's key too): "AH" and the group's name, which every copy of the game shares,
  * so with no party code all copies that go online meet in one group (the game lists every party). With a party code
  * (settings party_code, RECOMP_PARTY_CODE wins) it is "AH" and 10 hex digits of SHA-1(name, code): only copies with
@@ -925,6 +1062,7 @@ static int adhoc_comm(char comm[13]) {   /* 1: with a party code */
 }
 void net_adhoc_join(const uint8_t name[9]) {
 	memcpy(adhoc.name, name, 9); adhoc.joined = 1; adhoc.said = -1;
+	if (v3k_on()) { v3k_start(); fprintf(stderr, "    net: ad hoc group '%.9s' joined (Vita3K's ad hoc on this network)\n", (const char *)name); return; }
 	char comm[13]; const int coded = adhoc_comm(comm);
 	fprintf(stderr, "    net: ad hoc group '%.9s' joined (%s%s)\n", (const char *)name, ov_on() ? "the overlay" : "this network only", coded ? ", a party code" : "");
 	m2_online_start(comm);
@@ -939,7 +1077,7 @@ static void h_netctl_adhoc_inaddr(Cpu *c) {   /* (SceNetInAddr *): this copy's a
  * entries of 0x50 bytes, the address in the first 4 (the only field Nova reads, 0x81b184c2), and the count written */
 static void h_netctl_adhoc_peers(Cpu *c) {
 	if (!A0) { RET(0x80412102u); return; }
-	uint32_t ips[16]; int n = adhoc.joined ? disc_adhoc_peers(ips, 16) : 0;
+	uint32_t ips[16]; int n = !adhoc.joined ? 0 : v3k_on() ? v3k_peers(ips, 16) : disc_adhoc_peers(ips, 16);
 	if (n != adhoc.said) {
 		adhoc.said = n; fprintf(stderr, "    net: ad hoc group: %d other member(s)", n);
 		for (int i = 0; i < n; i++) { char s[32]; inet_ntop(AF_INET, &ips[i], s, sizeof s); fprintf(stderr, " %s", s); }
@@ -954,7 +1092,7 @@ static void h_netctl_adhoc_peers(Cpu *c) {
 	RET(0);
 }
 static void h_netctl_adhoc_disconnect(Cpu *c) {
-	if (adhoc.joined) { adhoc.joined = 0; disc_adhoc(0); fprintf(stderr, "    net: ad hoc group left\n"); }
+	if (adhoc.joined) { adhoc.joined = 0; if (!v3k_on()) disc_adhoc(0); fprintf(stderr, "    net: ad hoc group left\n"); }
 	RET(0);
 }
 static void h_net_shutdown(Cpu *c) {   /* (s, how): a stream's host socket shut down; a datagram socket has nothing to do */

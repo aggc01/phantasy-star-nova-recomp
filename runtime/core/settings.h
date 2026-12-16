@@ -49,6 +49,10 @@
  *                             with saves from before keeps the old fixed one in its own file
  *   online_id     np.c        the player's name online, after "ntv_" (at most 10 letters, digits, '-' or '_'; empty:
  *                             a tag of this install's own)
+ *   adhoc_with    net.c       "" | vita3k: an ad hoc game's partners: other copies (discovery, overlay) or Vita3K's ad hoc on
+ *                             this network (RECOMP_ADHOC_WITH wins; read once)
+ *   adhoc_addr    net.c       "ip" or "ip/prefix": this copy's address in Vita3K's ad hoc (RECOMP_ADHOC_ADDR wins; empty:
+ *                             the one this machine sends from)
  *   party_code    net.c       text (default empty): an ad hoc game's group online, met only by copies with the same code
  *                             (empty: every copy online; RECOMP_PARTY_CODE wins; read when the game joins its group)
  *   fullscreen    window.c    0 | 1                     also kept when the window's own button (or the OS) changes it
