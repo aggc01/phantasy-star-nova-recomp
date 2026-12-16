@@ -66,6 +66,8 @@ static volatile uint32_t buttons;
 static volatile uint8_t sticks[4] = {128, 128, 128, 128};
 static int active;
 static int self_paced; static uint64_t last_paced_us;   /* a present mode that doesn't wait for vsync: the present loop paces itself */
+static uint64_t last_game_us;   /* (self_paced) when the loop last presented a new game frame: GAME_IDLE_US without one, the loop's own pictures need repeats */
+enum { GAME_IDLE_US = 100000 };
 static volatile int touch_down, touch_x, touch_y;   /* the mouse as the front touch panel (1920x1088) */
 /* Gamepad touch -- the agreed scheme (memory: input-touch-mapping-design): the triggers are L and R;
  * the bumpers are touch modifiers. A DS4/DualSense touchpad's fingers touch the front panel finger
@@ -1960,21 +1962,31 @@ void window_run(void *(*fn)(void *), void *arg) {
 				continue;
 			}
 		}
-		if (self_paced) {   /* no vsync wait paces this loop: a present once the game has a new frame, else once a refresh (menus, the overlay); spinning presented ~1200 times a second and slowed the game */
+		if (self_paced) {   /* no vsync wait paces this loop: a present once the game has a new frame, else a pass once a refresh (the events; menus, the overlay); spinning presented ~1200 times a second and slowed the game */
 			const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win));
 			const uint64_t period = (uint64_t)(1e6 / (dm && dm->refresh_rate > 1 ? dm->refresh_rate : 60.0f));
 			/* Wake on publication and keep the refresh deadline for the UI
 			 * while paused. Recheck after a stale wake or an early timeout. */
+			int repeat = 0;
 			for (;;) {
 				pthread_mutex_lock(&lock);
 				int pending = gnew || new_frame;
 				pthread_mutex_unlock(&lock);
 				uint64_t elapsed = now_us() - last_paced_us;
-				if (pending || elapsed >= period) break;
+				if (pending) break;
+				if (elapsed >= period) { repeat = 1; break; }
 				if (frame_ready) SDL_WaitSemaphoreTimeout(frame_ready, (Sint32)((period - elapsed + 999) / 1000));
 				else SDL_DelayPrecise(250000);
 			}
 			last_paced_us = now_us();
+			if (!repeat) last_game_us = last_paced_us;
+			/* a refresh with no new game frame shows the last one again only for the window's own pictures: the game paused
+			 * (F10, the weapon wheel, Game > Pause) or drawing nothing for GAME_IDLE_US (the boot, a load, a dialog it waits
+			 * in). While the game draws, its next frame is the next present. Shown again at every refresh, a 60 fps game
+			 * presented 240 times a second on a 240 Hz screen, 3 of 4 of them repeats: frame generation (Lossless Scaling,
+			 * NVIDIA Smooth Motion) saw a 240 fps stream with nothing to add, and every repeat ran the post passes and took
+			 * the renderer's lock (issue 9, 2026-12-16). The events are still read once a refresh, as before. */
+			if (repeat && !overlay_game_paused() && last_paced_us - last_game_us < GAME_IDLE_US) continue;
 		}
 		uint64_t t_blit0 = now_us();
 		SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(gpu);
