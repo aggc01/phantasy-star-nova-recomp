@@ -354,13 +354,39 @@ static void h_save_mount_other(Cpu *c) {
 	RET(0x80100641u);   /* (SAVEDATA_SLOT_NOT_FOUND's code; the game reads only "not 0") */
 }
 static void h_save_slot_set_param(Cpu *c) { RET(slot_write(A0, A1) == 0 ? 0 : 0x80100600u); }   /* (slot id, param, mount point): a slot not yet created is created */
+/* A save the host could not write: the console's error goes back to the game, and the game hands it to the save dialog
+ * (0x81424290 keeps it, 0x814246d6 shows it): SAVEDATA_NO_SPACE_FS as "not enough free space" with the KB it needs (+0x644,
+ * the call's requiredSizeKiB), any other code as the system's error card (mode 5). Until 2026-12-17 every save returned 0, so
+ * a folder Windows won't let the game write (Controlled Folder Access, no write rights) lost the save behind "Saving
+ * complete.". The error card names the folder: save_fail_msg, kept for the code it was made for. */
+static char save_fail_msg[512];
+static uint32_t save_fail_code;
+static uint32_t save_error(int e, const char *dir) {   /* errno -> the console's code; the player's message for it */
+	uint32_t code = e == ENOSPC ? 0x80100643u                       /* SCE_APPUTIL_ERROR_SAVEDATA_NO_SPACE_FS */
+	              : e == EACCES || e == EPERM ? 0x8001000Du          /* SCE_ERROR_ERRNO_EACCES */
+	              : e == EROFS ? 0x8001001Eu                         /* SCE_ERROR_ERRNO_EROFS */
+	              : 0x80010005u;                                     /* SCE_ERROR_ERRNO_EIO */
+	char full[1024], shown[1024];
+	const char *d = realpath(dir, full) ? full : dir, *nd = strstr(d, "NovaData");
+	snprintf(shown, sizeof shown, "%s", nd ? nd : d);   /* (an install's: from NovaData on, as the player knows it) */
+#ifdef _WIN32
+	for (char *q = shown; *q; q++) if (*q == '/') *q = '\\';
+#endif
+	if (code == 0x8001000Du || code == 0x8001001Eu) snprintf(save_fail_msg, sizeof save_fail_msg, "Could not save: %s is not writable.", shown);
+	else snprintf(save_fail_msg, sizeof save_fail_msg, "Could not save to %s: %s.", shown, strerror(e));
+	save_fail_code = code;
+	fprintf(stderr, "    save FAILED (%08X): %s\n", code, save_fail_msg);
+	return code;
+}
 /* (SceAppUtilSaveDataFileSlot * (id +0, slotParam +4), SceAppUtilSaveDataFile[], count, mount point, *required KB)
  * file: path +0, buf +4, size +8, offset +16 (64-bit), mode +24; 64 bytes each */
 static void h_save_data_save(Cpu *c) {
 	char dir[1024]; snprintf(dir, sizeof dir, "%s/savedata0", player_save_root()); mkdir(dir, 0755);
+	int fail = 0; uint64_t need = 0;   /* (the first failure's errno; the bytes asked for, for NO_SPACE_FS's KB) */
 	for (uint32_t i = 0; i < A2; i++) {
 		uint32_t f = A1 + 64 * i, path = RD32(f), buf = RD32(f + 4), size = RD32(f + 8), mode = RD32(f + 24);
 		uint64_t off = RD64(f + 16);
+		need += size;
 		char hp[1024]; snprintf(hp, sizeof hp, "%s/%s", dir, path ? (char *)G(path) : "");
 		/* '\' separates as in io.c; the console creates the parent folders (Uncharted saves
 		 * "slot_000/saves\checkpoint.bin" without a directory entry: every save failed until 2026-10-09) */
@@ -368,14 +394,21 @@ static void h_save_data_save(Cpu *c) {
 		for (char *q = hp + strlen(dir) + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(hp, 0755); *q = '/'; }
 		if (mode == 2) { mkdir(hp, 0755); continue; }   /* a directory */
 		int fd = open(hp, O_WRONLY | O_CREAT | (mode == 1 ? O_TRUNC : 0), 0644);
-		if (fd < 0) { fprintf(stderr, "    save %s (mode %u, %u bytes): host open failed: %s\n", path ? (char *)G(path) : "", mode, size, strerror(errno)); continue; }
-		if (buf && size) { gwatch_read_open(buf, size); pwrite(fd, G(buf), size, (off_t)off); }
-		close(fd);
+		if (fd < 0) { if (!fail) fail = errno; fprintf(stderr, "    save %s (mode %u, %u bytes): host open failed: %s\n", path ? (char *)G(path) : "", mode, size, strerror(errno)); continue; }
+		if (buf && size) {
+			gwatch_read_open(buf, size);
+			ssize_t w = pwrite(fd, G(buf), size, (off_t)off);
+			if (w != (ssize_t)size) { int e = w < 0 ? errno : ENOSPC; if (!fail) fail = e; fprintf(stderr, "    save %s: host write failed (%lld of %u bytes): %s\n", path ? (char *)G(path) : "", (long long)w, size, strerror(e)); }
+		}
+		if (close(fd) != 0 && !fail) fail = errno;
 		fprintf(stderr, "    save %s: %u bytes at %llu\n", path ? (char *)G(path) : "", size, (unsigned long long)off);
 	}
-	if (A0) slot_write(RD32(A0), RD32(A0 + 4));   /* the slot: created or updated, its param replaced when one is given */
-	if (STK(0)) WR32(STK(0), 0);
-	RET(0);
+	/* the slot: created or updated, its param replaced when one is given -- not when its data failed (a slot without its
+	 * data would be offered to load) */
+	if (A0 && !fail && slot_write(RD32(A0), RD32(A0 + 4)) != 0) fail = errno ? errno : EIO;
+	uint32_t code = fail ? save_error(fail, dir) : 0;
+	if (STK(0)) WR32(STK(0), code == 0x80100643u ? (uint32_t)((need + 1023) / 1024) : 0);
+	RET(code);
 }
 static void h_save_data_remove(Cpu *c) {   /* (slot, SceAppUtilSaveDataRemoveItem[] (44 bytes: path +0), count, mount) */
 	for (uint32_t i = 0; i < A2; i++) {
@@ -517,6 +550,7 @@ static void sd_step(uint32_t prm, int init) {
 	sd.status = sd.sub = ST_RUNNING; sd.result = 0; sd.button = 0;
 	sd.kind = SAVEDLG_NONE; sd.percent = -1; sd.title[0] = sd.msg[0] = 0; sd.seq++;
 	uint32_t target = 0; int buttons = -1;   /* a card's slot; its buttons (0 none, 1 OK, 2 yes/no) */
+	double toast_s = 3.0;   /* (an OK card's toast: how long it stays) */
 	static const char *const sysmsg[] = {0, "There is no saved data.", 0, "Do you want to overwrite this saved data?", 0, 0, 0, 0, "The saved data is corrupted.", "There is not enough free space to save.", 0, 0, "There is no saved data that can be used with this application."};
 	switch (mode) {
 	case 1: target = RD32(prm + 0x58); sd.sub = ST_FINISHED; break;   /* FIXED (targetSlot +0): nothing to browse, done at once */
@@ -559,7 +593,10 @@ static void sd_step(uint32_t prm, int init) {
 	}
 	case 5: {   /* ERROR_CODE: errorCode +0, targetSlot +4 */
 		uint32_t ep = RD32(prm + 0x68); if (!ep) break;
-		snprintf(sd.msg, sizeof sd.msg, "An error occurred. (%08X)", RD32(ep)); target = ep + 4; buttons = 1;
+		uint32_t code = RD32(ep);
+		if (save_fail_msg[0] && code == save_fail_code) { snprintf(sd.msg, sizeof sd.msg, "%s (%08X)", save_fail_msg, code); toast_s = 10.0; }   /* (ours: what failed, in words) */
+		else snprintf(sd.msg, sizeof sd.msg, "An error occurred. (%08X)", code);
+		target = ep + 4; buttons = 1;
 		break;
 	}
 	case 6: {   /* PROGRESS_BAR: msg +0x3c, targetSlot +0x40 */
@@ -576,7 +613,7 @@ static void sd_step(uint32_t prm, int init) {
 	else if (buttons == 1) {   /* OK alone: answered at once, the message as a toast */
 		extern void overlay_toast_titled(const char *title, const char *body, double seconds);
 		sd.button = 1; sd.sub = ST_FINISHED;
-		if (sd.msg[0]) overlay_toast_titled("Saves", sd.msg, 3.0);
+		if (sd.msg[0]) overlay_toast_titled("Saves", sd.msg, toast_s);
 	}
 	fprintf(stderr, "    save dialog: %s mode %d (%s), slot %d%s%s%s\n", init ? "init" : "continue", mode, sd_verb("save", "load", "delete"), (int)sd.slot,
 		sd.kind == SAVEDLG_LIST ? ", a list" : "", sd.msg[0] ? ": " : "", sd.msg);
