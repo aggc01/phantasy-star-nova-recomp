@@ -234,7 +234,10 @@ typedef struct { int ok; uint32_t ptr; uint32_t elem_type; } RegPtr;   /* a poin
  * zero, denormals kept, below 2^-24 -> signed zero), so the float's low mantissa bits are cleared
  * first (13, or more for the denormal range: the value is then exactly representable and the
  * hardware's rounding mode never matters); overflow and NaN/infinity keep their explicit encodings.
- * `native`: the GPU's conversions as they are (round to nearest even): not the interpreter's bits. */
+ * `native`: the GPU's rounding (to nearest even): not the interpreter's bits.
+ * `fixed`: masked, but always 13 bits: exact for every half from 2^-14 up (what a half stores as a normal number); below
+ * that the GPU rounds where the interpreter truncates, at most 2^-24 apart. `fixedlean`: fixed, with overflow and NaN left
+ * to the GPU as well (the spec leaves an overflow's result to the implementation). Both for slow GPUs */
 /* f16_lean (usse_spirv_set_f16_lean; Metal on Apple silicon): `masked`'s overflow and NaN cases left to the GPU's own
  * conversion -- which gives exactly usse.c's encodings there (2^16 and up to infinity, denormals as the mask leaves them)
  * except for NaNs (a NaN whose payload the mask clears comes out infinity; every NaN comes out +0x7e00), so a NaN gets its
@@ -264,7 +267,7 @@ uint32_t usse_spirv_vary_ncomp(const UsseVertexLayout *vl, int word) {
 }
 static int f16_mode(void) {
 	static int m = -1;
-	if (m < 0) { const char *e = getenv("RECOMP_GPU_F16"); m = !e || !*e || !strcmp(e, "masked") ? 1 : !strcmp(e, "native") ? 2 : 0; }
+	if (m < 0) { const char *e = getenv("RECOMP_GPU_F16"); m = !e || !*e || !strcmp(e, "masked") ? 1 : !strcmp(e, "native") ? 2 : !strcmp(e, "fixed") ? 3 : !strcmp(e, "fixedlean") ? 4 : 0; }
 	return m;
 }
 static uint32_t half_to_float_spv(Spv *s, uint32_t h_u32) {
@@ -305,6 +308,9 @@ static uint32_t half_to_float_spv(Spv *s, uint32_t h_u32) {
 static uint32_t float_to_half_spv(Spv *s, uint32_t f) {
 	if (f16_mode()) {
 		uint32_t bits = result1(s, &s->func, SpvOpBitcast, t_uint(s), f), src = f;
+		if (f16_mode() >= 3) src = result1(s, &s->func, SpvOpBitcast, t_float(s), uop2(s, SpvOpBitwiseAnd, bits, c_uint(s, 0xffffe000u)));
+		if (f16_mode() == 4)   /* (the high half packs the 0.0: zero) */
+			return result3(s, &s->func, SpvOpExtInst, t_uint(s), s->glsl_ext, 58 /*PackHalf2x16*/, result2(s, &s->func, SpvOpCompositeConstruct, t_vec(s, t_float(s), 2), src, c_float(s, 0.0f)));
 		uint32_t e = result3(s, &s->func, SpvOpBitFieldUExtract, t_uint(s), bits, c_uint(s, 23), c_uint(s, 8));
 		uint32_t nanf = 0;   /* (f16_lean: 1 for a NaN, 0 otherwise -- unsigned 0x7f800000 - |bits| goes negative exactly then) */
 		if (f16_lean && f16_mode() == 1) {
