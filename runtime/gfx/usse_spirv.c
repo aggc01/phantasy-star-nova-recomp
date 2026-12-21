@@ -267,7 +267,14 @@ uint32_t usse_spirv_vary_ncomp(const UsseVertexLayout *vl, int word) {
 }
 static int f16_mode(void) {
 	static int m = -1;
-	if (m < 0) { const char *e = getenv("RECOMP_GPU_F16"); m = !e || !*e || !strcmp(e, "masked") ? 1 : !strcmp(e, "native") ? 2 : !strcmp(e, "fixed") ? 3 : !strcmp(e, "fixedlean") ? 4 : 0; }
+	/* Android's default is fixedlean: on a Mali-G77 (Nova's base at 2x) 35.7 -> 51.3 fps, GPU 28.0 -> 18.9 ms, the picture
+	 * the same (fixed 36.7, native 41.7). Elsewhere masked */
+#ifdef __ANDROID__
+	if (m < 0) { const char *e = getenv("RECOMP_GPU_F16"); if (!e || !*e) e = "fixedlean"; m = !strcmp(e, "masked") ? 1 :
+#else
+	if (m < 0) { const char *e = getenv("RECOMP_GPU_F16"); m = !e || !*e || !strcmp(e, "masked") ? 1 :
+#endif
+		!strcmp(e, "native") ? 2 : !strcmp(e, "fixed") ? 3 : !strcmp(e, "fixedlean") ? 4 : 0; }
 	return m;
 }
 static uint32_t half_to_float_spv(Spv *s, uint32_t h_u32) {
