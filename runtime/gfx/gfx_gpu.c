@@ -4272,6 +4272,20 @@ static TexEntry *target_view(const GfxTexture *tex, TargetEntry **exact) {
 	if (!best && !dbest) return 0;   /* (after the filter: a depth surface it ruled out, with no colour target here, went on to read best->kind of a null best -- Uncharted, right after an F2 had dropped every target) */
 	int ex = best && best->addr == tex->data && (best->kind == TK_U8 || best->kind == TK_U8S) && (best->format & 0xF1800000u) == 0 && ((best->format >> 20) & 3) == 0
 	         && (tex->format & ~0x30000u) == 0x0c000000u && ((tex->u_mode >> 4) & 3) == 0 && tex->width == best->width && tex->height == best->height;   /* (the texture's gamma bits aside: the shader's sRGB masks handle them) */
+	/* a swizzled U8U8U8U8 target read by a texture whose own swizzle undoes it (view_mode's enc: the net selectors are r, g, b, a),
+	 * the same size, both linear, the texture's rows the target's: the view would be a plain copy of the whole target.
+	 * Phantasy Star Nova's bloom reads its ARGB scene (0x00100000) as an ARGB texture (0x0ce41000) every frame -- a copy of
+	 * the whole scene at the render scale (1920x1088 at 2x, 5760x3264 at 6x) before a 240x136 draw. Bound as the exact case
+	 * instead: the same values, no pass. (The texture's other bits -- gamma, mip filter, LOD bias -- act on the binding the
+	 * same either way: one level, and the sRGB masks as for the view.) RECOMP_GPU_SWIZZLED_EXACT=0: the view, as before */
+	if (!ex && best && best->addr == tex->data && (best->kind == TK_U8 || best->kind == TK_U8S) && (best->format & 0xF1800000u) == 0 && ((best->format >> 20) & 3) && best->type == 0
+	    && (tex->format & 0xff000000u) == 0x0c000000u && ((tex->u_mode >> 4) & 3) == 0 && tex->width == best->width && tex->height == best->height
+	    && ((tex->format & 0xfff) ? (tex->format & 0xfff) : ((tex->width + 7u) & ~7u)) == best->width
+	    && gfx_texture_levels(tex) == 1 && !getenv("RECOMP_GPU_NO_SWIZZLED_VIEWS")) {
+		static int on = -1; if (on < 0) { const char *e = getenv("RECOMP_GPU_SWIZZLED_EXACT"); on = !(e && *e == '0'); }
+		uint32_t tb, swz[4];
+		if (on && view_mode(best->format, tex, &tb, swz) == 0 && tb == 4 && swz[0] == 0 && swz[1] == 1 && swz[2] == 2 && swz[3] == 3) ex = 1;
+	}
 	{	/* RECOMP_GPU_TRACE_ADDR=hexaddr: a texture over that address -- which target or depth surface it resolves to, every
 		 * candidate with its format, size, kind and age (a stale entry over reused memory read in another format) */
 		static uint32_t ta = 1; if (ta == 1) { const char *v = getenv("RECOMP_GPU_TRACE_ADDR"); ta = v ? (uint32_t)strtoul(v, 0, 16) : 0; }
