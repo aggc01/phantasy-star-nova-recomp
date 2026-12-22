@@ -32,3 +32,16 @@ void gpu_sweep(SDL_GPUDevice *dev) {
 	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(dev);
 	if (cmd) gpu_submit(cmd);
 }
+/* Vulkan, while the window presents nothing (minimized): SDL's Vulkan submit retires finished command buffers, and frees
+ * what the host released, only when the submit asked for a swapchain image (VULKAN_Submit's performCleanups). With no
+ * present for a while every frame's command buffers, upload buffers and textures stayed: 5.8 to 14.4 GB of memory in 21 s
+ * (a mission at 6x, 2026-12-22), 35.8 GB in an older log. SDL's own fence wait does the same retiring, and gpu_wait_fences
+ * above never calls it. So: SDL's wait on a fence that has long signaled, which returns at once and then retires. One empty
+ * submit makes that fence; it is never released, so it stays signaled. Nothing here blocks: the first calls only make the
+ * fence and look at it. The caller holds the renderer's lock, as for this thread's other SDL calls. */
+void gpu_collect(SDL_GPUDevice *dev) {
+	static SDL_GPUFence *signaled; static int ready;
+	if (!signaled) { SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(dev); if (cmd) signaled = gpu_submit_fence(cmd); return; }
+	if (!ready && !(ready = gpu_query_fence(dev, signaled))) return;
+	gpu_lock(); SDL_WaitForGPUFences(dev, true, &signaled, 1); gpu_unlock();
+}

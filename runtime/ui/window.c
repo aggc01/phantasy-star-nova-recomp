@@ -1958,6 +1958,9 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (now_away != away) { fprintf(stderr, "    window: %s\n", now_away ? "minimized or hidden: not presenting" : "shown again: presenting"); away = now_away; }
 			if (away) {
 				pthread_mutex_lock(&lock); if (gnew) { gshow = gidx; gnew = 0; } new_frame = 0; pthread_mutex_unlock(&lock);
+				/* no present: nothing else makes SDL's Vulkan backend free what the game's frames used (gpulock.c gpu_collect) */
+				static int collect = -1; if (collect < 0) { const char *dv = SDL_GetGPUDeviceDriver(gpu); collect = dv && !strcmp(dv, "vulkan"); }
+				if (collect) { extern void gfx_lock_enter(void), gfx_lock_leave(void); gfx_lock_enter(); gpu_collect(gpu); gfx_lock_leave(); }
 				SDL_Delay(16);
 				continue;
 			}

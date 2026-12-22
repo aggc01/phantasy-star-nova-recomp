@@ -47,6 +47,7 @@ void gpu_release_fence(SDL_GPUDevice *dev, SDL_GPUFence *f);
 bool gpu_query_fence(SDL_GPUDevice *dev, SDL_GPUFence *f);
 bool gpu_wait_fences(SDL_GPUDevice *dev, bool wait_all, SDL_GPUFence *const *fences, Uint32 n);
 void gpu_sweep(SDL_GPUDevice *dev);
+void gpu_collect(SDL_GPUDevice *dev);
 #ifdef __cplusplus
 }
 #endif
