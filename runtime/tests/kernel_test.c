@@ -20,7 +20,7 @@ __thread uint32_t recomp_tpidruro;
 char hle_last_format[1024];
 static uint32_t heap = 0x81000000;
 uint32_t guest_alloc(uint32_t size, uint32_t align) { heap = (heap + align - 1) & ~(align - 1); uint32_t a = heap; heap += size; return a; }
-uint32_t tls_block(void) { return guest_alloc(0x100, 64); }
+uint32_t tls_block(uint32_t a) { return a ? a : guest_alloc(0x100, 64); }
 void recomp_runfast(void) {}
 uint64_t guest_time_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
 int guest_clock_fixed(void) { return 0; }
@@ -60,7 +60,7 @@ static void *job_main(void *p) {
 	pthread_mutex_lock(&klock);
 	Thread *me = &threads[nthreads++];
 	memset(me, 0, sizeof *me);
-	me->uid = j->tid = 0x40010100 + 2 * (uint32_t)(me - threads); me->prio = me->init_prio = j->prio; me->started = 1; snprintf(me->name, sizeof me->name, "t%x", j->tid);
+	me->uid = j->tid = 0x40010100 + 2 * thread_uids++; me->prio = me->init_prio = j->prio; me->started = 1; snprintf(me->name, sizeof me->name, "t%x", j->tid);
 	pthread_mutex_unlock(&klock);
 	cur_tid = j->tid; cur_thread = me;
 	j->fn(j->arg);
@@ -921,6 +921,40 @@ static void test_reuse(void) {
 	CHECKEQ(call(h_delete_callback, 1, cb), 0);
 }
 
+/* more threads over a session than the table holds at once: a deleted one's place, stack and TLS are used again */
+static uint32_t tls_seen;
+static void guest_entry_marks(Cpu *c) { tls_seen = RD32(recomp_tpidruro + 0x80) | RD32(c->r[13] - 64); WR32(c->r[13] - 64, 0xdead); c->r[0] = 5; }
+static void guest_entry_exit_delete(Cpu *c) { c->r[0] = 6; h_exit_delete_thread(c); }
+static void *late_waiter(void *p) { my_sp = 0; uint32_t st = word(); call(h_wait_thread_end, 3, *(uint32_t *)p, st, 0); return (void *)(uintptr_t)RD32(st); }
+static void test_thread_reuse(void) {
+	uint32_t name = guest_alloc(16, 4), st = word(); strcpy((char *)G(name), "again");
+	guest_fns[20] = guest_entry_marks; guest_fns[21] = guest_entry_exit_delete; guest_fns[4] = block_entry;
+	uint32_t first = 0, last = 0, heap_mid = 0, live = call(h_create_thread, 7, name, 0x1000 + 20 * 4, 160, 0x1000, 0, 0, 0);
+	int bad = 0;
+	for (int i = 0; i < 3 * MAX_THREADS; i++) {
+		if (i == 200) heap_mid = heap;
+		uint32_t t = call(h_create_thread, 7, name, 0x1000 + (i % 3 == 1 ? 21 : 20) * 4, 160, i & 1 ? 0x1000 : 0x20000, 0, 0, 0);
+		if ((int32_t)t < 0 || t <= last) { bad++; break; }
+		last = t; if (!first) first = t;
+		if (i % 3 == 2) { bad += call(h_delete_thread, 1, t) != 0; continue; }   /* never started */
+		tls_seen = 0;
+		bad += call(h_start_thread, 3, t, 0, 0) != 0;
+		if (i % 3 == 1) { for (int k = 0; k < 2000 && thread_of(t); k++) usleep(100); bad += thread_of(t) != 0; continue; }   /* ends and deletes itself */
+		bad += call(h_wait_thread_end, 3, t, st, 0) != 0 || RD32(st) != 5 || tls_seen;   /* (its stack is clear, as a new one) */
+		bad += call(h_delete_thread, 1, t) != 0 || call(h_delete_thread, 1, t) != E_UNKNOWN_THREAD_ID;
+	}
+	CHECKEQ((uint32_t)bad, 0);
+	CHECK(heap - heap_mid < 0x100000);   /* no new stacks or TLS blocks once places turn */
+	CHECKEQ(call(h_thread_exit_status, 2, first, st), E_UNKNOWN_THREAD_ID);   /* an old uid names nothing */
+	CHECK(thread_of(live) != 0); CHECKEQ(call(h_start_thread, 3, live, 0, 0), 0); CHECKEQ(call(h_wait_thread_end, 3, live, st, 0), 0); CHECKEQ(RD32(st), 5);   /* one that lived through it all */
+	/* deleted while another thread still waits for its end: the waiter gets its status, its place stays apart */
+	the_sema = call(h_create_sema, 5, name, 0, 0, 1, 0);
+	uint32_t t = call(h_create_thread, 7, name, 0x1010, 160, 0x1000, 0, 0, 0); CHECKEQ(call(h_start_thread, 3, t, 0, 0), 0);
+	pthread_t w; pthread_create(&w, 0, late_waiter, &t); nap(20);
+	Thread *at = thread_of(t); at->deleted = 1; CHECKEQ((uint32_t)at->nwait, 1);
+	CHECKEQ(call(h_signal_sema, 2, the_sema, 1), 0);
+	void *r; pthread_join(w, &r); CHECKEQ((uint32_t)(uintptr_t)r, 3); CHECKEQ((uint32_t)at->nwait, 0);
+}
 int main(void) {
 	recomp_mem = mmap(0, 1ull << 32, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 	if (recomp_mem == MAP_FAILED) { perror("mmap"); return 2; }
@@ -937,6 +971,7 @@ int main(void) {
 	test_fibers();
 	test_misc();
 	test_reuse();
+	test_thread_reuse();
 	int before = checks, failed_before = fails;
 	test_sched();
 	fprintf(stderr, "scheduler (RECOMP_SCHED=vita): %d checks, %d failed\n", checks - before, fails - failed_before);

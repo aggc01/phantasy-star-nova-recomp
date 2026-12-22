@@ -587,9 +587,9 @@ uint32_t guest_call(Cpu *parent, uint32_t fn, uint32_t a0, uint32_t a1) {
 }
 
 /* each guest thread's thread-local storage block, what TPIDRURO points at */
-uint32_t tls_block(void) {
+uint32_t tls_block(uint32_t a) {   /* a: a finished thread's block to use again (kernel.c), 0: a new one */
 	uint32_t size = tls_template[2] > 0x4000 ? tls_template[2] : 0x4000;
-	uint32_t a = guest_alloc(size, 64);
+	if (!a) a = guest_alloc(size, 64);
 	memset(G(a), 0, size);
 	if (tls_template[1]) memcpy(G(a), G(tls_template[0]), tls_template[1]);
 	return a;
@@ -600,7 +600,7 @@ static uint32_t game_entry;
 static void *game(void *arg) {
 	(void)arg;
 	recomp_runfast();   /* FPCR is per host thread */
-	recomp_tpidruro = tls_block();
+	recomp_tpidruro = tls_block(0);
 	kernel_sched_init();   /* RECOMP_SCHED=vita: the main thread takes the first run slot */
 	static Cpu c;
 	uint32_t stack = guest_alloc(1u << 20, 4096);   /* main thread: 1 MiB */

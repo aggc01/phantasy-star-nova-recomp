@@ -120,6 +120,8 @@ BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}")
 HEX32 = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32}(?![0-9A-Fa-f])")
 
 
+# What the redaction itself writes. An account or computer called "User" (or a file called "path") is a word in these too.
+MARKERS = re.compile(r"<(?:user|path|home|release|NovaData|source-file|redacted|redacted-hex)>")
 PATH_REST = r"[^\r\n\"'<>|*?]*"
 
 
@@ -159,15 +161,24 @@ class Redactor:
         text = ABSOLUTE.sub("<path>", text)          # (a whole path first, so a file name inside it does not leave "<path><source-file>")
         text = UNC.sub("<path>", text)
         for name in self.names:
-            text = re.sub(re.escape(name), "<source-file>", text, flags=re.IGNORECASE)
+            text = self._outside_markers(re.compile(re.escape(name), re.IGNORECASE), "<source-file>", text)
         for word in self.words:
-            text = re.sub(rf"(?i)(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])", "<user>", text)
+            text = self._outside_markers(re.compile(rf"(?i)(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])"), "<user>", text)
         text = CREDENTIAL.sub(lambda m: f"{m.group(1)}{m.group(2)}<redacted>", text)
         text = BEARER.sub("Bearer <redacted>", text)
         return HEX32.sub("<redacted-hex>", text)
 
+    @staticmethod
+    def _outside_markers(pattern, marker: str, text: str) -> str:
+        parts, at = [], 0
+        for found in MARKERS.finditer(text):
+            parts += [pattern.sub(marker, text[at:found.start()]), found.group()]
+            at = found.end()
+        return "".join(parts) + pattern.sub(marker, text[at:])
+
     def leaks(self, text: str) -> list[str]:
         """Anything the redaction should have removed that is still in `text` (used as a check before a report is written)."""
+        text = MARKERS.sub("<>", text)
         found = []
         if re.search(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]", text) or UNC.search(text):
             found.append("a drive or network path")

@@ -233,21 +233,39 @@ const char *window_pc_key_label(int i) {
 	const SDL_Keycode k = pc_kc[i][0] ? pc_kc[i][0] : pc_kc[i][1];
 	return k > PC_MOUSE && k <= PC_MOUSE + 5 ? m[k - PC_MOUSE] : pc_code_name(k);
 }
-/* F10's rebind: action i's key `slot` (0 or 1) becomes code k (0 clears it); another PC action that had it loses it */
-void window_pc_bind(int i, int slot, SDL_Keycode k) {
-	if (i < 0 || i >= PCA_N || slot < 0 || slot > 1) return;
-	for (int a = 0; a < PCA_N; a++) for (int j = 0; j < 2; j++) if (k && pc_kc[a][j] == k && (a != i || j != slot)) {
+/* Both lists of keys act while you play with the PC layout: these actions, and of the bound keys above those that press none
+ * of the buttons the layout presses itself (PC_OWNED: the walk keys, the views, the item slots, ...). A key given to one
+ * list is taken from the other: with "Move left" put on Q, weapon action 3 kept taking Q and the walk never saw it.
+ * spare_defaults: an action on its own default key keeps it (a reset; the item cursor and Autorun share G). */
+int window_pc_layout(void);
+#define PC_OWNED (CIRCLE | SQUARE | TRIANGLE | LTRIG | RTRIG | SELECT)
+static int kb_with_pc(int i) { return !(kb_binds[i].bit & PC_OWNED); }
+static void kb_give_up(SDL_Keycode k, int spare_defaults) {
+	for (int j = 0; j < KB_N; j++) if (k && kb_binds[j].kc == k && kb_with_pc(j) && !(spare_defaults && SDL_GetKeyFromName(kb_binds[j].def) == k)) {
+		kb_binds[j].kc = SDLK_UNKNOWN; kb_binds[j].held = 0; settings_set_str(kb_binds[j].key, "");
+	}
+}
+static void pc_give_up(SDL_Keycode k, int spare_defaults) {
+	for (int a = 0; a < PCA_N; a++) for (int j = 0; j < 2; j++) if (k && pc_kc[a][j] == k && !(spare_defaults && pc_code(j ? pc_acts[a].def2 : pc_acts[a].def) == k)) {
 		char key[48]; snprintf(key, sizeof key, j ? "%s_2" : "%s", pc_acts[a].key); pc_kc[a][j] = 0; settings_set_str(key, "");
 	}
+}
+/* F10's rebind: action i's key `slot` (0 or 1) becomes code k (0 clears it); another action that had it loses it */
+void window_pc_bind(int i, int slot, SDL_Keycode k) {
+	if (i < 0 || i >= PCA_N || slot < 0 || slot > 1) return;
+	pc_give_up(k, 0);
+	if (window_pc_layout()) kb_give_up(k, 0);
 	char key[48]; snprintf(key, sizeof key, slot ? "%s_2" : "%s", pc_acts[i].key);
 	pc_kc[i][slot] = k; settings_set_str(key, pc_code_name(k)); settings_save();
 }
 void window_pc_reset(void) {
 	for (int i = 0; i < PCA_N; i++) for (int j = 0; j < 2; j++) { char key[48]; snprintf(key, sizeof key, j ? "%s_2" : "%s", pc_acts[i].key); settings_set_str(key, j ? pc_acts[i].def2 : pc_acts[i].def); }
-	settings_save(); pc_reload();
+	pc_reload();
+	if (window_pc_layout()) for (int i = 0; i < PCA_N; i++) for (int j = 0; j < 2; j++) kb_give_up(pc_kc[i][j], 1);
+	settings_save();
 }
 /* the menus with the mouse (pcmenu.c) ask whether a key (a scancode) is this action's */
-int window_pc_action_matches(int i, int scancode) { const int a = pc_action(SDL_GetKeyFromScancode((SDL_Scancode)scancode, SDL_KMOD_NONE, false)); return a >= 0 && a == i; }
+int window_pc_action_matches(int i, int scancode) { const int a = pc_action(SDL_GetKeyFromScancode((SDL_Scancode)scancode, SDL_KMOD_NONE, true)); return a >= 0 && a == i; }   /* (true: as the key events name it -- a Russian or a French keyboard's Q, or its 1) */
 extern int window_ext_offered; static int game_in_play(void);
 int window_pc_layout(void) { return window_ext_offered && pc_layout_set; }
 int (*window_game_target_locked)(void); int (*window_game_weapons)(unsigned); int (*window_game_dodge)(void); int (*window_game_center)(void);
@@ -389,7 +407,7 @@ static void kb_reload(void) {   /* the bindings from settings (at start, and whe
 	for (int i = 0; i < KB_N; i++) {
 		char b[48]; const char *name = settings_str(kb_binds[i].key, kb_binds[i].def, b, sizeof b);
 		SDL_Keycode k = SDL_GetKeyFromName(name);
-		kb_binds[i].kc = k != SDLK_UNKNOWN ? k : SDL_GetKeyFromName(kb_binds[i].def);
+		kb_binds[i].kc = k != SDLK_UNKNOWN || !*name ? k : SDL_GetKeyFromName(kb_binds[i].def);   /* (empty: its key went to another action, not back to the default) */
 	}
 	char sb[16]; shoulders_swapped = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
 	char kl[16]; pc_layout_set = strcmp(settings_str("kb_layout", "pc", kl, sizeof kl), "classic") != 0;
@@ -411,9 +429,10 @@ const char *window_kb_key_name(int i) { return i >= 0 && i < KB_N ? SDL_GetKeyNa
 void window_kb_bind(int i, SDL_Keycode k) {   /* the menu's Rebind: that action now on that key (a key another action had is taken from it) */
 	if (i < 0 || i >= KB_N || k == SDLK_UNKNOWN) return;
 	for (int j = 0; j < KB_N; j++) if (j != i && kb_binds[j].kc == k) { kb_binds[j].kc = SDLK_UNKNOWN; settings_set_str(kb_binds[j].key, ""); }
+	if (window_pc_layout() && kb_with_pc(i)) pc_give_up(k, 0);
 	kb_binds[i].kc = k; settings_set_str(kb_binds[i].key, SDL_GetKeyName(k)); settings_save();
 }
-void window_kb_reset(void) { for (int i = 0; i < KB_N; i++) settings_set_str(kb_binds[i].key, kb_binds[i].def); settings_save(); kb_reload(); }
+void window_kb_reset(void) { for (int i = 0; i < KB_N; i++) settings_set_str(kb_binds[i].key, kb_binds[i].def); kb_reload(); if (window_pc_layout()) for (int i = 0; i < KB_N; i++) if (kb_with_pc(i)) pc_give_up(kb_binds[i].kc, 1); settings_save(); }
 int window_kbm_active(void) { return kbm_on; }
 /* a game's raw-look hook, once per game frame: the mouse's motion since its last call, in counts (y down),
  * and whether the mouse is looking at all (0: nothing to apply, the deltas are 0) */
@@ -1491,15 +1510,18 @@ void window_run(void *(*fn)(void *), void *arg) {
 			/* the overlay itself: always live, open or not, so it can always be reached and always
 			 * closed. Opening (or re-opening by the same gamepad combo) clears whatever buttons/touch
 			 * were down so the game never sees them as still held on resume. */
-			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F10) { overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } }
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F10) { overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } continue; }   /* (neither the menu's nor the game's: a key being rebound took it) */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE && wheel_busy() && !overlay_is_open()) { window_wheel_close(0); continue; }   /* (the weapon wheel: closed, no change) */
-			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE) { if (overlay_is_open()) overlay_close(); else overlay_bar_dismiss(); }   /* (closed: Escape hides the menu bar and its menus) */
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE) { if (overlay_is_open()) { overlay_close(); continue; } overlay_bar_dismiss(); }   /* (closed: Escape hides the menu bar and its menus) */
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) { overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } }
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) pad_back = 1;
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) { pad_back = 0; pad_combo_latch = 0; }
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_START) pad_start = 1;
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_START) { pad_start = 0; pad_combo_latch = 0; }
-			if (pad_back && pad_start && !pad_combo_latch) { pad_combo_latch = 1; overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } }
+			if (pad_back && pad_start && !pad_combo_latch) { pad_combo_latch = 1; overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } continue; }   /* (closing the menu with it is no Start for the game) */
+			if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {   /* (settings focus_pause, focus_mute: overlay.cpp, audio_output; also with the menu or a prompt up) */
+				win_focused = e.type == SDL_EVENT_WINDOW_FOCUS_GAINED; extern void overlay_focus_changed(int focused); overlay_focus_changed(win_focused);
+			}
 			/* exclusive while open: the menu gets every key/mouse/gamepad event instead of the game
 			 * (which is paused anyway -- display.c) */
 			if (overlay_is_open()) { overlay_process_event(&e); continue; }
@@ -1519,9 +1541,6 @@ void window_run(void *(*fn)(void *), void *arg) {
 			 * always falls through: letting a touch go is never wrong, and a click that began on the
 			 * picture then dragged onto the bar ends as the game's (ImGui doesn't claim a drag that began
 			 * outside it: its MouseDownOwned). Keys and the pad stay the game's -- the bar is pointer-only. */
-			if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {   /* (settings focus_pause, focus_mute: overlay.cpp, audio_output) */
-				win_focused = e.type == SDL_EVENT_WINDOW_FOCUS_GAINED; extern void overlay_focus_changed(int focused); overlay_focus_changed(win_focused);
-			}
 			if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP || e.type == SDL_EVENT_MOUSE_WHEEL ||
 			    e.type == SDL_EVENT_WINDOW_MOUSE_ENTER || e.type == SDL_EVENT_WINDOW_MOUSE_LEAVE || e.type == SDL_EVENT_WINDOW_FOCUS_GAINED || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
 				overlay_process_event(&e);
@@ -1605,7 +1624,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 				}
 				if (i >= 0) {
 					kb_binds[i].held = dn;
-					const uint32_t pc_owned = window_pc_layout() ? CIRCLE | SQUARE | TRIANGLE | LTRIG | RTRIG | SELECT : 0;   /* (the PC layout's actions press these, not the Classic keys) */
+					const uint32_t pc_owned = window_pc_layout() ? PC_OWNED : 0;   /* (the PC layout's actions press these, not the Classic keys) */
 					if (kb_binds[i].bit && !(kb_binds[i].bit & pc_owned) && !display_pstv_active()) { if (dn) buttons |= kb_binds[i].bit; else buttons &= ~kb_binds[i].bit; }   /* (the PS TV layout: a controller's only, kbm_used) */
 					if (dn) { kbm_used(); kbm_auto = 1; snprintf(kbm_why, sizeof kbm_why, "the key %s", SDL_GetKeyName(e.key.key)); }
 				}
@@ -1783,7 +1802,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (want != rel_on && win) {
 				if (!SDL_SetWindowRelativeMouseMode(win, want) && want) fprintf(stderr, "mouse: capture refused: %s\n", SDL_GetError());
 				rel_since_us = now_us();   /* SDL may warp the pointer on capture or release. */
-				if (!want) { if (gesture_drag) { gesture_drag = 0; touch_down = 0; } if (twist_drag) { twist_drag = 0; twist_down = twist_pad; } if (kbm_lmb) buttons &= ~RTRIG; if (kbm_rmb) buttons &= ~LTRIG; kbm_lmb = kbm_rmb = 0; __atomic_store_n(&mouse_dx_q8, 0, __ATOMIC_RELAXED); __atomic_store_n(&mouse_dy_q8, 0, __ATOMIC_RELAXED); }
+				if (!want) { if (gesture_drag) { gesture_drag = 0; touch_down = 0; } if (twist_drag) { twist_drag = 0; twist_down = twist_pad; } if (kbm_lmb) buttons &= ~RTRIG; if (kbm_rmb) buttons &= ~LTRIG; kbm_lmb = kbm_rmb = 0; for (int i = 0; i < 16; i++) if (pc_held[i].k > PC_MOUSE && pc_held[i].k <= PC_MOUSE + 5 && pc_held[i].weapon != -2) pc_release(pc_held[i].k); /* (their release won't come here: an attack stayed held) */ __atomic_store_n(&mouse_dx_q8, 0, __ATOMIC_RELAXED); __atomic_store_n(&mouse_dy_q8, 0, __ATOMIC_RELAXED); }
 				rel_on = want;
 			}
 			tilt_section_update();
@@ -1973,6 +1992,9 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (now_away != away) { fprintf(stderr, "    window: %s\n", now_away ? "minimized or hidden: not presenting" : "shown again: presenting"); away = now_away; }
 			if (away) {
 				pthread_mutex_lock(&lock); if (gnew) { gshow = gidx; gnew = 0; } new_frame = 0; pthread_mutex_unlock(&lock);
+				/* no present: nothing else makes SDL's Vulkan backend free what the game's frames used (gpulock.c gpu_collect) */
+				static int collect = -1; if (collect < 0) { const char *dv = SDL_GetGPUDeviceDriver(gpu); collect = dv && !strcmp(dv, "vulkan"); }
+				if (collect) { extern void gfx_lock_enter(void), gfx_lock_leave(void); gfx_lock_enter(); gpu_collect(gpu); gfx_lock_leave(); }
 				SDL_Delay(16);
 				continue;
 			}

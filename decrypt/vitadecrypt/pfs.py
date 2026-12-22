@@ -37,6 +37,7 @@ import argparse
 import dataclasses
 import hashlib
 import hmac
+import io
 import os
 import struct
 
@@ -525,8 +526,11 @@ def bruteforce_map(
     return mapping
 
 
-def decrypt_pfs_file(content: bytes, table: UnicvTable, klicensee: bytes, files_salt: int, *, decrypt: bool = True) -> bytes:
-    """Verify every sector's ICV against unicv.db's signature table -- the
+def decrypt_pfs_stream(src, dst, length: int, size: int, table: UnicvTable, klicensee: bytes, files_salt: int, *, decrypt: bool = True) -> None:
+    """The `length` on-disk bytes of `src` to `dst`, sector by sector (a game's
+    archives are gigabytes: held whole, with its copies, one took 8.5 GB of
+    memory); only the first `size` bytes are written.
+    Verify every sector's ICV against unicv.db's signature table -- the
     ICV always covers the on-disk bytes, so this runs even for a PFS member
     that is not AES-encrypted (`decrypt=False`, e.g. an "unencrypted system
     file": `is_noicv`/ATTR_NICV, not `is_noenc`/ATTR_NENC, is what gates the
@@ -538,14 +542,17 @@ def decrypt_pfs_file(content: bytes, table: UnicvTable, klicensee: bytes, files_
     secret = derive_secret(klicensee, files_salt, table.icv_salt)
 
     block_size = table.file_sector_size
-    out = bytearray(len(content))
-    n_sectors = -(-len(content) // block_size) if content else 0
+    n_sectors = -(-length // block_size)
     if n_sectors != table.num_sectors:
         raise PfsError(f"unicv.db: table has {table.num_sectors} sectors, file implies {n_sectors}")
 
     for i in range(n_sectors):
         start = i * block_size
-        chunk = content[start: start + block_size]
+        want = min(block_size, length - start)
+        chunk = src.read(want)
+        if len(chunk) != want:
+            raise PfsError(f"sector {i}: the file ends early")
+        room = max(0, size - start)
 
         # Per-sector ICV check (icv_gd_verify): HMAC-SHA1 of the on-disk
         # (ciphertext, or plaintext for an unencrypted member) sector, keyed
@@ -555,16 +562,21 @@ def decrypt_pfs_file(content: bytes, table: UnicvTable, klicensee: bytes, files_
             raise PfsError(f"sector {i}: ICV mismatch -- wrong klicensee, or corrupted/tampered data")
 
         if not decrypt:
-            out[start: start + len(chunk)] = chunk
+            dst.write(chunk[:room])
             continue
 
         # tweak = (block_size * sector_index) as a little-endian 128-bit value
         # (upper 64 bits always 0), xored with tweak_enc_key, used as the CBC iv.
         tweak = (block_size * i).to_bytes(8, "little") + bytes(8)
         tweak = bytes(a ^ b for a, b in zip(tweak, tweak_enc_key))
-        out[start: start + len(chunk)] = _cbc_cts(drv_key, tweak, chunk, encrypt=False)
+        dst.write(_cbc_cts(drv_key, tweak, chunk, encrypt=False)[:room])
 
-    return bytes(out)
+
+def decrypt_pfs_file(content: bytes, table: UnicvTable, klicensee: bytes, files_salt: int, *, decrypt: bool = True) -> bytes:
+    """decrypt_pfs_stream for a file already in memory."""
+    out = io.BytesIO()
+    decrypt_pfs_stream(io.BytesIO(content), out, len(content), len(content), table, klicensee, files_salt, decrypt=decrypt)
+    return out.getvalue()
 
 
 # ---------------------------------------------------------------------------
@@ -655,11 +667,13 @@ def decrypt_pfs_tree(root: str, klicensee: bytes, out_dir: str) -> PfsDecryptRes
         if table is None:
             raise PfsError(f"no unicv.db table matched to {entry.path!r}")
 
-        with open(real[entry.path], "rb") as f:
-            on_disk = f.read()
-        plain = decrypt_pfs_file(on_disk, table, klicensee, header.files_salt, decrypt=decrypt)
-        with open(dest, "wb") as f:
-            f.write(plain[: entry.size])
+        try:
+            with open(real[entry.path], "rb") as src, open(dest, "wb") as dst:
+                decrypt_pfs_stream(src, dst, os.path.getsize(real[entry.path]), entry.size, table, klicensee, header.files_salt,
+                                   decrypt=decrypt)
+        except PfsError:
+            os.remove(dest)   # (half of a file that doesn't verify)
+            raise
         n_dec += 1 if decrypt else 0
         n_copy += 0 if decrypt else 1
 

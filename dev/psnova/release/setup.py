@@ -369,6 +369,72 @@ def seed_generation(b, library, install, report):
         "from": b.donor, "level": level, "reuse": b.seeded["reuse"]}}, indent=2) + "\n")
 
 
+# The stages whose results are made from a stage's own, so a damaged file is made again together with what came from it.
+REMADE_AFTER = {
+    "firmware": ("analyze", "recompile", "build"), "base": ("import", "analyze", "recompile", "build"),
+    "update": ("import", "analyze", "recompile", "build"), "import": ("analyze", "recompile", "build"),
+    "analyze": ("recompile", "build"), "recompile": ("build",), "build": (), "english-text": (), "english-movies": (),
+}
+
+
+def damaged_files(library, outputs):
+    """{stage: [files]} for the files of a finished build that are gone or no longer what they were when it was built
+    (`outputs`: its provenance's hashes; the game's own archives have known ones)."""
+    title = library / "decrypted" / TITLE
+    layered = title / "recomp/fs/app0"
+    damaged = {}
+
+    def look(stage, path, expected):
+        if not path.is_file() or digest(path) != expected:
+            damaged.setdefault(stage, []).append(path)
+
+    def native_stage(path):
+        if path.name == "version":
+            return "import"
+        if path.name == "eboot.data.json":
+            return "analyze"
+        return "recompile" if path.suffix == ".img" or path.name == ".recompile_inputs" else "build"
+
+    for group, stage in (("firmware", "firmware"), ("native", None), ("text", "english-text"), ("movies", "english-movies")):
+        for name, expected in outputs.get(group, {}).items():
+            path = library / name
+            look(stage or native_stage(path), path, expected)
+    for stage, folder, files in (("base", title / "app0", BASE_FILES), ("update", title / "patch0", PATCH_FILES)):
+        for name, expected in files.items():
+            look(stage, folder / name, expected)
+            copy = layered / name   # (the archives the game reads: links to these, so usually nothing more to hash)
+            if name.endswith(".cpk") and not (copy.is_file() and (folder / name).is_file() and os.path.samefile(copy, folder / name)):
+                look("import", copy, expected)
+    for name, expected in LAYERED_FILES.items():
+        look("import", layered / name, expected)
+    return damaged
+
+
+def reopen_damaged_stages(b, library, completed, report):
+    """Setup run again over a finished build: every file is checked against the hash taken when it was built, and the stages
+    that made a damaged one are done again. Before, a stage counted as complete while its files merely existed, so running
+    Setup again never repaired anything. Returns the damaged files, taken away by the caller once `completed` is saved."""
+    record = G.read_provenance(DATA, b.generation)
+    if not record or not completed:
+        return []
+    report("Checking the files of the finished build")
+    damaged = damaged_files(library, record["outputs"])
+    if not damaged:
+        return []
+    for stage in [s for s in STAGES if s in damaged]:
+        if stage in ("firmware", "base", "update") and (b.firmware is None if stage == "firmware" else b.sources is None):
+            raise SetupError(NEEDS_SOURCES.format(name=stage))
+        report("Damaged, to be made again: " + ", ".join(path.name for path in damaged[stage]))
+        for name in (stage, *REMADE_AFTER[stage]):
+            if name in completed:
+                completed.remove(name)
+    return [path for paths in damaged.values() for path in paths]
+
+
+NEEDS_SOURCES = ("The {name} game files are needed again to make this build. Choose your Game PKG or ZIP, Update PKG, "
+                 "game license, and firmware in Setup, then click Build and install. The installed game is untouched.")
+
+
 def run_build(b):
     """The stages that turn the player's game into a generation (or reuse an earlier one's), then the activation. Returns the
     generation id."""
@@ -403,7 +469,19 @@ def run_build(b):
         journal = json_file(state)
     completed = journal.setdefault("stages", [])
     journal["inputs"] = b.ids["full"]
-    seeded = bool(journal.get("seeded"))
+    damaged = reopen_damaged_stages(b, library, completed, report)
+    # a build copied from an earlier one has no generated code: when its program must be built again, the code comes first
+    code = recomp / "game_part99.c"
+    program = [recomp / "game_host.exe", recomp / "SDL3.dll", recomp / ".built_version"]
+    if "recompile" in completed and not code.is_file() and not ("build" in completed and all(p.is_file() and p.stat().st_size for p in program)):
+        completed.remove("recompile")
+    if damaged:
+        atomic_text(state, json.dumps(journal, indent=2) + "\n")
+        try:
+            for path in damaged:
+                path.unlink(missing_ok=True)
+        except PermissionError as error:
+            raise SetupError(f"{path.name} is damaged but in use. Close {GAME_EXE.name} and run Setup again.") from error
 
     def stage(name, label, work, outputs):
         attempt.stage(name)
@@ -417,12 +495,19 @@ def run_build(b):
         work()
         check_paths(outputs)
         completed.append(name)
+        completed.sort(key=STAGES.index)   # (a repair does a stage in the middle again)
         atomic_text(state, json.dumps(journal, indent=2) + "\n")
 
     if "firmware" not in completed and free_bytes(ROOT) < 14 * 1024**3:
         raise SetupError("Setup needs 14 GB of available space on the release drive to build the game.")
     fw = library / "firmware/3.74"
-    stage("firmware", "Preparing Vita firmware modules", lambda: pipeline("firmware", "firmware", b.firmware),
+
+    def firmware():
+        if b.firmware is None:
+            raise SetupError(NEEDS_SOURCES.format(name="firmware"))
+        pipeline("firmware", "firmware", b.firmware)
+
+    stage("firmware", "Preparing Vita firmware modules", firmware,
           [fw / name for name in FIRMWARE_MODULES])
 
     scratch = DATA / "scratch"   # unpacked ZIP members live here, on the release drive, only while one import runs
@@ -444,8 +529,7 @@ def run_build(b):
 
     def install_input(name, package, destination, expected):
         if package is None:
-            raise SetupError(f"The {name} game files are needed again to make this build. Choose your Game PKG or ZIP, Update PKG, "
-                             "game license, and firmware in Setup, then click Build and install. The installed game is untouched.")
+            raise SetupError(NEEDS_SOURCES.format(name=name))
         clear_import_scratch(announce=True)
         license_args = ["--license", sources.license] if sources.license else []
         try:
@@ -459,7 +543,8 @@ def run_build(b):
                     raise
                 lines = (logs / f"{name}.log").read_text(encoding="utf-8", errors="replace").splitlines()
                 cause = next((line for line in reversed(lines) if line.strip()), "")
-                hint = ("The game license did not decrypt this package: it belongs to another copy of the game, or the "
+                hint = ("Setup ran out of memory. Close other programs and run it again." if cause.startswith("MemoryError") else
+                        "The game license did not decrypt this package: it belongs to another copy of the game, or the "
                         "package is damaged." if "klicensee" in cause else
                         "The package may be damaged, or the game license may not match it.")
                 raise SetupError(f"Importing the {name} package {package.label} failed.\n{hint}\n\nCause: {cause}\n\n"
@@ -489,10 +574,10 @@ def run_build(b):
         command("labels", [PYTHON, "-I", "-B", engine_root / "dev/psnova/check_labels.py", recomp, "game"])
 
     image_files = [recomp / "game.img"] + [recomp / (Path(name).name.split(".")[0] + ".img") for name in FIRMWARE_MODULES]
-    recompile_outputs = image_files + [recomp / ".recompile_inputs"] + ([] if seeded else [recomp / "game_part99.c"])
+    recompile_outputs = image_files + [recomp / ".recompile_inputs"] + ([] if "recompile" in completed else [code])   # (one copied from an earlier build has no code)
     stage("recompile", "Recompiling Vita code and checking generated labels", recompile, recompile_outputs)
     stage("build", "Building the Windows game executable", lambda: pipeline("build", "build", TITLE),
-          [recomp / "game_host.exe", recomp / "SDL3.dll", recomp / ".built_version"])
+          program)
     game_data = recomp / "fs/app0"
     english = recomp / "fs/lang/en"
     english.mkdir(parents=True, exist_ok=True)
@@ -514,6 +599,7 @@ def run_build(b):
     atomic_text(recomp / "entry.txt", f"{data['functions']['module_start'] & ~1:x}\n")
     try:
         sync_addons(recomp / "fs", report)
+        keep_placed_addons(recomp / "fs", generation, report)
     except OSError as error:   # (add-ons are optional: the build itself is complete)
         report(f"The add-ons could not be copied into the new build ({error}). Run Setup again to add them.")
     english_addons(recomp / "fs", text_root, (b.ids["inputs"], b.sourceset.hashes["text"], b.font_sha, b.fallback_sha),
@@ -729,6 +815,29 @@ def english_addons(fs, text_root, basis, font, command, report):
     report(f"Add-ons with English text: {len(sizes)} of {len(archives)}")
     report_skipped(skipped, report)
     return len(sizes)
+
+
+def keep_placed_addons(fs, generation, report):
+    """Add-ons copied by hand into the build the game plays now (not through Setup, so not in NovaData\\Addons) go on into a
+    new build. What the new build already has stays."""
+    current = G.read_generation(DATA / "current.txt")
+    if not current or current == generation:
+        return 0
+    placed = DATA / "installs" / current / "library/decrypted" / TITLE / "recomp/fs/addcont0"
+    kept = 0
+    for folder in sorted(placed.iterdir()) if placed.is_dir() else []:
+        target = fs / "addcont0" / folder.name
+        if folder.name.startswith(".") or not folder.is_dir() or target.exists():
+            continue
+        new = target.with_name(f".{folder.name}.new")
+        if new.exists():
+            G.remove_tree(new)
+        G.copy_tree_independent(folder, new)
+        place_folder(new, target)
+        kept += 1
+    if kept:
+        report(f"Add-ons kept from the build before: {kept}")
+    return kept
 
 
 # ---- normal setup: the player's own inputs

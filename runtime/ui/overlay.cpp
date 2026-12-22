@@ -266,7 +266,9 @@ static std::atomic<bool> g_focus_paused;   /* settings "focus_pause": paused whi
 static std::atomic<bool> g_wheel_paused;    /* a game's weapon wheel is open and pauses it (game_wheel.h; Phantasy Star Nova: packs/PCSG00351/wheel.c) */
 static void apply_pause(void) { display_set_paused(g_open || g_paused || g_focus_paused || g_wheel_paused); }
 extern "C" void overlay_focus_changed(int focused) { g_focus_paused = !focused && settings_int("focus_pause", 0) != 0; if (g_ctx) apply_pause(); }
-void overlay_open(void) { if (g_ctx) { intro_end(); g_open = true; apply_pause(); } }   /* (F10 over the touch card: it's skipped) */
+static int g_rebind = -1;   /* the Controls page's Rebind: the next key pressed goes to this action */
+static int g_pc_rebind = -1, g_pc_mouse_up;   /* the PC keys' Change: action x 2 + slot; the next key or mouse button (after the click that asked) goes there */
+void overlay_open(void) { if (g_ctx) { g_rebind = g_pc_rebind = -1; intro_end(); g_open = true; apply_pause(); } }   /* (F10 over the touch card: it's skipped) */
 static void intro_end(void) {   /* the touch card, done or skipped: never again */
 	if (!g_intro) return;
 	g_intro = false; settings_set_int("touch_intro_shown", 1); settings_save();
@@ -281,7 +283,7 @@ void overlay_close(void) {   /* closing the menu resumes: a Game > Pause doesn't
 }
 void overlay_toggle(void) { if (g_open) overlay_close(); else overlay_open(); }
 void overlay_set_paused(int on) { if (g_ctx) { g_paused = on != 0; apply_pause(); } }
-int overlay_game_paused(void) { return g_ctx && (g_open || g_paused || g_wheel_paused); }
+int overlay_game_paused(void) { return g_ctx && (g_open || g_paused || g_focus_paused || g_wheel_paused); }
 extern "C" int overlay_wheel_pause(int on) { if (!g_ctx) return 0; g_wheel_paused = on != 0; apply_pause(); return on != 0; }
 int overlay_wants_quit(void) { return g_want_quit.exchange(false); }
 int overlay_quit_confirm(void) {   /* (window.c, on a request to close the window) 1: the card is up now; 0: it already was, or can't be: quit */
@@ -296,12 +298,11 @@ int overlay_wants_capture(void) { return g_want_capture.exchange(false); }
 extern "C" { int window_kb_count(void); const char *window_kb_label(int i); const char *window_kb_key_name(int i);
              void window_kb_bind(int i, SDL_Keycode k); void window_kb_reset(void); int window_kbm_active(void);
              extern int window_item_cursor_offered; extern int window_ext_offered; }   /* (window.c: the game offers an item cursor of its own: the Controls page's row) */
-static int g_rebind = -1;   /* the Controls page's Rebind: the next key pressed goes to this action */
 extern "C" { int window_pc_count(void); const char *window_pc_label(int i); const char *window_pc_key_name(int i, int slot);
              void window_pc_bind(int i, int slot, SDL_Keycode k); void window_pc_reset(void); int window_pc_layout(void); }
-static int g_pc_rebind = -1, g_pc_mouse_up;   /* the PC keys' Change: action x 2 + slot; the next key or mouse button (after the click that asked) goes there */
 void overlay_process_event(const SDL_Event *event) {
 	if (!g_ctx || !g_has_window) return;
+	if (!g_open) g_rebind = g_pc_rebind = -1;   /* (the menu closed while a key was asked for: a click in the game isn't it) */
 	if (g_rebind >= 0 && event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) { window_kb_bind(g_rebind, event->key.key); g_rebind = -1; return; }
 	if (g_pc_rebind >= 0) {
 		if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) { window_pc_bind(g_pc_rebind / 2, g_pc_rebind % 2, event->key.key == SDLK_BACKSPACE ? 0 : event->key.key); g_pc_rebind = -1; return; }   /* (Backspace: none) */
