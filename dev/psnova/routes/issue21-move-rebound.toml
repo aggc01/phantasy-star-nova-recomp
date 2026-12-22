@@ -1,0 +1,20 @@
+# Issue 21: Move on I/J/K/L. issue21-color-keys' way to Edit Main Color, then W, S and D (nothing moves), L and K held (the
+# cursor goes right and down), the Up arrow twice (the slider steps up).
+description = "issue 21: Edit Main Color with Move on I/J/K/L: the old W/A/S/D do nothing"
+fixture = "empty-2026-11-26"
+end = 16400
+shots = [15050, 15160, 15260, 15360, 15460, 15560, 15660, 15760, 15860, 15960, 16060, 16160, 16260, 16390]
+gfx = "gpu"
+clock = "real"
+buttons = ["1300-1340:8", "1700-1740:8", "2000-2015:2000", "9600-9615:2000", "9800-9805:40", "9830-9835:40", "9860-9865:40", "9890-9895:40", "10000-10015:2000", "10300-10315:2000", "10600-10615:2000", "10900-10915:2000", "11300-11315:2000", "11400-11405:40", "11600-11615:2000", "12000-12015:2000", "13600-13605:10", "13700-13705:10", "13900-13915:2000", "14200-14205:1", "14300-14305:40", "14350-14355:40", "14500-14515:2000", "14800-14815:2000"]
+
+[settings]
+input_mode = "kbm"
+kb_layout = "pc"
+bind_move_up = "I"
+bind_move_down = "K"
+bind_move_left = "J"
+bind_move_right = "L"
+
+[env]
+RECOMP_KEY_SCRIPT = "15100:down:W;15106:up:W;15200:down:S;15206:up:S;15300:down:D;15306:up:D;15400:down:L;15500:up:L;15600:down:K;15700:up:K;15800:down:Up;15806:up:Up;15900:down:Up;15906:up:Up"

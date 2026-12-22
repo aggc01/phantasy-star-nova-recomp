@@ -1,0 +1,19 @@
+# Issue 21: Move on the arrows. The arrows move the colour cursor; W steps the slider up (twice) and S down.
+description = "issue 21: Edit Main Color with Move on the arrows: W and S step the slider"
+fixture = "empty-2026-11-26"
+end = 16400
+shots = [15050, 15160, 15260, 15360, 15460, 15560, 15660, 15760, 15860, 15960, 16060, 16160, 16260, 16390]
+gfx = "gpu"
+clock = "real"
+buttons = ["1300-1340:8", "1700-1740:8", "2000-2015:2000", "9600-9615:2000", "9800-9805:40", "9830-9835:40", "9860-9865:40", "9890-9895:40", "10000-10015:2000", "10300-10315:2000", "10600-10615:2000", "10900-10915:2000", "11300-11315:2000", "11400-11405:40", "11600-11615:2000", "12000-12015:2000", "13600-13605:10", "13700-13705:10", "13900-13915:2000", "14200-14205:1", "14300-14305:40", "14350-14355:40", "14500-14515:2000", "14800-14815:2000"]
+
+[settings]
+input_mode = "kbm"
+kb_layout = "pc"
+bind_move_up = "Up"
+bind_move_down = "Down"
+bind_move_left = "Left"
+bind_move_right = "Right"
+
+[env]
+RECOMP_KEY_SCRIPT = "15100:down:Right;15200:up:Right;15300:down:Down;15400:up:Down;15500:down:W;15506:up:W;15600:down:W;15606:up:W;15700:down:S;15706:up:S"

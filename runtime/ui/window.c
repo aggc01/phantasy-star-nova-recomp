@@ -282,6 +282,7 @@ static int pc_release(SDL_Keycode k) {   /* 1: it was the layout's */
 	return 0;
 }
 static void pc_release_all(void) { for (int i = 0; i < 16; i++) pc_held[i].k = 0; pc_bits = 0; if (pc_weapons) pc_weapons_set(0); }
+static int kb_is_move(SDL_Keycode k) { const int b = kb_find(k); return b >= KB_MOVE_UP && b <= KB_MOVE_RIGHT; }
 /* a key or mouse button down with the PC layout (mouse buttons as keycodes 0x40000000 + button): 1 when the layout took it */
 static int pc_down(SDL_Keycode k) {
 	const int play = game_in_play();
@@ -300,7 +301,11 @@ static int pc_down(SDL_Keycode k) {
 	case PCA_WHEEL: if (window_wheel_request && !wheel_busy()) window_wheel_request(); return pc_hold(k, 0, -2);
 	default: return 0;   /* (Items / Equipment / Story / Status: the menus with the mouse open them, pcmenu.c) */
 	}
-	if (window_game_stick_menu && window_game_stick_menu()) { const int b = kb_find(k); if (b >= KB_MOVE_UP && b <= KB_MOVE_RIGHT) return 0; }   /* (the bound keys move the stick) */
+	if (window_game_stick_menu && window_game_stick_menu()) {   /* the Move keys are the stick; the arrows the D-pad, or W/A/S/D where Move has the arrow */
+		static const SDL_Keycode dpad[4][2] = {{SDLK_W, SDLK_UP}, {SDLK_S, SDLK_DOWN}, {SDLK_A, SDLK_LEFT}, {SDLK_D, SDLK_RIGHT}};
+		if (kb_is_move(k)) return 0;
+		for (int i = 0; i < 4; i++) if (k == dpad[i][0] && !kb_is_move(dpad[i][1])) return 0;   /* (a letter Move no longer has: only what it is bound to) */
+	}
 	switch (k) {   /* menus and scenes */
 	case SDLK_W: case SDLK_UP: return pc_hold(k, UP, -1);
 	case SDLK_S: case SDLK_DOWN: return pc_hold(k, DOWN, -1);
