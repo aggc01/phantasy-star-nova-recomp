@@ -73,10 +73,11 @@ uint32_t guest_alloc(uint32_t size, uint32_t align) {
 typedef struct { const char *name; uint64_t n; } Count;
 static Count counts[1024];
 static int ncounts;
-static void count(const char *name) {
-	for (int i = 0; i < ncounts; i++) if (counts[i].name == name) { counts[i].n++; return; }
-	if (ncounts < 1024) counts[ncounts++] = (Count){name, 1};
+static void count(const char *name, uint64_t n) {
+	for (int i = 0; i < ncounts; i++) if (counts[i].name == name) { counts[i].n += n; return; }
+	if (ncounts < 1024) counts[ncounts++] = (Count){name, n};
 }
+static void counts_collect(void);   /* (below: each import's calls are counted in its resolution) */
 static int by_n(const void *a, const void *b) {
 	const Count *x = a, *y = b; return x->n < y->n ? 1 : x->n > y->n ? -1 : 0;
 }
@@ -93,6 +94,7 @@ static void summary_threads(void) {
 }
 void host_summary(const char *why);   /* window.c: the import-call histogram when the window is closed */
 static void summary(const char *why) {
+	counts_collect();
 	qsort(counts, ncounts, sizeof *counts, by_n);
 	fprintf(stderr, "\n== %s after %llu import calls; %d distinct:\n", why, (unsigned long long)ncalls, ncounts);
 	for (int i = 0; i < ncounts; i++)
@@ -217,7 +219,17 @@ static int host_preferred(const char *n) {
 }
 
 #define RESOLVE_SLOTS 4096
-static struct { uint32_t addr; HleFn fn; uint32_t target; unsigned flags; int known; } resolved[RESOLVE_SLOTS];
+typedef struct { uint32_t addr; HleFn fn; uint32_t target; unsigned flags; int known; const char *name; uint64_t calls; } Resolved;
+static Resolved resolved[RESOLVE_SLOTS];
+static void counts_collect(void) { ncounts = 0; for (int i = 0; i < RESOLVE_SLOTS; i++) if (resolved[i].known && resolved[i].calls) count(resolved[i].name, resolved[i].calls); }
+/* an import already resolved, by its stub's address alone (0: not yet) */
+static Resolved *resolved_at(uint32_t addr) {
+	for (uint32_t k = 0, h = (addr >> 4) & (RESOLVE_SLOTS - 1); k < RESOLVE_SLOTS; k++, h = (h + 1) & (RESOLVE_SLOTS - 1)) {
+		if (!__atomic_load_n(&resolved[h].known, __ATOMIC_ACQUIRE)) return 0;
+		if (resolved[h].addr == addr) return &resolved[h];
+	}
+	return 0;
+}
 /* what recomp_call_external asks of an import's name, worked out once with its resolution: it compared the name against
  * a list of formatting functions (and setjmp, longjmp) on every call, 1.9% of Uncharted's main thread (2026-11-01) */
 enum { RF_FMT = 1, RF_SETJMP = 2, RF_LONGJMP = 4, RF_GXM = 8 };
@@ -236,15 +248,18 @@ static HleFn hle_resolve(uint32_t addr, const char *name, uint32_t *target, unsi
 	uint32_t h = (addr >> 4) & (RESOLVE_SLOTS - 1);
 	for (uint32_t k = 0; k < RESOLVE_SLOTS; k++, h = (h + 1) & (RESOLVE_SLOTS - 1)) {
 		if (__atomic_load_n(&resolved[h].known, __ATOMIC_ACQUIRE) && resolved[h].addr == addr) { *target = resolved[h].target; *flags = resolved[h].flags; return resolved[h].fn; }   /* acquire: pairs with the release below, so addr/fn/target are seen filled */
-		if (!resolved[h].known) {   /* benign race: two threads may both resolve the same import */
+		if (!resolved[h].known) {
 			HleFn fn = hle_find(name);
 			uint32_t t = fn && host_preferred(name) ? 0 : export_addr(name);
 			if (t) fn = gxm_boundary(name) ? gxm_observer(name) : 0;   /* a module's export: the host adds only the GXM boundary's observers */
 			else if (!fn && !strncmp(name, "sceGxm", 6)) {   /* no libgxm loaded: the game's GXM calls have nowhere to go */
 				static int said; if (!said) { said = 1; fprintf(stderr, "%s: GXM is Sony's code -- add libgxm_es4 libgpu_es4 to the game's MODULES (packs/<title>/pack.toml)\n", name); }
 			}
-			resolved[h].addr = addr; resolved[h].fn = fn; resolved[h].target = t; resolved[h].flags = name_flags(name);
+			pthread_mutex_lock(&host_lock);
+			if (resolved[h].known) { pthread_mutex_unlock(&host_lock); k--; h = (h - 1) & (RESOLVE_SLOTS - 1); continue; }   /* another thread took the place meanwhile: look at it again */
+			resolved[h].addr = addr; resolved[h].fn = fn; resolved[h].target = t; resolved[h].flags = name_flags(name); resolved[h].name = name;
 			__atomic_store_n(&resolved[h].known, 1, __ATOMIC_RELEASE);
+			pthread_mutex_unlock(&host_lock);
 			*target = t; *flags = resolved[h].flags;
 			return fn;
 		}
@@ -328,7 +343,8 @@ void recomp_call_external(Cpu *c, uint32_t addr) {
 	 * scheduler) -- here before the call, and after a host system call returns (it may have woken a
 	 * higher-priority thread, which the hardware would switch to at once) */
 	if (recomp_sched_on) sched_yield_if_preempted();
-	const char *name = import_name_any(addr);
+	Resolved *rs = resolved_at(addr);
+	const char *name = rs ? rs->name : import_name_any(addr);
 	if (!name) {   /* another module's function (its table isn't the caller's) */
 		GuestFn f = guest_lookup(addr & ~1u);
 		if (f) { f(c); return; }
@@ -350,7 +366,9 @@ void recomp_call_external(Cpu *c, uint32_t addr) {
 		summary("stopped"); exit(2);
 	}
 	uint32_t target; unsigned fl;
-	HleFn fn = hle_resolve(addr, name, &target, &fl);
+	HleFn fn;
+	if (rs) { fn = rs->fn; target = rs->target; fl = rs->flags; }
+	else { fn = hle_resolve(addr, name, &target, &fl); rs = resolved_at(addr); }
 	/* The optional list probe isolates a first native open from
 	 * the boot-time save dialog, while keeping each session on one backend. */
 	if (target && !strncmp(name, "sceSaveDataDialog", sizeof "sceSaveDataDialog" - 1) &&
@@ -404,16 +422,18 @@ void recomp_call_external(Cpu *c, uint32_t addr) {
 		}
 	}
 	gfxcov_api(name, fn, c, 0);   /* RECOMP_GFX_COVERAGE */
-	pthread_mutex_lock(&host_lock);
-	uint64_t k = ++ncalls;
-	count(name);
-	if (!my_last && nlasts < 64) my_last = &lasts[nlasts++];
+	/* counted without a lock: one lock for every thread's every call, and a search of the counts under it, was ~4/5 of
+	 * Phantasy Star Nova's render callback thread on a handheld, and held the other threads up (2026-12-22) */
+	uint64_t k = __atomic_add_fetch(&ncalls, 1, __ATOMIC_RELAXED);
+	if (rs) __atomic_add_fetch(&rs->calls, 1, __ATOMIC_RELAXED);
+	if (!my_last && __atomic_load_n(&nlasts, __ATOMIC_RELAXED) < 64) {
+		pthread_mutex_lock(&host_lock); if (nlasts < 64) my_last = &lasts[nlasts++]; pthread_mutex_unlock(&host_lock);
+	}
 	if (my_last) { my_last->name = name; my_last->lr = c->r[14]; my_last->r0 = c->r[0]; my_last->r1 = c->r[1]; my_last->n++; my_last->at = k; }
 	if ((k <= nlog || (log_from && k >= log_from)) && log_frame_ok())
 		fprintf(stderr, "%6llu t%d %-40s %08x %08x %08x %08x lr %08x%s\n", (unsigned long long)k, my_last ? (int)(my_last - lasts) : -1,
 		        name, c->r[0], c->r[1], c->r[2], c->r[3], c->r[14], fn ? "" : "  (stub)");
-	if (k >= budget) { summary("budget reached"); exit(0); }
-	pthread_mutex_unlock(&host_lock);
+	if (k >= budget) { pthread_mutex_lock(&host_lock); summary("budget reached"); exit(0); }
 	uint32_t a0 = c->r[0], a1 = c->r[1], a2 = c->r[2], a3 = c->r[3];
 	/* no implementation and no module export: the call returns 0 -- or, for the device/network
 	 * families the host doesn't emulate (NP, networking, HTTP/SSL, voice chat, Near), that family's
