@@ -68,6 +68,54 @@ static int active;
 static int self_paced; static uint64_t last_paced_us;   /* a present mode that doesn't wait for vsync: the present loop paces itself */
 static uint64_t last_game_us;   /* (self_paced) when the loop last presented a new game frame: GAME_IDLE_US without one, the loop's own pictures need repeats */
 enum { GAME_IDLE_US = 100000 };
+/* An outside frame limiter (RivaTuner, a driver's) sleeps inside the present call. SDL's Vulkan backend holds its own submit
+ * lock around that call, and this loop the renderer's: the game waited out every sleep too, 26 fps through the start and the
+ * title with a limiter at the game's own rate (issue 9). Leaving our lock out can't help, SDL's stays. So the loop learns the
+ * limiter's step and sleeps it itself, before it takes any lock; the limiter then finds nothing left to wait for.
+ *   learn   a present held for over 2 ms ends one step after the present before it; 6 of those in 90 presents that agree.
+ *   check   with the wait outside, the present must be quick. If 3 of the first 8 are still held it was no limiter (a busy
+ *           GPU or driver): off for a minute.
+ *   wait    until the present would reach the limiter 0.3 ms before its time, the way from here to the submit counted in
+ *           (lead). Early, so that the limiter's clock leads: a little late each time, a limiter that keeps a fixed beat
+ *           falls behind and holds nothing any more, which looked like no limiter.
+ *   again   every 64th present comes 2.5 ms early: held, the limiter is still there; 4 in a row not held, it is gone. One
+ *           submitted too late to tell doesn't count. 30 held in a row: the limiter's step is another now; learn anew.
+ * Without a limiter no present is held and nothing here waits. RECOMP_LIMITER_WAIT=0: off. */
+static struct { uint64_t end, step, sample, off_until, lead, woke; int agree, age, on, n, held, probe, missed, said; } lim;
+enum { LIM_HELD_US = 2000, LIM_MIN_US = 2000, LIM_MAX_US = 50000 };
+static int limiter_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_LIMITER_WAIT"); v = !(e && *e == '0'); } return v; }
+static void limiter_wait(void) {   /* before the locks */
+	lim.woke = 0;
+	if (!lim.on) return;
+	lim.probe = lim.n >= 8 && lim.n % 64 == 0;
+	const uint64_t due = lim.end + lim.step - lim.lead - (lim.probe ? 2500 : 300), now = now_us();
+	if (now < due) SDL_DelayPrecise((due - now) * 1000); else if (lim.probe) { lim.probe = 0; lim.n--; }   /* (late already: this one shows nothing, the next is the probe) */
+	lim.woke = now_us();
+}
+static void limiter_note(uint64_t start, uint64_t held, uint64_t end) {   /* after a present: when it was submitted, how long its calls took, and when they were done */
+	const uint64_t d = end - lim.end, due = lim.end + lim.step; lim.end = end;
+	if (!limiter_on()) return;
+	if (lim.on) {
+		lim.n++;
+		if (lim.woke) { const uint64_t way = start - lim.woke; lim.lead = (lim.lead * 7 + (way < 3000 ? way : 3000)) / 8; }
+		if (lim.probe) {
+			if (held > 1200) lim.missed = 0;
+			else if (start + 1500 > due) lim.n--;
+			else if (++lim.missed == 4) { lim.on = 0; lim.agree = 0; if (lim.said == 1) { lim.said = 2; fprintf(stderr, "    window: the outside frame limiter is gone\n"); } }
+		} else if (held <= LIM_HELD_US) { if (lim.n > 8) lim.held = 0; }
+		else if (++lim.held == 3 && lim.n <= 8) { lim.on = 0; lim.agree = 0; lim.off_until = end + 60000000; }
+		else if (lim.held >= 30) { lim.on = 0; lim.agree = 0; }
+		return;
+	}
+	if (++lim.age > 90) lim.agree = 0;
+	if (held < LIM_HELD_US || d < LIM_MIN_US || d > LIM_MAX_US || end < lim.off_until) return;
+	const uint64_t off = d > lim.sample ? d - lim.sample : lim.sample - d;
+	if (!lim.agree || off > lim.sample / 16) { lim.sample = d; lim.agree = 1; lim.age = 0; return; }
+	lim.sample = (lim.sample * lim.agree + d) / (lim.agree + 1);
+	if (++lim.agree < 6) return;
+	lim.on = 1; lim.step = lim.sample; lim.lead = lim.n = lim.held = lim.missed = lim.probe = 0;
+	if (!lim.said) { lim.said = 1; fprintf(stderr, "    window: an outside frame limiter holds each present (about %.0f fps): waiting for it outside the renderer's lock\n", 1e6 / (double)lim.step); }
+}
 static volatile int touch_down, touch_x, touch_y;   /* the mouse as the front touch panel (1920x1088) */
 /* Gamepad touch -- the agreed scheme (memory: input-touch-mapping-design): the triggers are L and R;
  * the bumpers are touch modifiers. A DS4/DualSense touchpad's fingers touch the front panel finger
@@ -2024,6 +2072,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			 * NVIDIA Smooth Motion) saw a 240 fps stream with nothing to add, and every repeat ran the post passes and took
 			 * the renderer's lock (issue 9, 2026-12-16). The events are still read once a refresh, as before. */
 			if (repeat && !overlay_game_paused() && last_paced_us - last_game_us < GAME_IDLE_US) continue;
+			limiter_wait();
 		}
 		uint64_t t_blit0 = now_us();
 		SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(gpu);
@@ -2048,6 +2097,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 		extern void gfx_lock_enter(void), gfx_lock_leave(void);
 		static int wlock = -1; if (wlock < 0) { const char *e = getenv("RECOMP_WINDOW_LOCK"), *dv = SDL_GetGPUDeviceDriver(gpu); wlock = e && *e ? *e != '0' : dv && !strcmp(dv, "vulkan"); }
 		if (wlock) gfx_lock_enter();
+		const uint64_t t_held = now_us();
 		gpu_sweep(gpu);
 		if (wlock && !self_paced) gfx_lock_leave();   /* (vsync: the acquire waits a refresh, outside the lock) */
 		SDL_GPUTexture *swap = 0;
@@ -2134,9 +2184,11 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (rear_in_play) { float x0, y0, x1, y1; touch_to_point(0, REAR_Y0, &x0, &y0); touch_to_point(1920, REAR_Y1 + 1, &x1, &y1); rear[0] = x0; rear[1] = y0; rear[2] = x1 - x0; rear[3] = y1 - y0; }
 			overlay_marks(cmd, swap, ww, wh, dt, mk, nm, rear);
 		}
+		const uint64_t t_submit = now_us();
 		frame_fence[frame_fi] = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd); frame_fi = (frame_fi + 1) % 3;   /* vsync via the swapchain paces this loop; the fence is for the poll above, frames_in_flight on */
 		if (wlock) gfx_lock_leave();
 		uint64_t t_blit3 = now_us();
+		if (self_paced) limiter_note(t_submit, (t_blit2 - t_held) + (t_blit3 - t_submit), t_blit3);
 		{	/* each newly shown GPU frame: the flip -> submit time, plus the compositor and scan-out estimate,
 			 * into the automatic A/V sync's picture term (av_video_ms); RECOMP_LATENCY_LOG=1 prints the
 			 * terms once a second */

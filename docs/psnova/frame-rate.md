@@ -27,8 +27,9 @@ Above 60 the game needs a faster CPU, and the picture only gets smoother if the 
    update in the background).
 2. Pick a lower preset at the top of **F10 → Graphics**, or lower **Resolution** there. 4× and up needs a strong
    graphics card.
-3. Don't limit the frame rate with an outside tool (the NVIDIA App, RivaTuner): the game paces itself, and a limiter
-   on top of it can make it stutter badly. Use the F10 frame rate instead.
+3. You don't need an outside frame limiter (the NVIDIA App, RivaTuner): the game paces itself, so set the rate in F10.
+   One set to the game's own rate used to slow the start and the title to about 26 FPS. The game now notices it and
+   waits for it without holding up the rest. If a limiter still makes the game stutter, turn it off for the game.
 4. Update your graphics driver.
 
 If it is still slow, turn on **F1**, note the numbers and where you were, and open an
