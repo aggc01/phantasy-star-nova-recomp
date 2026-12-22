@@ -1,0 +1,21 @@
+# Issue 22: C and Space confirm a scene's text and choices, whichever Confirm button is set (here Circle). C at 6060 moves
+# the talk on to the choice, Space at 6260 takes the lit answer ("I'm glad that you've awoken well."), C and Space go on.
+description = "issue 22: C and Space confirm story text and choices (PC layout, Confirm on Circle)"
+fixture = "newgame-saved-2026-12-16"
+save_row = 0
+expect_slot = 0
+end = 6950
+shots = [5900, 5950, 6000, 6050, 6100, 6150, 6200, 6250, 6300, 6350, 6400, 6450, 6500, 6550, 6600, 6650, 6700, 6750, 6800, 6850, 6900, 6950]
+gfx = "gpu"
+clock = "real"
+buttons = ["1300-1340:8", "1700-1740:8", "2000-2015:2000", "2300-2315:2000"]
+sticks = []
+
+[settings]
+input_mode = "kbm"
+kb_layout = "pc"
+confirm_button = "circle"
+[env]
+RECOMP_KEY_SCRIPT = "6060:down:C;6068:up:C;6260:down:Space;6268:up:Space;6460:down:C;6468:up:C;6660:down:Space;6668:up:Space"
+NOVA_PC_MENU_LOG = "1"
+

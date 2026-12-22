@@ -35,7 +35,8 @@ and the movement keys are in the Keys table above it.
 
 In menus the mouse works as on a PC: point to move the focus, click to select, right click to go back, wheel to scroll.
 The keys: W A S D or the arrows move, Q / E change tabs and pages, Enter confirms, Esc goes back, F and R are the
-screen's extra actions (shown in its help bar), Tab sorts. The game's button pictures show your keys.
+screen's extra actions (shown in its help bar), Tab sorts. In a story scene C and Space also confirm: the text and the
+choices. The game's button pictures show your keys.
 
 **Classic** is the layout of the earlier betas (keys for the Vita's buttons, the left mouse button R, the right one L).
 

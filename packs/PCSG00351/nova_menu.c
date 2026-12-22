@@ -953,7 +953,11 @@ int nova_menu_event(const SDL_Event *event, int x, int y)
                            !(event->key.mod & (SDL_KMOD_ALT | SDL_KMOD_CTRL | SDL_KMOD_GUI));
         // Enter confirms what the screen's own focus is on. Focus moves with the game's D-pad, which the
         // menu scheme puts on W/A/S/D (nova_actions.c); Tab is the game's SELECT on every screen.
-        if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER) {
+        // In a scene's story text and choices C and Space confirm too, whichever Confirm button is set (issue 22);
+        // in the field they stay the game's (Space jumps), and in the menus they do what they did.
+        const bool story_key = (key == SDL_SCANCODE_C || key == SDL_SCANCODE_SPACE) &&
+                               ((live_advance && !nova_world_active()) || (key_up && menu.confirm_owned == key));
+        if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER || story_key) {
             SDL_Scancode *owned = &menu.confirm_owned;
             if (fresh && !*owned && (live_title || live_tutorial || live_prompt || live_choice || live_settings ||
                                      menu_input || live_advance || live_wait)) {
