@@ -11,6 +11,12 @@ view from top to bottom. Nothing is stretched.
 - **HUD**: Edges (the default) moves the side parts of the HUD to the real screen edges. 16:9 keeps the whole HUD in the
   middle. Stretched spreads it across the width.
 
+## Field of view (F10 > the game's page)
+
+**Field of view** makes the view wider or narrower while you play, on any screen: from 0.75× to 1.5×, where 1.00× (the
+default) is the game's own. The game's own zooms, such as aiming over the shoulder, work on top of it. Story scenes keep
+the view they were made for. For one run, set `RECOMP_FOV`.
+
 ## What stays 16:9
 
 The title screen, menus over a still picture (such as the planet map), movies and black transitions keep their 16:9

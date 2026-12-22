@@ -121,8 +121,20 @@ static int pc_center(void) {
 	pthread_mutex_lock(&cl); center_pending = 1; center_frame = display_frames(); pthread_mutex_unlock(&cl);
 	return 1;
 }
-void recomp_hook_psn_pc_cam_normal(Cpu *c) { active_camera = c->r[14] == 0x81883c15u && c->r[0] && RD32(c->r[0]) == 0x82416e58u ? c->r[0] : 0; }
-void recomp_hook_psn_pc_cam_tps(Cpu *c) { active_camera = c->r[14] == 0x816c5925u && c->r[0] && RD32(c->r[0]) == 0x8240c7bcu ? c->r[0] : 0; }
+/* you are playing, not in a story scene (widescreen.c, the field of view; asked once a frame). The play camera's stages run in
+ * talk scenes too, so they alone don't tell: it starts once the field takes the buttons, and ends when they stop with an event
+ * script running, or when the camera's stages stop. A menu opened in play has no event: the view behind it stays. */
+extern volatile uint64_t psn_event_frame; int psn_field_up(void);
+static volatile uint64_t play_cam_frame;
+int psn_play_camera(void) {
+	static int playing; const uint64_t f = display_frames();
+	if (!play_cam_frame || f - play_cam_frame > 3) playing = 0;
+	else if (psn_field_up()) playing = 1;
+	else if (psn_event_frame && f - psn_event_frame <= 4) playing = 0;
+	return playing;
+}
+void recomp_hook_psn_pc_cam_normal(Cpu *c) { play_cam_frame = display_frames(); active_camera = c->r[14] == 0x81883c15u && c->r[0] && RD32(c->r[0]) == 0x82416e58u ? c->r[0] : 0; }
+void recomp_hook_psn_pc_cam_tps(Cpu *c) { play_cam_frame = display_frames(); active_camera = c->r[14] == 0x816c5925u && c->r[0] && RD32(c->r[0]) == 0x8240c7bcu ? c->r[0] : 0; }
 static void delta(Cpu *c, int tps) {
 	const uint32_t cam = c->r[4];
 	static _Thread_local uint32_t prev_cam; static _Thread_local uint64_t prev_frame;
@@ -172,6 +184,7 @@ void recomp_ihook_psn_pc_center_tps(Cpu *c, int reg) {   /* r5 the camera, s0 th
 void recomp_hook_psn_pc_lock(Cpu *c) {
 	const uint32_t cam = c->r[0];
 	if (!cam || RD32(cam) != 0x82416de4u) return;
+	play_cam_frame = display_frames();
 	const uint32_t t = RD32(cam + 0xa0u), part = RD32(cam + 0xa4u);
 	pthread_mutex_lock(&cl);
 	const int was = locked; locked = (t | part) != 0; lock_frame = display_frames();

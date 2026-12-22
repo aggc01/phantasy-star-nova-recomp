@@ -28,9 +28,14 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - **D2.** Keys for the item slots (Beta 3).
 - **G1.** Import a PS Vita save (Beta 3) ([save-import.md](save-import.md)).
 
+## Done, in the next version
+
+- **E3.** Field of view, on F10 > the game's page ([widescreen.md](widescreen.md)).
+
 ## Known problems being worked on
 
-- **A2.** An outside frame limiter (the NVIDIA App, RivaTuner) can make the game crawl. Use the F10 frame rate instead.
+- **A2.** An outside frame limiter (the NVIDIA App, RivaTuner) could make the game crawl. A fix is in, waiting for a
+  player with one to confirm it. The F10 frame rate is still the better way.
 - **A4.** Stretched triangles on AMD cards: a fix is in since Beta 2, waiting for an AMD player to confirm it.
 - Holding a direction in a menu scrolls too slowly.
 - On a PC whose CPU is kept busy by other programs, the frame rate can fall to about 45.
@@ -38,7 +43,6 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 ## Next
 
 - **E2. HUD size**, built on the widescreen HUD split.
-- **E3. Field of view.**
 - **E4. More detail at a distance.**
 - Controls: controller button rebinding, the "Cursor" controller layout, Start / Select pictures for Xbox, button
   marks inside tutorial text, Nintendo button pictures.

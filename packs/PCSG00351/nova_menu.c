@@ -1449,9 +1449,13 @@ void nova_dialogue_tick(Cpu *cpu)
     pthread_mutex_unlock(&menu_lock);
 }
 
+volatile uint64_t psn_event_frame;  // an event script's last tick, in every layout (pcplay.c psn_play_camera)
+
 void nova_event_key(Cpu *cpu)
 {
     const uint32_t runner = cpu->r[0];
+    if (runner)
+        psn_event_frame = display_frames();
     if (!runner || !nova_world_enabled())
         return;
     const uint64_t frame = display_frames();

@@ -205,6 +205,7 @@ void recomp_hook_psn_buttons_check(Cpu *c) {
  * in the field (RECOMP_PSN_LIST_COUNT=1, 2026-12-07). A key pressed outside play does nothing.
  */
 extern int (*window_slot_pos)(int slot, int *x, int *y);
+int psn_field_up(void) { return psn_play_frame && display_frames() - psn_play_frame <= 4; }   /* the field takes the buttons (widescreen.c) */
 static int psn_in_play(void) { const uint64_t f = display_frames(); return f - psn_play_frame <= 4 && f - psn_menu_frame > 4; }
 static int psn_slot_pos(int slot, int *x, int *y) {
 	static const short sx[10] = {1858, 1858, 1858, 1858, 1858, 1196, 1306, 1416, 1526, 1636};

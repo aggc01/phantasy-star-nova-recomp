@@ -58,7 +58,7 @@
  *   view_distance hooks.c     1..3 (default 1, the game's own): how much further faded-out scenery reaches
  *                             (Uncharted: the floor's rocks and foliage; RECOMP_VIEW_DISTANCE wins; read live)
  *   fov           hooks.c     a multiplier, 1.0 = the game's own vertical field of view (Unit 13's
- *                             camera update, Uncharted's render camera; culling included; RECOMP_FOV wins; read live, so the
+ *                             camera update, Uncharted's render camera, Nova's play camera; culling included; RECOMP_FOV wins; read live, so the
  *                             menu's slider applies at once)
  *   frame_rate    display.c   30 | 60                   60: the swap interval capped at one vblank
  *                             (experimental; RECOMP_FRAME_RATE wins; read every frame)
