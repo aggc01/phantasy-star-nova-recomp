@@ -619,19 +619,24 @@ static void touch_to_point(int tx, int ty, float *x, float *y) {
 /* an item slot's key, for the overlay to draw over the slot (window points) with the key's name: only while the keyboard is
  * in use and the game takes a tap there now (window_slot_pos) -- not in its menus or story scenes. 0: nothing to draw */
 int window_pad_family(void);
+static void slot_to_point(int tx, int ty, float *x, float *y) {   /* a slot's place in the window: where the wide picture draws its HUD group (mouse_to_touch's reverse) */
+	extern int gfx_gpu_hud_touch_unmap(float xn, float yn, float *xw);
+	float xw; if (pic_widen() > 1.01f && gfx_gpu_hud_touch_unmap(tx / 960.f - 1.f, 1.f - ty / 544.f, &xw)) tx = (int)lroundf((xw + 1.f) * 960.f);
+	touch_to_point(tx, ty, x, y);
+}
 int window_slot_label(int slot, float *x, float *y, const char **name) {
 	int tx, ty;
 	if (window_slot_pos && layer_on && !kbm_on && slot >= 0 && slot < KB_SLOTS && window_pad_recommended()) {   /* the controller's layer: its buttons */
 		static const char *const xb[10] = {"Y", "B", "A", "X", "LS", "<", "^", ">", "v", "RS"};
 		static const char *const ps[10] = {"\xe2\x96\xb3", "\xe2\x97\x8b", "\xe2\x9c\x95", "\xe2\x96\xa1", "L3", "<", "^", ">", "v", "R3"};   /* (triangle, circle, cross, square) */
 		if (!window_slot_pos(slot, &tx, &ty)) return 0;
-		touch_to_point(tx, ty, x, y); *name = (window_pad_family() == 1 ? xb : ps)[slot];
+		slot_to_point(tx, ty, x, y); *name = (window_pad_family() == 1 ? xb : ps)[slot];
 		return 1;
 	}
 	if (!window_slot_pos || !kbm_on || slot < 0 || slot >= KB_SLOTS) return 0;
 	const SDL_Keycode k = kb_binds[KB_N - KB_SLOTS + slot].kc;
 	if (k == SDLK_UNKNOWN || !window_slot_pos(slot, &tx, &ty)) return 0;
-	touch_to_point(tx, ty, x, y); *name = SDL_GetKeyName(k);
+	slot_to_point(tx, ty, x, y); *name = SDL_GetKeyName(k);
 	return 1;
 }
 

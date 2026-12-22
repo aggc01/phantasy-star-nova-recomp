@@ -4805,6 +4805,16 @@ int gfx_gpu_hud_touch_map(float xw, float yw, float *xn) {   /* 1: (xw, yw), NDC
 	pthread_mutex_unlock(&hud_touch_mx);
 	return hit;
 }
+int gfx_gpu_hud_touch_unmap(float xn, float yn, float *xw) {   /* the reverse, for a label over a HUD group: (xn, yn), NDC as the game has it; 1: *xw where the wide picture shows it */
+	int hit = 0;
+	pthread_mutex_lock(&hud_touch_mx);
+	for (int i = hud_touch_nr - 1; i >= 0 && !hit; i--) {
+		const float *t = hud_touch_r[i], x = t[4] + (xn - t[4]) / t[5];
+		if (x >= t[0] && x <= t[1] && yn >= t[2] && yn <= t[3]) { *xw = x; hit = 1; }
+	}
+	pthread_mutex_unlock(&hud_touch_mx);
+	return hit;
+}
 /* a menu on screen (RECOMP_HUD_MENU_AREA=<NDC area>, a game's RUN_ENV): a HUD group at least that big (the screen is 4) is
  * a menu panel, and while one is up every HUD group is placed in one centred 16:9 frame, so the menu keeps its own layout.
  * Anchored by edges instead, Nova's Player menu came apart at 32:9: its panels at the left edge, its list in the middle,
