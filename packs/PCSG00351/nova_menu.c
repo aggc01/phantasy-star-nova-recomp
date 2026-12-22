@@ -1,6 +1,7 @@
 /* From PSNova PC Overhaul by caesarnothere (GPL-2.0; third_party/psnova-pc-overhaul/src/PCSG00351/nova_menu.c, commit 94e0fa5),
  * built into the game as its mouse in menus (controls phase 8, notes/controls-upgrade.md): the game's hooks are
- * PREHOOKS in pack.toml (pcmenu.c) instead of text inserted into the generated code. Unchanged otherwise. */
+ * PREHOOKS in pack.toml (pcmenu.c) instead of text inserted into the generated code. Unchanged otherwise, but for
+ * the story confirm in nova_menu_pad (issue 22). */
 #include "nova_menu.h"
 #include "nova_actions.h"
 #include "nova_layout.h"
@@ -2645,8 +2646,10 @@ void nova_menu_pad(uint32_t *buttons)
     if (menu.request.active && menu.request.opening && !menu.request.object &&
         frame - menu.request.frame <= 3)
         *buttons |= MENU_START;
+    // The confirm button as F10 > Controls sets it: with Circle (the game's own) a fixed Cross was Back, so Enter and
+    // a click could not answer a dialogue choice (issue 22).
     if (advance.pending_cross && recently_seen(&advance_seen) && frame - advance.pending_cross <= 1)
-        *buttons |= MENU_CROSS;
+        *buttons |= nova_menu_confirm_button();
     pick_prompt();
     const bool live_prompt = enabled() && prompt_ready();
     atomic_store_explicit(&prompt_seen, live_prompt ? frame : 0, memory_order_release);
