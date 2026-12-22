@@ -55,7 +55,7 @@ Setup tells the packages apart by reading their headers, not their names, so a P
 - add-on folders and add-on PKG files inside the game ZIP;
 - add-on PKG files next to the game PKG.
 
-Only add-ons that belong to *Phantasy Star Nova* (`PCSG00351`) are taken; anything else is skipped and named in the log. An encrypted add-on needs its license: its `sce_sys\package\work.bin`, or `<content ID>.rif` next to it. Setup decrypts each add-on into `NovaData\Addons` and gives every build a copy, and the log says how many were installed. Running Setup again, an update or a rollback keeps them: to add more later, run Setup again with them next to your game files.
+Only add-ons that belong to *Phantasy Star Nova* (`PCSG00351`) are taken; anything else is skipped and named in the log. An encrypted add-on needs its license: its `sce_sys\package\work.bin`, or `<content ID>.rif` next to it. Setup decrypts each add-on into `NovaData\Addons` and gives every build a copy, with the add-ons' quests and items in English (`Original` in the F10 menu shows them in Japanese), and the log says how many were installed. Running Setup again, an update or a rollback keeps them: to add more later, run Setup again with them next to your game files.
 
 **Command line.** Setup also runs from a command prompt, which shows the same messages:
 

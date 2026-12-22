@@ -1,6 +1,7 @@
 /* From PSNova PC Overhaul by caesarnothere (GPL-2.0; third_party/psnova-pc-overhaul/src/PCSG00351/nova_menu.h, commit 94e0fa5),
  * built into the game as its mouse in menus (controls phase 8, notes/controls-upgrade.md): the game's hooks are
- * PREHOOKS in pack.toml (pcmenu.c) instead of text inserted into the generated code. Unchanged otherwise. */
+ * PREHOOKS in pack.toml (pcmenu.c) instead of text inserted into the generated code. Unchanged otherwise, but for
+ * nova_menu_stick_picker (issue 21). */
 #ifndef NOVA_MENU_H
 #define NOVA_MENU_H
 
@@ -32,6 +33,8 @@ int nova_menu_event(const SDL_Event *event, int x, int y);
 // it landed on a shown part of a screen that takes input now (see scene_touch_targets).
 int nova_menu_touch_pass(const SDL_Event *event);
 void nova_menu_pad(uint32_t *buttons);
+// The colour editor is on show: its colour square's cursor reads the left stick, its slider the D-pad (issue 21).
+int nova_menu_stick_picker(void);
 // The right stick from a left-button drag on a model view (the character editor, the Makeover Shop).
 void nova_menu_axes(uint8_t axes[4]);
 void nova_menu_cancel(void);

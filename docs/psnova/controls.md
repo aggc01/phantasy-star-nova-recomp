@@ -35,7 +35,9 @@ and the movement keys are in the Keys table above it.
 
 In menus the mouse works as on a PC: point to move the focus, click to select, right click to go back, wheel to scroll.
 The keys: W A S D or the arrows move, Q / E change tabs and pages, Enter confirms, Esc goes back, F and R are the
-screen's extra actions (shown in its help bar), Tab sorts. The game's button pictures show your keys.
+screen's extra actions (shown in its help bar), Tab sorts. In a story scene C and Space also confirm: the text and the
+choices. In the colour editor your movement keys move the cursor and the arrows the slider (W A S D when you move with the
+arrows). The game's button pictures show your keys.
 
 **Classic** is the layout of the earlier betas (keys for the Vita's buttons, the left mouse button R, the right one L).
 
@@ -71,7 +73,7 @@ F10 > Controls > Confirm button chooses whether Cross or Circle confirms in menu
 | Choose a weapon set | the weapon wheel (or the D-pad, as on the Vita) |
 | Touch a menu | the mouse, or the keys and buttons as on the Vita |
 
-The game pauses while the weapon wheel is open when you play alone, and runs on in co-op. To keep it running alone too, set `wheel_pause = 0` in settings.ini.
+The game pauses while the weapon wheel is open when you play alone, and runs on in co-op. To keep it running alone too, turn off F10 > Controls > Pause while the weapon wheel is open.
 
 ## Credits
 

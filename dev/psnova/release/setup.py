@@ -165,6 +165,16 @@ def stage_environment(library, engine=ENGINE):
     return env
 
 
+def run_logged(log, argv, env, cwd):
+    """Run one build step with its output in `log`. A failure raises SetupError with the log's last lines."""
+    with log.open("w", encoding="utf-8") as output:
+        result = subprocess.run([str(x) for x in argv], cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+    if result.returncode:
+        tail = "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-16:])
+        raise SetupError(f"{log.stem} failed (exit {result.returncode}).\nLog: {log}\n\n{tail}")
+
+
 def free_bytes(path):
     """Free bytes on the drive. Only a test configuration (update.json with "qa": true) can override the measurement."""
     override = os.environ.get("NOVA_QA_FREE_BYTES")
@@ -376,14 +386,7 @@ def run_build(b):
     env = stage_environment(library, engine_root)
 
     def command(name, argv, cwd=None, extra_env=None):
-        log = logs / f"{name}.log"
-        with log.open("w", encoding="utf-8") as output:
-            result = subprocess.run([str(x) for x in argv], cwd=cwd or engine_root, env={**env, **(extra_env or {})},
-                                    stdout=output, stderr=subprocess.STDOUT,
-                                    creationflags=subprocess.CREATE_NO_WINDOW)
-        if result.returncode:
-            tail = "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-16:])
-            raise SetupError(f"{name} failed (exit {result.returncode}).\nLog: {log}\n\n{tail}")
+        run_logged(logs / f"{name}.log", argv, {**env, **(extra_env or {})}, cwd or engine_root)
 
     pipeline_script = engine_root / "pipeline/vitarecomp.py"
 
@@ -513,6 +516,8 @@ def run_build(b):
         sync_addons(recomp / "fs", report)
     except OSError as error:   # (add-ons are optional: the build itself is complete)
         report(f"The add-ons could not be copied into the new build ({error}). Run Setup again to add them.")
+    english_addons(recomp / "fs", text_root, (b.ids["inputs"], b.sourceset.hashes["text"], b.font_sha, b.fallback_sha),
+                   b.font, command, report)
     (PLAYER / "savedata0").mkdir(parents=True, exist_ok=True)
     (PLAYER / "captures").mkdir(exist_ok=True)
     settings = PLAYER / "settings.ini"
@@ -660,6 +665,70 @@ def sync_addons(fs, report):
     if labels:
         report(f"Add-ons in the game: {len(labels)}")
     return len(labels)
+
+
+ADDON_TEXT_MARK = ".setup-addons.json"   # in <fs>\lang\en\addcont0: what its archives were built from, and their sizes
+
+
+def digest_or_none(path):
+    """An add-on's digest, or "unreadable": one such file doesn't stop the others, and it counts as changed once it reads."""
+    try:
+        return digest(path)
+    except OSError:
+        return "unreadable"
+
+
+def report_skipped(skipped, report):
+    if skipped:
+        report("No English text could be made for these add-ons, so they stay in Japanese: " + ", ".join(skipped) + ". Their "
+               "files may be damaged: get them again, then run Setup again.")
+
+
+def english_addons(fs, text_root, basis, font, command, report):
+    """English text for the add-ons in <fs>\\addcont0: an English copy of each add-on's archive in <fs>\\lang\\en\\addcont0,
+    which the game reads in place of the add-on's own when it plays in English (runtime/core/io.c host_path_lang). The
+    add-ons stay as they are: F10's Original still plays them in Japanese. `basis` is the rest of what the English is
+    made from (the game's own inputs, the English text recipes, the font and its fallback): while it and the add-ons stay
+    the same, nothing is built again. Runs wherever sync_addons does, so add-ons added later get their English too. Never
+    stops setup: when the build fails, the English built before stays and the rest plays in Japanese. Returns how many
+    add-ons have English text."""
+    addons = fs / "addcont0"
+    archives = sorted(p for p in addons.glob("*/*.cpk") if p.stem == p.parent.name and not p.stem.startswith(".")) \
+        if addons.is_dir() else []   # (<label>\<label>.cpk, as build_dlc.py reads them; not sync_addons' .<label>.new)
+    if not archives:
+        return 0
+    target = fs / "lang" / "en" / "addcont0"
+    try:
+        key = sha_text("addons-v1", *basis, *(f"{p.parent.name} {digest_or_none(p)}" for p in archives))
+        mark = json_file(target / ADDON_TEXT_MARK)
+        sizes = mark.get("size") or {}
+        if mark.get("key") == key and all((target / name).is_file() and (target / name).stat().st_size == size
+                                          for name, size in sizes.items()):
+            report(f"English text for the add-ons - already complete ({len(sizes)} add-ons)")
+            report_skipped(mark.get("skipped"), report)
+            return len(sizes)
+        script = Path(text_root) / "text" / "build_dlc.py"   # (in the text component: a text update brings it along)
+        check_paths([script, font])
+        report(f"Building English text for the add-ons ({len(archives)})")
+        new = target.with_name(".addcont0.new")   # (built aside, so an add-on that is gone leaves no English copy behind)
+        if new.exists():
+            G.remove_tree(new)
+        command("english-addons", [PYTHON, "-I", "-B", "-u", script, fs / "app0" / BASE, fs / "app0" / PATCH, addons, new,
+                                   "--font", font])
+        new.mkdir(parents=True, exist_ok=True)
+        sizes = {p.relative_to(new).as_posix(): p.stat().st_size for p in sorted(new.glob("*/*.cpk"))}
+        listed = new / "skipped.txt"   # (build_dlc.py: the damaged add-ons it left out)
+        skipped = listed.read_text(encoding="utf-8").split() if listed.is_file() else []
+        listed.unlink(missing_ok=True)
+        atomic_text(new / ADDON_TEXT_MARK, json.dumps({"key": key, "size": sizes, "skipped": skipped}, indent=1) + "\n")
+        place_folder(new, target)
+    except (SetupError, OSError) as error:
+        report(f"The English text for the add-ons could not be built, so they show in Japanese. Run Setup again to retry.\n"
+               f"{error}")
+        return 0
+    report(f"Add-ons with English text: {len(sizes)} of {len(archives)}")
+    report_skipped(skipped, report)
+    return len(sizes)
 
 
 # ---- normal setup: the player's own inputs
@@ -952,12 +1021,14 @@ def roll_back(report):
         attempt = R.Attempt(DATA, "rollback")
         try:
             attempt.stage("rolling back")
+            say = lambda m: (attempt.line(m), report(m))  # noqa: E731
             with G.game_lock(PLAYER):
-                now, _was = G.roll_back(DATA, lambda m: (attempt.line(m), report(m)))
+                now, _was = G.roll_back(DATA, say)
                 try:
-                    sync_addons(G.recomp_dir(DATA, now) / "fs", lambda m: (attempt.line(m), report(m)))
+                    sync_addons(G.recomp_dir(DATA, now) / "fs", say)
                 except OSError as error:
                     report(f"The add-ons could not be copied into the earlier build ({error}). Run Setup again to add them.")
+                english_addons_after_rollback(now, say)
             attempt.set(generation=now)
         except G.GameRunning as error:
             attempt.finish("failed", 1, str(error))
@@ -969,6 +1040,26 @@ def roll_back(report):
             attempt.finish("failed", 1, str(error) or type(error).__name__)
             raise
         attempt.finish("success", 0)
+
+
+def english_addons_after_rollback(generation, report):
+    """english_addons for the build a rollback made active, from what that build was made of (its provenance), with the
+    font the last setup used (as an update does)."""
+    record = G.read_provenance(DATA, generation)
+    if not record:
+        return 0
+    sourceset = U.sources_from_provenance(ROOT, DATA, record)
+    font = Path(json_file(DATA / "setup-inputs.json").get("font") or DEFAULT_FONT)
+    install = DATA / "installs" / generation
+    (install / "logs").mkdir(parents=True, exist_ok=True)
+    env = stage_environment(install / "library", sourceset.roots["engine"])
+    try:
+        basis = (record["ids"]["inputs"], sourceset.hashes["text"], digest(font), digest(FALLBACK_FONT))
+    except (KeyError, OSError) as error:
+        report(f"The English text for the add-ons could not be built ({error}). Run Setup again to build it.")
+        return 0
+    return english_addons(G.recomp_dir(DATA, generation) / "fs", sourceset.roots["text"], basis, font,
+                          lambda name, argv: run_logged(install / "logs" / f"{name}.log", argv, env, ENGINE), report)
 
 
 def export_report():

@@ -12,5 +12,6 @@ Keep them with your game files, and Setup finds them in and next to what you cho
 Only *Phantasy Star Nova* (`PCSG00351`) add-ons are taken. An encrypted add-on needs its license: its
 `sce_sys\package\work.bin`, or `<content ID>.rif` next to it. Setup's log says how many add-ons were installed.
 
-Setup keeps them in `NovaData\Addons` and gives every build a copy. Running Setup again, an update or a rollback keeps
+Setup keeps them in `NovaData\Addons` and gives every build a copy, with their quests and items in English (the
+next release; in 0.2.0 Beta they show in Japanese). Running Setup again, an update or a rollback keeps
 them. To add more later, run Setup again with them next to your game files.

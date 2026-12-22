@@ -257,6 +257,10 @@ int (*window_game_target_locked)(void); int (*window_game_weapons)(unsigned); in
  * (window_game_world_active); the adapters' presses join the pad (window_game_pad). NULL: a game without them. */
 union SDL_Event; int (*window_game_menu_event)(const SDL_Event *, int, int); int (*window_game_touch_pass)(const SDL_Event *);
 void (*window_game_pad)(uint32_t *, uint8_t *); int (*window_game_world_active)(void);
+/* a game's menu that reads the left stick (Phantasy Star Nova's colour editor: its cursor on the stick, a slider on the
+ * D-pad): there the PC layout leaves the Move keys to the stick, and the arrows stay the D-pad. NULL: none. */
+int (*window_game_stick_menu)(void);
+static int kb_find(SDL_Keycode k);
 static unsigned pc_weapons;                   /* the weapon actions held (bit 0-3: front Square, front Triangle, back Square, back Triangle) */
 static uint32_t pc_bits;                      /* Vita buttons the PC layout holds now (menus' D-pad, L, R, ...; L for lock-on) */
 static volatile uint64_t pc_circle_until, pc_pulse_until; static volatile uint32_t pc_pulse_bit; static volatile int pc_stick_pulse;   /* (ns) */
@@ -278,6 +282,7 @@ static int pc_release(SDL_Keycode k) {   /* 1: it was the layout's */
 	return 0;
 }
 static void pc_release_all(void) { for (int i = 0; i < 16; i++) pc_held[i].k = 0; pc_bits = 0; if (pc_weapons) pc_weapons_set(0); }
+static int kb_is_move(SDL_Keycode k) { const int b = kb_find(k); return b >= KB_MOVE_UP && b <= KB_MOVE_RIGHT; }
 /* a key or mouse button down with the PC layout (mouse buttons as keycodes 0x40000000 + button): 1 when the layout took it */
 static int pc_down(SDL_Keycode k) {
 	const int play = game_in_play();
@@ -295,6 +300,11 @@ static int pc_down(SDL_Keycode k) {
 	case PCA_MENU: return pc_hold(k, START, -1);
 	case PCA_WHEEL: if (window_wheel_request && !wheel_busy()) window_wheel_request(); return pc_hold(k, 0, -2);
 	default: return 0;   /* (Items / Equipment / Story / Status: the menus with the mouse open them, pcmenu.c) */
+	}
+	if (window_game_stick_menu && window_game_stick_menu()) {   /* the Move keys are the stick; the arrows the D-pad, or W/A/S/D where Move has the arrow */
+		static const SDL_Keycode dpad[4][2] = {{SDLK_W, SDLK_UP}, {SDLK_S, SDLK_DOWN}, {SDLK_A, SDLK_LEFT}, {SDLK_D, SDLK_RIGHT}};
+		if (kb_is_move(k)) return 0;
+		for (int i = 0; i < 4; i++) if (k == dpad[i][0] && !kb_is_move(dpad[i][1])) return 0;   /* (a letter Move no longer has: only what it is bound to) */
 	}
 	switch (k) {   /* menus and scenes */
 	case SDLK_W: case SDLK_UP: return pc_hold(k, UP, -1);
@@ -614,19 +624,24 @@ static void touch_to_point(int tx, int ty, float *x, float *y) {
 /* an item slot's key, for the overlay to draw over the slot (window points) with the key's name: only while the keyboard is
  * in use and the game takes a tap there now (window_slot_pos) -- not in its menus or story scenes. 0: nothing to draw */
 int window_pad_family(void);
+static void slot_to_point(int tx, int ty, float *x, float *y) {   /* a slot's place in the window: where the wide picture draws its HUD group (mouse_to_touch's reverse) */
+	extern int gfx_gpu_hud_touch_unmap(float xn, float yn, float *xw);
+	float xw; if (pic_widen() > 1.01f && gfx_gpu_hud_touch_unmap(tx / 960.f - 1.f, 1.f - ty / 544.f, &xw)) tx = (int)lroundf((xw + 1.f) * 960.f);
+	touch_to_point(tx, ty, x, y);
+}
 int window_slot_label(int slot, float *x, float *y, const char **name) {
 	int tx, ty;
 	if (window_slot_pos && layer_on && !kbm_on && slot >= 0 && slot < KB_SLOTS && window_pad_recommended()) {   /* the controller's layer: its buttons */
 		static const char *const xb[10] = {"Y", "B", "A", "X", "LS", "<", "^", ">", "v", "RS"};
 		static const char *const ps[10] = {"\xe2\x96\xb3", "\xe2\x97\x8b", "\xe2\x9c\x95", "\xe2\x96\xa1", "L3", "<", "^", ">", "v", "R3"};   /* (triangle, circle, cross, square) */
 		if (!window_slot_pos(slot, &tx, &ty)) return 0;
-		touch_to_point(tx, ty, x, y); *name = (window_pad_family() == 1 ? xb : ps)[slot];
+		slot_to_point(tx, ty, x, y); *name = (window_pad_family() == 1 ? xb : ps)[slot];
 		return 1;
 	}
 	if (!window_slot_pos || !kbm_on || slot < 0 || slot >= KB_SLOTS) return 0;
 	const SDL_Keycode k = kb_binds[KB_N - KB_SLOTS + slot].kc;
 	if (k == SDLK_UNKNOWN || !window_slot_pos(slot, &tx, &ty)) return 0;
-	touch_to_point(tx, ty, x, y); *name = SDL_GetKeyName(k);
+	slot_to_point(tx, ty, x, y); *name = SDL_GetKeyName(k);
 	return 1;
 }
 
@@ -814,7 +829,7 @@ static void key_script(void) {
 		}
 		if (!strcmp(kind, "wheel")) { if (window_pc_layout() && kbm_on) pc_wheel(1); else item_cursor_wheel(); fprintf(stderr, "    key script: frame %llu: wheel\n", (unsigned long long)display_frames()); p = strchr(p, ';'); if (p) p++; continue; }
 		SDL_Event ev; SDL_zero(ev);
-		ev.type = !strcmp(kind, "up") ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN; ev.key.key = SDL_GetKeyFromName(name); ev.key.down = ev.type == SDL_EVENT_KEY_DOWN;
+		ev.type = !strcmp(kind, "up") ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN; ev.key.key = SDL_GetKeyFromName(name); ev.key.scancode = SDL_GetScancodeFromName(name); /* (nova_menu.c reads it) */ ev.key.down = ev.type == SDL_EVENT_KEY_DOWN;
 		SDL_PushEvent(&ev);
 		fprintf(stderr, "    key script: frame %llu: %s %s\n", (unsigned long long)display_frames(), kind, name);
 		p = strchr(p, ';'); if (p) p++;

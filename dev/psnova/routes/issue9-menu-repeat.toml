@@ -1,0 +1,33 @@
+# Issue 9: the planet map's quest list with Down held from 4690, a picture of every frame. At 60 fps the lit row moves at
+# 4692, then from 4700 every 3rd frame (the rows wrap after the 4th); pictures some frames apart only show a slow-looking
+# list. Only for 60 and below: a picture of every frame slows the game, and above 60 the repeat follows real time.
+description = "issue 9: the quest list with Down held, every frame"
+fixture = "base-2026-11-22"
+save_row = 1          # the save list's row (0-based); the runtime's auto-answered picker takes it
+expect_slot = 1
+end = 4760            # the run exits at this frame (RECOMP_SHOT_LAST)
+shots = [4688, 4689, 4690, 4691, 4692, 4693, 4694, 4695, 4696, 4697, 4698, 4699, 4700, 4701, 4702, 4703, 4704, 4705, 4706, 4707, 4708, 4709, 4710, 4711, 4712, 4713, 4714, 4715, 4716, 4717, 4718, 4719, 4720, 4721, 4722, 4723, 4724, 4725, 4726, 4727, 4728, 4729, 4730, 4731, 4732, 4733, 4734, 4735, 4736, 4737, 4738, 4739, 4740]            # only the last frame: RECOMP_SHOT below takes the timing shots
+min_fps = 0          # a window whose mean falls below this fails the run
+gfx = "gpu"
+clock = "real"
+
+# Title: Start pressed every ~260 frames until the menu takes it; Circle confirms Continue and the load.
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+ "4500-4520:2000", "4690-5290:40",
+]
+# lx,ly,rx,ry (128 centred, ly 0 = forward): walk forward, walk while turning right, walk, turn left, ...
+sticks = ["2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128", "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128"]
+
+[settings]
+frame_rate = 60
+
+# The game moves on the real clock, so how far the base walk gets per frame depends on how many frames stall: a
+# screenshot every 25 frames up to the field is the timing under which the map opened at 3550 and the quest started by
+# 4350 (run 20261209-003640-explore). No screenshots inside the measured windows.
+[env]
+RECOMP_SHOT = "1"
+RECOMP_SHOT_FROM = "4688"
+RECOMP_SHOT_TO = "4740"
+

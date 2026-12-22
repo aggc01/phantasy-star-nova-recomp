@@ -13,7 +13,7 @@
 | Picture | Up to 6× the Vita's resolution, Bloom and Brightness sliders. From 0.2.0 Beta: graphics presets picked for your PC, sharp menus and text, and widescreen. |
 | Controls | Keyboard and mouse, Xbox and PlayStation controllers, every touch feature on a key and a button. |
 | Saves | The game's own saves, backups in the F10 menu, and import of a save from a real Vita. |
-| Add-ons (DLC) | From 0.2.0 Beta, Setup installs them, and their quests are in English. Not every add-on's story and costume has been seen in the game yet. |
+| Add-ons (DLC) | From 0.2.0 Beta, Setup installs them. Their quests show in Japanese in 0.2.0 Beta; Setup builds their English text from the next release. Not every add-on's story and costume has been seen in the game yet. |
 
 Known problems are in the [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues). If something goes
 wrong, export a support report from Setup (**Export support report**) and attach it to an issue.

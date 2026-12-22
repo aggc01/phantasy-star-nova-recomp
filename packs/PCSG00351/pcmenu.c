@@ -28,6 +28,7 @@ extern int (*window_game_menu_event)(const SDL_Event *e, int x, int y);
 extern int (*window_game_touch_pass)(const SDL_Event *e);
 extern void (*window_game_pad)(uint32_t *b, uint8_t s[4]);
 extern int (*window_game_world_active)(void);
+extern int (*window_game_stick_menu)(void);
 
 int nova_world_enabled(void) { return window_pc_layout() && window_kbm_active(); }
 int nova_world_active(void) { return psn_field_active() && !nova_menu_owns_input(); }
@@ -49,6 +50,7 @@ static void menu_pad(uint32_t *b, uint8_t s[4]) { nova_menu_pad(b); nova_menu_ax
 static void join(void) {
 	window_game_menu_event = nova_menu_event; window_game_touch_pass = nova_menu_touch_pass;
 	window_game_pad = menu_pad; window_game_world_active = nova_world_active;
+	window_game_stick_menu = nova_menu_stick_picker;   /* (the colour editor: the Move keys are its cursor, issue 21) */
 }
 #define PH(name, call) int recomp_phook_##name(Cpu *c) { join(); call; return 0; }
 PH(pc_tutorial_ready, nova_tutorial_ready(c))

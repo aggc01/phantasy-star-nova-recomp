@@ -147,7 +147,7 @@ def build_addons(title, english, paths, font, key):
         return
     mark.unlink(missing_ok=True)
     step('Building English add-on (DLC) text',
-         [HERE / 'build_dlc.py', paths[BASE], paths[PATCH], addons, english / 'addcont0', '--font', font])
+         [HERE / 'text' / 'build_dlc.py', paths[BASE], paths[PATCH], addons, english / 'addcont0', '--font', font])
     mark.write_text(json.dumps({'key': stamp}), encoding='utf-8')
 
 
