@@ -98,7 +98,6 @@ typedef struct Thread {
 	int init_prio, prio;         /* 64 (highest) .. 191 for user threads; the default 160 */
 	char name[32];
 	Cpu *cpu;
-	pthread_t th;
 	int started, done, deleted;
 	uint32_t status;
 	uint32_t wait_type, wait_id; /* what it is blocked on (GetThreadInfo's status WAITING) */
@@ -114,8 +113,14 @@ typedef struct Thread {
 	uint64_t s_boundaries, s_seen, s_quiet;   /* boundaries passed; the count the timer last saw, and since when it has stood still */
 	pthread_cond_t s_cv;         /* where it waits for a slot (initialised when it is admitted) */
 	struct Thread *s_next;       /* the wait list */
+	/* its place in the table, used again once it is over (new_thread) */
+	int nwait;                   /* threads in WaitThreadEnd on it (klock) */
+	uint32_t stack_room, tls_own;   /* the size its stack was allocated with; the TLS block made for it */
+	struct Thread *f_next;       /* the queue of deleted ones */
 } Thread;
-#define MAX_THREADS 1024
+#ifndef MAX_THREADS
+#define MAX_THREADS 1024   /* at once: a deleted thread's place is used again */
+#endif
 static Thread threads[MAX_THREADS];
 static int nthreads;
 static Thread main_thread = { .uid = 0x40010003, .name = "main", .init_prio = 160, .prio = 160, .started = 1, .stack_size = 1u << 20 };
@@ -477,16 +482,58 @@ static void h_unregister_thread_event(Cpu *c) {
 	RET(0x80028061u);   /* UNKNOWN_THREAD_EVENT_ID */
 }
 
+/* A deleted thread's place, stack and TLS block are used again, as the console frees them. Until 2026-12-22 every thread
+ * kept its own for good, and after 1024 of them CreateThread failed: Phantasy Star Nova makes a few per load, so a long
+ * session ended on a loading picture that never went away. A deleted thread waits in a queue behind THREAD_QUARANTINE
+ * later ones first (as the objects below do), so a call that looked it up just before never lands on its successor; one
+ * still waited on, or one that ran fibers (whose host threads end on their own time), is passed over. The uid is new every
+ * time: a stale one names nothing. */
+#define THREAD_QUARANTINE 32
+static Thread *freed_head, *freed_tail;
+static int nfreed;
+static uint32_t thread_uids;   /* uids given so far */
+static void thread_freed(Thread *t) {   /* klock held; t is deleted and its host thread is done with it (or never ran) */
+	if (t->fcv) return;
+	t->f_next = 0;
+	if (freed_tail) freed_tail->f_next = t; else freed_head = t;
+	freed_tail = t; nfreed++;
+}
+/* the oldest deleted thread, `keep` later ones behind it, whose stack holds `size` (0: any), out of the queue */
+static Thread *thread_again(int keep, uint32_t size) {
+	Thread *prev = 0, *t = freed_head;
+	for (int i = 0; t && nfreed - i > keep; i++, prev = t, t = t->f_next) {
+		if (t->nwait || (size && (t->stack_room < size || t->stack_room / 4 > size))) continue;
+		if (prev) prev->f_next = t->f_next; else freed_head = t->f_next;
+		if (freed_tail == t) freed_tail = prev;
+		nfreed--;
+		return t;
+	}
+	return 0;
+}
+/* a place for a new thread with a stack of `size`, its fields clear but for the stack and the uid (klock held); 0: no room */
+static Thread *new_thread(uint32_t size) {
+	Thread *t = thread_again(THREAD_QUARANTINE, size);
+	if (!t && nthreads < MAX_THREADS) t = &threads[nthreads++];
+	if (!t) t = thread_again(0, size);
+	if (!t) t = thread_again(0, 0);
+	if (!t) return 0;
+	uint32_t stack = t->stack, room = t->stack_room, tls = t->tls_own, keys = t->tls_keys;
+	free(t->cpu);
+	if (recomp_sched_on && t->started) pthread_cond_destroy(&t->s_cv);
+	memset(t, 0, sizeof *t);
+	if (room >= size) memset(G(stack), 0, room);   /* (as a new one is) */
+	else { stack = guest_alloc(size, 4096); room = size; }
+	if (keys) memset(G(keys), 0, 256 * 4);
+	t->stack = stack; t->stack_room = room; t->stack_size = size; t->tls_own = tls; t->tls_keys = keys;
+	t->uid = 0x40010100 + 2 * thread_uids++;
+	return t;
+}
 static void h_create_thread(Cpu *c) {   /* (name, entry, priority, stack size, attr, affinity, opt) */
 	pthread_mutex_lock(&klock);
-	if (nthreads >= MAX_THREADS) { pthread_mutex_unlock(&klock); fprintf(stderr, "thread table full (%d)\n", MAX_THREADS); RET(0x80028020u); return; }   /* THREAD_ERROR */
-	Thread *t = &threads[nthreads];
-	memset(t, 0, sizeof *t);
-	t->uid = 0x40010100 + 2 * nthreads++;
+	Thread *t = new_thread(A3 < 0x4000 ? 0x4000 : A3);
+	if (!t) { pthread_mutex_unlock(&klock); fprintf(stderr, "thread table full (%d)\n", MAX_THREADS); RET(0x80028020u); return; }   /* THREAD_ERROR */
 	t->entry = A1;
 	t->init_prio = t->prio = priority_of(A2);
-	t->stack_size = A3 < 0x4000 ? 0x4000 : A3;
-	t->stack = guest_alloc(t->stack_size, 4096);
 	t->attr = STK(0); t->affinity = STK(1);
 	snprintf(t->name, sizeof t->name, "%s", A0 ? (char *)G(A0) : "?");
 	pthread_mutex_unlock(&klock);
@@ -497,6 +544,7 @@ static void thread_done(Thread *t, uint32_t status) {
 	sched_thread_exit(t);
 	pthread_mutex_lock(&klock);
 	t->status = status; t->done = 1;
+	if (t->deleted) thread_freed(t);   /* (ExitDeleteThread) */
 	pthread_cond_broadcast(&kcond);
 	pthread_mutex_unlock(&klock);
 }
@@ -513,8 +561,8 @@ static void *thread_main(void *p) {
 	}
 	recomp_runfast();   /* FPCR is per host thread */
 	cur_tid = t->uid; cur_thread = t;
-	extern uint32_t tls_block(void);
-	recomp_tpidruro = tls_block();
+	extern uint32_t tls_block(uint32_t again);
+	recomp_tpidruro = t->tls_own = tls_block(t->tls_own);
 	extern GuestFn guest_lookup(uint32_t a);
 	GuestFn f = guest_lookup(t->entry & ~1u);
 	sched_thread_start(t);   /* admitted by its starter (spawn): runs once it has a slot */
@@ -531,7 +579,7 @@ static void spawn(Thread *t, Cpu *n) {
 	pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 16u << 20);   /* host stack: recompiled frames are big */
 	pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);   /* nobody joins: WaitThreadEnd uses kcond */
 	sched_admit(t);
-	pthread_create(&t->th, &at, thread_main, t);
+	pthread_t th; pthread_create(&th, &at, thread_main, t);
 }
 static void h_start_thread(Cpu *c) {   /* (uid, arg size, arg block): the block is copied to the new stack */
 	Thread *t = thread_of(A0);
@@ -550,10 +598,9 @@ static void h_start_thread(Cpu *c) {   /* (uid, arg size, arg block): the block 
  * way: some end it with sceKernelExitThread) -> its exit status */
 uint32_t kernel_run_thread(const char *name, uint32_t entry) {
 	pthread_mutex_lock(&klock);
-	Thread *t = &threads[nthreads];
-	memset(t, 0, sizeof *t);
-	t->uid = 0x40010100 + 2 * nthreads++;
-	t->entry = entry; t->stack_size = 0x40000; t->stack = guest_alloc(t->stack_size, 4096);
+	Thread *t = new_thread(0x40000);
+	if (!t) { fprintf(stderr, "thread table full (%d): '%s' can't run; stopping\n", MAX_THREADS, name); exit(3); }
+	t->entry = entry;
 	t->init_prio = t->prio = 160;
 	snprintf(t->name, sizeof t->name, "%s", name);
 	pthread_mutex_unlock(&klock);
@@ -563,9 +610,11 @@ uint32_t kernel_run_thread(const char *name, uint32_t entry) {
 	pthread_mutex_lock(&klock);
 	int b = 0;
 	while (!t->done) { if (!b) b = sched_block_begin(); pthread_cond_wait(&kcond, &klock); }
+	uint32_t status = t->status;
+	if (!t->deleted) { t->deleted = 1; thread_freed(t); }
 	pthread_mutex_unlock(&klock);
 	if (b) sched_block_end();
-	return t->status;
+	return status;
 }
 static void fiber_thread_exits(void);   /* below: a fiber ending its thread releases the thread's host thread too */
 static void h_exit_thread(Cpu *c) {
@@ -581,9 +630,11 @@ static void h_exit_delete_thread(Cpu *c) { if (cur_thread) cur_thread->deleted =
 static void h_delete_thread(Cpu *c) {
 	Thread *t = thread_of(A0);
 	if (!t || t == &main_thread) { RET(E_UNKNOWN_THREAD_ID); return; }
-	if (t->started && !t->done) { RET(E_NOT_DORMANT); return; }   /* only a dormant thread can be deleted */
-	t->deleted = 1;
-	RET(0);
+	pthread_mutex_lock(&klock);
+	int gone = t->deleted, busy = t->started && !t->done;   /* only a dormant thread can be deleted */
+	if (!gone && !busy) { t->deleted = 1; thread_freed(t); }
+	pthread_mutex_unlock(&klock);
+	RET(gone ? E_UNKNOWN_THREAD_ID : busy ? E_NOT_DORMANT : 0);
 }
 /* the *CB system calls (WaitSemaCB, WaitEventFlagCB, ...): while the thread sleeps, a notification
  * of a callback it owns wakes it to run the callback, then the wait goes on with the time left --
@@ -621,19 +672,21 @@ static void h_wait_thread_end(Cpu *c) {   /* (uid, *status, *timeout) -> 0, the 
 	pthread_mutex_lock(&klock);
 	if (me) cb_publish(me, &klock, &kcond);
 	int b = 0;   /* the slot is given up only if it actually sleeps, and taken back once klock is released */
+	t->nwait++;   /* (deleted meanwhile, its place isn't given to another) */
 	while (!t->done && !(me && cb_pending(me))) {
 		if (!b) b = sched_block_begin();
 		if (timed ? pthread_cond_timedwait(&kcond, &klock, &ts) == ETIMEDOUT : pthread_cond_wait(&kcond, &klock) != 0) break;
 	}
 	if (me) cb_publish(me, 0, 0);
-	int done = t->done;
+	int done = t->done; uint32_t status = t->status;
+	t->nwait--;
 	pthread_mutex_unlock(&klock);
 	thread_waits(0, 0);
 	if (b) sched_block_end();
 	if (!done && me && cb_pending(me)) { timeout_left(A2, timed, &ts); RET(E_CB_RETRY); return; }
 	if (!done) { if (A2) WR32(A2, 0); RET(E_WAIT_TIMEOUT); return; }
 	timeout_left(A2, timed, &ts);
-	if (A1) WR32(A1, t->status);
+	if (A1) WR32(A1, status);
 	RET(0);
 }
 static void h_thread_exit_status(Cpu *c) {
