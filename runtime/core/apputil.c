@@ -303,6 +303,49 @@ static void h_firmware_slot_param(Cpu *c) {
 	fprintf(stderr, "    firmware save slot %u metadata read\n", slot);
 	RET(0);
 }
+/* A save's file replaced whole: written beside the old one (".<name>.new"), flushed to the disk, then moved over it. Until
+ * 2026-12-22 the old file was emptied first and written in place, so a crash, a power cut or closing the game in that moment
+ * left neither the old save nor the new. A folder that takes no new file (or a file something else holds open through all the
+ * tries) is written in place, as before, so its own error comes back. 0, or -1 with errno. */
+static int write_all(int fd, const uint8_t *p, size_t n) {
+	while (n) { ssize_t w = write(fd, p, n > (1u << 30) ? 1u << 30 : (unsigned)n); if (w <= 0) { if (!w) errno = ENOSPC; return -1; } p += w; n -= (size_t)w; }
+	return 0;
+}
+static int file_put(const char *path, const uint8_t *p, size_t n) {
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0) return -1;
+	int e = write_all(fd, p, n) || fsync(fd) ? errno : 0;
+	if (close(fd) != 0 && !e) e = errno;
+	if (e) { errno = e; return -1; }
+	return 0;
+}
+static int file_replace(const char *path, const uint8_t *p, size_t n) {
+	const char *slash = strrchr(path, '/'), *name = slash ? slash + 1 : path;
+	char tmp[1100]; snprintf(tmp, sizeof tmp, "%.*s.%s.new", (int)(name - path), path, name);
+	if (file_put(tmp, p, n) == 0) {
+		for (int k = 0; k < 10; k++) { if (rename(tmp, path) == 0) return 0; usleep(20000); }   /* (a virus scanner or a cloud folder's client reading it) */
+	} else if (errno == ENOSPC) { unlink(tmp); errno = ENOSPC; return -1; }   /* (the old one is kept) */
+	int r = file_put(path, p, n), e = errno;
+	unlink(tmp); errno = e;
+	return r;
+}
+/* the file `path` with `size` bytes at `off` in it: the rest is what it held (truncate: nothing), as pwrite would leave it */
+static int save_file_write(const char *path, int truncate, const uint8_t *p, size_t size, uint64_t off) {
+	size_t old = 0; int fd = -1; struct stat sb;
+	if (!truncate) {
+		if ((fd = open(path, O_RDONLY)) >= 0) { if (fstat(fd, &sb) == 0) old = (size_t)sb.st_size; }
+		else if (errno != ENOENT) return -1;   /* (there, but unreadable: not replaced by a file that lost its rest) */
+	}
+	size_t n = size && off + size > old ? (size_t)(off + size) : old;
+	uint8_t *b = calloc(1, n ? n : 1);
+	int e = b ? 0 : ENOMEM;
+	for (size_t at = 0; !e && at < old;) { ssize_t r = pread(fd, b + at, old - at, (off_t)at); if (r <= 0) e = r < 0 ? errno : EIO; else at += (size_t)r; }
+	if (fd >= 0) close(fd);
+	if (!e) { if (size) memcpy(b + off, p, size); if (file_replace(path, b, n)) e = errno ? errno : EIO; }
+	free(b);
+	if (e) { errno = e; return -1; }
+	return 0;
+}
 static int slot_write(uint32_t id, uint32_t param) {   /* param: a guest SceAppUtilSaveDataSlotParam, or 0 to keep the slot's own; stamps the time */
 	uint8_t p[SLOT_PARAM_SIZE];
 	if (param) memcpy(p, G(param), SLOT_PARAM_SIZE); else slot_read(id, p);
@@ -311,9 +354,7 @@ static int slot_write(uint32_t id, uint32_t param) {   /* param: a guest SceAppU
 	memcpy(p + 0x30c, dt, sizeof dt); memset(p + 0x318, 0, 4);
 	char dir[1024]; snprintf(dir, sizeof dir, "%s/savedata0", player_save_root()); mkdir(dir, 0755);
 	char m[1024]; slot_marker(id, m, sizeof m);
-	FILE *f = fopen(m, "wb"); if (!f) return -1;
-	fwrite(p, 1, SLOT_PARAM_SIZE, f); fclose(f);
-	return 0;
+	return file_replace(m, p, SLOT_PARAM_SIZE);
 }
 static void h_save_slot_create(Cpu *c) { RET(slot_write(A0, A1) == 0 ? 0 : 0x80100600u); }   /* (slot id, SceAppUtilSaveDataSlotParam *, mount point) */
 static void h_save_slot_delete(Cpu *c) { char m[1024]; slot_marker(A0, m, sizeof m); RET(unlink(m) == 0 ? 0 : 0x80100641u); }   /* SLOT_NOT_FOUND */
@@ -393,14 +434,13 @@ static void h_save_data_save(Cpu *c) {
 		for (char *q = hp + strlen(dir); *q; q++) if (*q == '\\') *q = '/';
 		for (char *q = hp + strlen(dir) + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(hp, 0755); *q = '/'; }
 		if (mode == 2) { mkdir(hp, 0755); continue; }   /* a directory */
-		int fd = open(hp, O_WRONLY | O_CREAT | (mode == 1 ? O_TRUNC : 0), 0644);
-		if (fd < 0) { if (!fail) fail = errno; fprintf(stderr, "    save %s (mode %u, %u bytes): host open failed: %s\n", path ? (char *)G(path) : "", mode, size, strerror(errno)); continue; }
-		if (buf && size) {
-			gwatch_read_open(buf, size);
-			ssize_t w = pwrite(fd, G(buf), size, (off_t)off);
-			if (w != (ssize_t)size) { int e = w < 0 ? errno : ENOSPC; if (!fail) fail = e; fprintf(stderr, "    save %s: host write failed (%lld of %u bytes): %s\n", path ? (char *)G(path) : "", (long long)w, size, strerror(e)); }
+		if (!buf) size = 0;
+		if (size) gwatch_read_open(buf, size);
+		if (save_file_write(hp, mode == 1, size ? G(buf) : 0, size, off) != 0) {
+			int e = errno; if (!fail) fail = e;
+			fprintf(stderr, "    save %s (mode %u, %u bytes): the host can't write it: %s\n", path ? (char *)G(path) : "", mode, size, strerror(e));
+			continue;
 		}
-		if (close(fd) != 0 && !fail) fail = errno;
 		fprintf(stderr, "    save %s: %u bytes at %llu\n", path ? (char *)G(path) : "", size, (unsigned long long)off);
 	}
 	/* the slot: created or updated, its param replaced when one is given -- not when its data failed (a slot without its
