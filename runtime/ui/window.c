@@ -824,7 +824,7 @@ static void key_script(void) {
 		}
 		if (!strcmp(kind, "wheel")) { if (window_pc_layout() && kbm_on) pc_wheel(1); else item_cursor_wheel(); fprintf(stderr, "    key script: frame %llu: wheel\n", (unsigned long long)display_frames()); p = strchr(p, ';'); if (p) p++; continue; }
 		SDL_Event ev; SDL_zero(ev);
-		ev.type = !strcmp(kind, "up") ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN; ev.key.key = SDL_GetKeyFromName(name); ev.key.down = ev.type == SDL_EVENT_KEY_DOWN;
+		ev.type = !strcmp(kind, "up") ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN; ev.key.key = SDL_GetKeyFromName(name); ev.key.scancode = SDL_GetScancodeFromName(name); /* (nova_menu.c reads it) */ ev.key.down = ev.type == SDL_EVENT_KEY_DOWN;
 		SDL_PushEvent(&ev);
 		fprintf(stderr, "    key script: frame %llu: %s %s\n", (unsigned long long)display_frames(), kind, name);
 		p = strchr(p, ';'); if (p) p++;
