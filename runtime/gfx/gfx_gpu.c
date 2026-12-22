@@ -3513,11 +3513,30 @@ static int composite_mesh(const GfxDraw *d, const PipeEntry *pipe) {
  * with it left out the symbols showed through the paper and the percentage never moved (2026-10-13). A
  * landed copy never marks the target CPU-written: the GPU's stays the one draws use.
  * RECOMP_GPU_READBACK_MAX=pixels (default 32768, 0 = off): the largest target treated this way. */
-typedef struct { TargetEntry *e; GfxTarget t; int kind; uint64_t gen; SDL_GPUTransferBuffer *xb; SDL_GPUFence *fence; uint64_t frame; int pinned; } Readback;   /* frame: gpu_frame_no when enqueued; pinned: the presenting thread holds the fence for a wait outside the lock (gfx_gpu_readbacks_due) */
+typedef struct { TargetEntry *e; GfxTarget t; int kind; uint64_t gen; SDL_GPUTransferBuffer *xb; uint32_t xb_size; SDL_GPUFence *fence; uint64_t frame; int pinned; } Readback;   /* frame: gpu_frame_no when enqueued; pinned: the presenting thread holds the fence for a wait outside the lock (gfx_gpu_readbacks_due) */
 #define MAXREADBACK 16
 static Readback readbacks[MAXREADBACK]; static int nreadbacks;
 static SDL_GPUFence *parked[MAXREADBACK]; static int nparked;   /* fences of pinned readbacks another thread completed: the presenting thread releases them at its present, after its wait */
 static uint32_t n_readbacks;   /* RECOMP_GPU_STATS: this frame's */
+/* The readbacks' transfer buffers are kept and used again. SDL's Vulkan backend gives each transfer buffer its own memory
+ * allocation, and frees the empty allocations of released ones only in a submit that asked for a swapchain image
+ * (VULKAN_Submit's checkEmptyAllocations; gpu_collect's fence wait does not reach it). With the window minimized a new
+ * buffer per readback therefore grew the game by the size of every read-back target every frame: 1 MB for one 512x512
+ * target, 1 GB in 16 s, in a co-op quest (2026-12-22). A handful of sizes is in use at a time; the least recently
+ * returned one goes when the pool is full. The caller holds the renderer's lock, as for the readbacks themselves. */
+static struct { SDL_GPUTransferBuffer *xb; uint32_t size; } rb_pool[MAXREADBACK]; static int n_rb_pool;
+static SDL_GPUTransferBuffer *rb_buffer_get(uint32_t size) {
+	for (int i = n_rb_pool - 1; i >= 0; i--) if (rb_pool[i].size == size) {
+		SDL_GPUTransferBuffer *xb = rb_pool[i].xb; n_rb_pool--;
+		memmove(&rb_pool[i], &rb_pool[i + 1], (size_t)(n_rb_pool - i) * sizeof rb_pool[0]); return xb;
+	}
+	SDL_GPUTransferBufferCreateInfo xci = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = size };
+	return SDL_CreateGPUTransferBuffer(gpu(), &xci);
+}
+static void rb_buffer_put(SDL_GPUTransferBuffer *xb, uint32_t size) {   /* (its readback's fence has signaled, or nothing was submitted) */
+	if (n_rb_pool == MAXREADBACK) { SDL_ReleaseGPUTransferBuffer(gpu(), rb_pool[0].xb); n_rb_pool--; memmove(&rb_pool[0], &rb_pool[1], (size_t)n_rb_pool * sizeof rb_pool[0]); }
+	rb_pool[n_rb_pool].xb = xb; rb_pool[n_rb_pool++].size = size;
+}
 static void readback_complete(Readback *r) {
 	{ uint64_t t0 = us_now(); SDL_WaitForGPUFences(gpu(), true, &r->fence, 1); t_readback_wait += us_now() - t0; n_readback_waits++; }
 	if (r->pinned) { if (nparked < MAXREADBACK) parked[nparked++] = r->fence; }   /* (never freed under a lock-free waiter; at most MAXREADBACK can be pinned between presents) */
@@ -3535,7 +3554,7 @@ static void readback_complete(Readback *r) {
 		else texels_to_floats(r->kind, map, f, npx);
 		SDL_UnmapGPUTransferBuffer(gpu(), r->xb);
 	}
-	SDL_ReleaseGPUTransferBuffer(gpu(), r->xb);
+	rb_buffer_put(r->xb, r->xb_size);
 	if (map) {
 		if (!raw) { gwatch_write_begin(r->t.data, gbytes); gfx_encode_target_f32(&r->t, f); gwatch_write_end(r->t.data, gbytes); }
 		textures_invalidate(r->t.data, r->t.data + gbytes);
@@ -3666,8 +3685,7 @@ static void readback_enqueue(TargetEntry *e) {
 	readbacks_complete(e->addr, e->addr + 1);   /* an older copy of this one first */
 	if (nreadbacks == MAXREADBACK) readbacks_complete(0, ~0u);
 	uint32_t n = kind_bytes(e->kind) * e->width * e->height;
-	SDL_GPUTransferBufferCreateInfo xci = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = n };
-	SDL_GPUTransferBuffer *xb = SDL_CreateGPUTransferBuffer(gpu(), &xci);
+	SDL_GPUTransferBuffer *xb = rb_buffer_get(n);
 	if (!xb) return;
 	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(gpu());
 	SDL_GPUTexture *down = e->color;
@@ -3681,9 +3699,9 @@ static void readback_enqueue(TargetEntry *e) {
 	SDL_DownloadFromGPUTexture(cp, &src, &dst);
 	SDL_EndGPUCopyPass(cp);
 	Readback *r = &readbacks[nreadbacks++]; r->frame = gpu_frame_no; r->pinned = 0;   /* (the slot may hold a compacted-away entry's flag) */
-	r->e = e; r->t = target_entry_as_gfx(e); r->kind = e->kind; r->gen = e->gen; r->xb = xb;
+	r->e = e; r->t = target_entry_as_gfx(e); r->kind = e->kind; r->gen = e->gen; r->xb = xb; r->xb_size = n;
 	r->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-	if (!r->fence) { SDL_ReleaseGPUTransferBuffer(gpu(), xb); nreadbacks--; return; }
+	if (!r->fence) { rb_buffer_put(xb, n); nreadbacks--; return; }
 	n_readbacks++;
 }
 void gfx_gpu_guest_writing(uint32_t addr, uint32_t len) {
