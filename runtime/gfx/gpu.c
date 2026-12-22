@@ -22,6 +22,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
+#include <time.h>
 #include "hle.h"
 
 static int log_gpu(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_LOG_GPU"); v = e && *e == '1'; } return v; }
@@ -233,7 +235,11 @@ static void kick_writes(uint32_t recs, uint32_t n) {
 		else fprintf(stderr, "gpu kick: write record %#x %#x %#x not understood\n", ctl, RD32(r + 4), RD32(r + 8));
 	}
 }
-static void signal_bump(void) { __atomic_add_fetch(&signal_counter, 1, __ATOMIC_SEQ_CST); }
+static pthread_mutex_t signal_m = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t signal_cv = PTHREAD_COND_INITIALIZER; static int signal_sleepers;
+static void signal_bump(void) {
+	__atomic_add_fetch(&signal_counter, 1, __ATOMIC_SEQ_CST);
+	if (__atomic_load_n(&signal_sleepers, __ATOMIC_SEQ_CST)) { pthread_mutex_lock(&signal_m); pthread_cond_broadcast(&signal_cv); pthread_mutex_unlock(&signal_m); }
+}
 static void kick(Bridge *b) {
 	uint32_t na = RD32(b->in + 0x104), nb = RD32(b->in + 0x108);
 	kick_writes(b->in + 0x140, na < 32 ? na : 32);
@@ -258,7 +264,7 @@ static void kick(Bridge *b) {
  * when in[0x90] is set (+0x84 the record, +0x90 the flag) */
 static void transfer_submit(Bridge *b) {
 	if (RD32(b->in + 0x90)) kick_writes(b->in + 0x84, 1);
-	__atomic_add_fetch(&signal_counter, 1, __ATOMIC_SEQ_CST);
+	signal_bump();
 }
 
 static int bridge(Bridge *b) {
@@ -338,10 +344,34 @@ static void h_open(Cpu *c) { RET(1); }      /* PVRSRVOpen: the services connecti
 static void h_release(Cpu *c) { RET(0); }   /* PVRSRVRelease */
 /* sceGpuSignalWait(uint32 *last seen, timeout): the kernel sleeps while *last seen == its completion counter,
  * then stores the counter. The host's work completes at the kick, except a scene's notification held back for its
- * visibility counts (kick): those the wait completes first, waiting for the GPU as the console's would */
+ * visibility counts (kick): those the wait completes first, waiting for the GPU as the console's would.
+ * It sleeps here too, up to 2 ms at a time (then Sony's loop asks again): returning at once, the wait was a loop of
+ * calls for as long as the scene took to come -- Phantasy Star Nova's render callback thread made ~22,000 a frame, a
+ * whole fast core of a handheld that the game's other threads then waited for. RECOMP_GPU_SIGNAL_SLEEP=0|1: on by default
+ * on Android only */
+static int signal_sleep(void) {
+	static int v = -1;
+	if (v < 0) { const char *e = getenv("RECOMP_GPU_SIGNAL_SLEEP");
+#ifdef __ANDROID__
+		v = !(e && *e == '0');
+#else
+		v = e && *e == '1';
+#endif
+	}
+	return v;
+}
+int sched_block_begin(void); void sched_block_end(void);   /* (kernel.c: no run slot meanwhile, RECOMP_SCHED) */
 static void h_signal_wait(Cpu *c) {
 	extern void gfx_vis_settle(void); gfx_vis_settle();
 	extern void gxm_finish_poll(void); gxm_finish_poll();   /* (a Finish under way: its words checked again, gxm_sony.c) */
+	if (A0 && signal_sleep() && RD32(A0) == __atomic_load_n(&signal_counter, __ATOMIC_SEQ_CST)) {
+		const uint32_t seen = RD32(A0); int b = sched_block_begin();
+		struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_nsec += 2000000; if (ts.tv_nsec >= 1000000000) { ts.tv_nsec -= 1000000000; ts.tv_sec++; }
+		pthread_mutex_lock(&signal_m); __atomic_add_fetch(&signal_sleepers, 1, __ATOMIC_SEQ_CST);
+		while (__atomic_load_n(&signal_counter, __ATOMIC_SEQ_CST) == seen && !pthread_cond_timedwait(&signal_cv, &signal_m, &ts)) ;
+		__atomic_sub_fetch(&signal_sleepers, 1, __ATOMIC_SEQ_CST); pthread_mutex_unlock(&signal_m);
+		if (b) sched_block_end();
+	}
 	if (A0) WR32(A0, __atomic_load_n(&signal_counter, __ATOMIC_SEQ_CST));
 	RET(0);
 }
