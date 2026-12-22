@@ -1,6 +1,6 @@
 # mp-host-quest up to accepting the guest (11500); no scripted input after it: played by hand. Partner: mp-guest-late.
 description = "mp-host-quest up to the party, then played by hand"
-fixture = "base-2026-11-22"
+fixture = "mp-host-lv50-2026-12-22"
 save_row = 1
 expect_slot = 1
 end = 46000

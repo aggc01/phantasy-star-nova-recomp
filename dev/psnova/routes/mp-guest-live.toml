@@ -1,6 +1,6 @@
 # mp-guest-quest up to the request to join the party (8500); no scripted input after it: played by hand.
 description = "mp-guest-quest up to the request to join, then played by hand"
-fixture = "mp-guest-id-2026-12-15"
+fixture = "mp-guest-lv50-2026-12-22"
 save_row = 1
 expect_slot = 1
 end = 42000
