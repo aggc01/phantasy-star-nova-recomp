@@ -87,7 +87,7 @@ typedef struct Voice {
 	float bq[5][2][2];
 	uint64_t at9_waited, at9_decoded;   /* RECOMP_NGS_AT9_LOG: output samples spent waiting for data, source samples decoded */
 } Voice;
-typedef struct { uint32_t src, dst, input; float vol[2][2]; int active; } Patch;
+typedef struct { uint32_t src, dst, input; float vol[2][2]; int active; uint32_t gen; } Patch;
 #define ENV_ID 0x5ce3   /* the envelope module's parameter block id (voice_stages, below) */
 static int stages_off(void); static int stage_module(const Voice *v, uint32_t id);
 
@@ -231,7 +231,10 @@ static void reverb_run(Reverb *r, const ReverbSet *s, const float *in, float *ou
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static Voice voices[512];
 static int nvoices;
-static Patch patches[1024];
+#ifndef MAX_PATCHES
+#define MAX_PATCHES 1024   /* at once */
+#endif
+static Patch patches[MAX_PATCHES];
 static int npatches;
 static uint32_t granularity = 512, sample_rate = 48000;
 static int logged;
@@ -370,15 +373,27 @@ static void h_rack_voice(Cpu *c) { uint32_t n = RD32(A0); WR32(A2, A1 < n ? RD32
 /* ---- patches: (SceNgsPatchSetupInfo*: source voice, output index, sub index, destination, input index, *patch) */
 static void h_patch_create(Cpu *c) {
 	pthread_mutex_lock(&lock);
-	Patch *p = &patches[npatches < 1024 ? npatches++ : 1023];
+	/* a removed patch's place is used again; its handle holds how many times, so an old handle names nothing. Until
+	 * 2026-12-22 each took a new place, and past 1024 all shared the last one: every load makes some, so after many loads
+	 * each new sound cut the one before off its output. */
+	int k = 0; while (k < npatches && patches[k].active) k++;
+	if (k == MAX_PATCHES) {
+		pthread_mutex_unlock(&lock);
+		static int said; if (!said++) fprintf(stderr, "    ngs: all %d patches are in use: no more until one is removed\n", MAX_PATCHES);
+		if (A1) WR32(A1, 0);
+		RET(0x804a0001u); return;   /* (SCE_NGS_ERROR) */
+	}
+	if (k == npatches) npatches++; else patches[k].gen = (patches[k].gen + 1) % 0x40000;
+	Patch *p = &patches[k];
+	const uint32_t handle = 0x60000000u + p->gen * MAX_PATCHES + (uint32_t)k;
 	p->src = RD32(A0); p->dst = RD32(A0 + 12); p->input = RD32(A0 + 16);
 	p->vol[0][0] = p->vol[1][1] = 1; p->vol[0][1] = p->vol[1][0] = 0; p->active = 1;
 	pthread_mutex_unlock(&lock);
 	dump_setup();
 	if (dump_log) { Voice *s = voice_of(p->src), *d = voice_of(p->dst); fprintf(dump_log, "upd %llu patch %d: v %d def %u -> v %d def %u input %u\n", (unsigned long long)updates, (int)(p - patches), s ? VIDX(s) : -1, s ? s->def : 0, d ? VIDX(d) : -1, d ? d->def : 0, p->input); fflush(dump_log); }
-	WR32(A1, 0x60000000u + (uint32_t)(p - patches)); RET(0);
+	WR32(A1, handle); RET(0);
 }
-static Patch *patch_of(uint32_t h) { uint32_t i = h - 0x60000000u; return i < (uint32_t)npatches ? &patches[i] : 0; }
+static Patch *patch_of(uint32_t h) { uint32_t i = h - 0x60000000u, k = i % MAX_PATCHES; return h >= 0x60000000u && k < (uint32_t)npatches && patches[k].gen == i / MAX_PATCHES ? &patches[k] : 0; }
 static void h_patch_remove(Cpu *c) { Patch *p = patch_of(A0); if (p) p->active = 0; RET(0); }
 static void h_patch_volumes(Cpu *c) {   /* (patch, SceNgsVolumeMatrix*: float m[2][2]) */
 	Patch *p = patch_of(A0);
