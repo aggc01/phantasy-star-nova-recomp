@@ -2763,8 +2763,17 @@ static int same_region_read(const GfxTexture *tex) {
  * centred native-width frame). Its shape is then the game's own, in native pixels. A draw falling back to the software path
  * keeps the stretch. Off at the native aspect. */
 static volatile uint32_t presented_ring[4], presented_n;
+static int hud_draws(void); static int frame_flat;
 static int scene_hud;               /* this scene's target has been presented: its 2D draws are the HUD */
 static int hud_mode_cur = 2;        /* 0 stretch, 1 16:9, 2 edges: settings "hud_layout", read at each present */
+/* settings "hud_size" (0.5..1, RECOMP_HUD_SIZE; 1 the game's own): the panels along the screen's edges drawn that much
+ * smaller, each towards its own edge or corner (hud_layout); what sits in the middle, markers over characters, wide message
+ * boxes and menus keep their size. Not above 1: a game's side panels can already fill the screen's height (Nova's do) */
+static float hud_size_cur = 1;
+static int frame_still;             /* no 3D world in the last frames (flat_next_frame): a title or a menu over a still keeps its size */
+static float hud_size(void) { return frame_still ? 1.0f : hud_size_cur; }
+static int hud_moves(void) { return hud_draws() && !frame_flat && (hud_size() < 1 || (hud_mode_cur && window_aspect_widen() >= 1.01f)); }   /* the HUD's draws are looked for and laid out */
+int gfx_gpu_hud_moves(void) { return hud_moves(); }
 /* ---- flat frames on a wider aspect ratio (RECOMP_ASPECT_FLAT_2D=1, a game's RUN_ENV): a frame with no 3D world has
  * nothing to show at the sides -- a title screen, a menu over a still, a movie. Drawn into the k-times wider target
  * as usual, its 2D is stretched k times; shown at the native shape (window_frame_flat: the window pillarboxes it, black
@@ -2786,11 +2795,13 @@ static void flat_note_scene(void) {   /* gfx_gpu_end_scene */
 	scene_ndraws = 0;
 }
 static void flat_next_frame(void) {   /* gfx_gpu_present, after this frame went to the window */
-	if (!flat_on() || window_aspect_widen() < 1.01f) { frame_flat = 0; frame_world = 0; frame_noworld = 0; return; }
+	const int wide = window_aspect_widen() >= 1.01f;
+	if (!flat_on() || (!wide && hud_size_cur >= 1)) { frame_flat = 0; frame_still = 0; frame_world = 0; frame_noworld = 0; return; }
 	{ const uint32_t m = __atomic_load_n(&movie_pictures, __ATOMIC_RELAXED); if (m != movie_seen) { movie_seen = m; movie_ago = 0; } else if (movie_ago < 1000) movie_ago++; }
-	if (frame_world) { frame_noworld = 0; frame_flat = 0; }
-	else if (movie_ago < 15) { frame_flat = 1; frame_noworld = 6; }
-	else if (++frame_noworld >= 6) frame_flat = 1;
+	if (frame_world) { frame_noworld = 0; frame_still = 0; }
+	else if (movie_ago < 15) { frame_still = 1; frame_noworld = 6; }
+	else if (++frame_noworld >= 6) frame_still = 1;
+	frame_flat = wide && frame_still;
 	frame_world = 0;
 }
 int gfx_gpu_frame_flat(void) { return frame_flat; }
@@ -2812,6 +2823,7 @@ static void hud_note_present(uint32_t base) {
 mode:;
 	char b[16]; settings_str("hud_layout", "edges", b, sizeof b);
 	hud_mode_cur = !strcmp(b, "stretch") ? 0 : !strcmp(b, "16:9") ? 1 : 2;
+	{ const char *e = getenv("RECOMP_HUD_SIZE"); const float z = e && *e ? (float)atof(e) : (float)settings_float("hud_size", 1.0); hud_size_cur = z >= 0.995f || !(z > 0) ? 1.0f : z < 0.5f ? 0.5f : z; }
 	const char *uf = getenv("RECOMP_UI_FILTER"); char f[16];
 	if (!uf) { const char *d = getenv("RECOMP_UI_FILTER_DEFAULT"); settings_str("ui_filter", d ? d : "smooth", f, sizeof f); uf = f; }
 	ui_sharp_cur = !strcmp(uf, "sharp") || !strcmp(uf, "nearest");
@@ -2861,7 +2873,7 @@ static void hud_parked(const GfxDraw *d, float b[6]) {
 	if (parked && r[0] <= r[1]) memcpy(b, r, sizeof r);
 }
 static int hud_classify(const GfxDraw *d, float out[4]) {   /* 1: a HUD draw, its NDC extent in out */
-	if (window_aspect_widen() < 1.01f || !hud_mode_cur || !hud_draws() || frame_flat) return 0;
+	if (!hud_moves()) return 0;
 	uint64_t t0 = us_now(); float b[6];
 	/* (with flat frames on, a strip running off one side of the screen -- Nova's loading banner slides in from the left, its
 	 * bar -1.5..1.02 and its text -0.5..1.02 -- is HUD too, so both parts go together; a strip over both sides stays a backdrop) */
@@ -2884,7 +2896,7 @@ static int hud_classify(const GfxDraw *d, float out[4]) {   /* 1: a HUD draw, it
  * scissor) nothing beyond what was the screen's edge. 2 and the hole: a draw of a window; 0 not */
 static int hud_win; static float hud_win_b[4];
 static int hud_window(const GfxDraw *d, float out[4]) {
-	if (!hud_windows() || window_aspect_widen() < 1.01f || !hud_mode_cur || !hud_draws() || frame_flat) return 0;
+	if (!hud_windows() || !hud_moves()) return 0;
 	if (d->depth_func == 7) { hud_win = 0; return 0; }
 	float b[6];
 	if (!gfx_draw_clip_bounds(d, 16, b) || !(b[4] > 0.999f && b[5] < 1.001f)) return 0;
@@ -4797,10 +4809,11 @@ static char fm_tag[320];   /* RECOMP_GPU_FENCE_TRACE: the tag of the next fence 
  * group about the centre keeps the centre (the crosshair's ticks); any other keeps its own centre -- objective markers
  * are drawn where the game projects their target (with the widened camera), so they stay on it. 16:9: the edge groups
  * close in to a centred 16:9 frame (their anchor the centre), the rest as in edges. */
-/* the HUD groups of the last finished frame as they land on screen (NDC x0 x1 y0 y1 in the wide picture, their anchor,
- * k): window.c's mouse-to-touch maps a click on one back to where the game has it (the Subpalette at the right edge) */
+/* the HUD groups of the last finished frame as they land on screen (NDC x0 x1 y0 y1 in the wide picture, then the scale and
+ * offset of x and of y that put them there): window.c's mouse-to-touch maps a click on one back to where the game has it
+ * (the Subpalette at the right edge) */
 #define HUD_TOUCH_MAX 64
-static float hud_touch_w[HUD_TOUCH_MAX][6], hud_touch_r[HUD_TOUCH_MAX][6]; static int hud_touch_nw, hud_touch_nr;
+static float hud_touch_w[HUD_TOUCH_MAX][8], hud_touch_r[HUD_TOUCH_MAX][8]; static int hud_touch_nw, hud_touch_nr;
 static uint64_t hud_touch_frame = 1, hud_touch_gen_w;
 static pthread_mutex_t hud_touch_mx = PTHREAD_MUTEX_INITIALIZER;
 static void hud_touch_present(void) {   /* gfx_gpu_present: this frame's groups become the ones a touch reads */
@@ -4809,22 +4822,22 @@ static void hud_touch_present(void) {   /* gfx_gpu_present: this frame's groups 
 	hud_touch_frame++;
 	pthread_mutex_unlock(&hud_touch_mx);
 }
-int gfx_gpu_hud_touch_map(float xw, float yw, float *xn) {   /* 1: (xw, yw), NDC of the wide picture, is on a HUD group; *xn where the game has it */
+int gfx_gpu_hud_touch_map(float xw, float yw, float *xn, float *yn) {   /* 1: (xw, yw), NDC of the wide picture, is on a HUD group; *xn, *yn where the game has it */
 	int hit = 0;
 	pthread_mutex_lock(&hud_touch_mx);
 	for (int i = hud_touch_nr - 1; i >= 0 && !hit; i--) {   /* (the last drawn is on top) */
 		const float *t = hud_touch_r[i];
-		if (xw >= t[0] && xw <= t[1] && yw >= t[2] && yw <= t[3]) { *xn = t[4] + (xw - t[4]) * t[5]; hit = 1; }
+		if (xw >= t[0] && xw <= t[1] && yw >= t[2] && yw <= t[3]) { *xn = (xw - t[5]) / t[4]; *yn = (yw - t[7]) / t[6]; hit = 1; }
 	}
 	pthread_mutex_unlock(&hud_touch_mx);
 	return hit;
 }
-int gfx_gpu_hud_touch_unmap(float xn, float yn, float *xw) {   /* the reverse, for a label over a HUD group: (xn, yn), NDC as the game has it; 1: *xw where the wide picture shows it */
+int gfx_gpu_hud_touch_unmap(float xn, float yn, float *xw, float *yw) {   /* the reverse, for a label over a HUD group: (xn, yn), NDC as the game has it; 1: *xw, *yw where the wide picture shows it */
 	int hit = 0;
 	pthread_mutex_lock(&hud_touch_mx);
 	for (int i = hud_touch_nr - 1; i >= 0 && !hit; i--) {
-		const float *t = hud_touch_r[i], x = t[4] + (xn - t[4]) / t[5];
-		if (x >= t[0] && x <= t[1] && yn >= t[2] && yn <= t[3]) { *xw = x; hit = 1; }
+		const float *t = hud_touch_r[i], x = xn * t[4] + t[5], y = yn * t[6] + t[7];
+		if (x >= t[0] && x <= t[1] && y >= t[2] && y <= t[3]) { *xw = x; *yw = y; hit = 1; }
 	}
 	pthread_mutex_unlock(&hud_touch_mx);
 	return hit;
@@ -4845,10 +4858,10 @@ static float hud_menu_area(void) { static float v = -1; if (v < 0) { const char 
 static float hud_marker_h(void) { static float v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_MARKER_H"); v = e && *e ? (float)atof(e) : 0; } return v; }
 static void hud_menu_present(void) { hud_menu_prev = hud_menu_cur; hud_menu_cur = 0; }
 static void hud_layout(void) {
-	const float k = window_aspect_widen();
+	const float z = hud_size(), k = hud_mode_cur && window_aspect_widen() >= 1.01f ? window_aspect_widen() : 1.0f;
 	int idx[256], n = 0;
 	for (int i = 0; i < batch.n && n < 256; i++) if (batch.d[i].hud) idx[n++] = i;
-	if (!n || k < 1.01f) return;
+	if (!n || (k < 1.01f && z >= 1)) return;
 	int par[256]; float g[256][4];
 	for (int a = 0; a < n; a++) {   /* containment: the largest earlier draw holding 60% of this one's box -- a panel's contents
 		 * come after it; what was drawn before is behind it (Uncharted's main-menu labels under a dialog, which went with it) */
@@ -4899,23 +4912,66 @@ static void hud_layout(void) {
 		const float cx = 0.5f * (g[a][0] + g[a][1]), w = g[a][1] - g[a][0];
 		anc[a] = menu ? 0.0f : marker[a] ? cx : edge[a] ? (hud_mode_cur == 1 ? 0.0f : (float)edge[a]) : (fabsf(cx) < 0.15f && w < 0.5f) ? 0.0f : cx;
 	}
+	/* hud_size: a panel at an edge shrinks towards it. Its edge up or down: the screen's top or bottom when it reaches the
+	 * outer 6%, or a neighbour's over or under it at the same side (the party's bars over your own; Nova's Subpalette, under
+	 * the radar and over the buttons, goes with the buttons); else it shrinks about its own middle */
+	int small[256] = {0}; float ay[256];
+	if (z < 1 && !menu) {
+		int vert[256] = {0};
+		for (int a = 0; a < n; a++) if (par[a] == a) {
+			vert[a] = g[a][2] < -0.88f && g[a][3] < 0.5f ? -1 : g[a][3] > 0.88f && g[a][2] > -0.5f ? 1 : 0;
+			small[a] = !marker[a] && g[a][1] - g[a][0] < 1.2f && (edge[a] || vert[a]);
+		}
+		for (int v = -1; v <= 1; v += 2) for (int pass = 0, changed = 1; changed && pass < 16; pass++) {
+			changed = 0;
+			for (int a = 0; a < n; a++) if (par[a] == a && small[a] && !vert[a]) for (int c = 0; c < n; c++) if (par[c] == c && small[c] && vert[c] == v && edge[c] == edge[a]) {
+				const float *A = g[a], *C = g[c], gy = fmaxf(A[2], C[2]) - fminf(A[3], C[3]), ox = fminf(A[1], C[1]) - fmaxf(A[0], C[0]);
+				if (gy > -0.04f && gy < 0.12f && ox > 0.5f * fminf(A[1] - A[0], C[1] - C[0])) { vert[a] = v; changed = 1; break; }
+			}
+		}
+		for (int a = 0; a < n; a++) if (par[a] == a) ay[a] = vert[a] ? (float)vert[a] : 0.5f * (g[a][2] + g[a][3]);
+	}
+	float mx[256], bx[256], my[256], by[256];   /* per group root: where NDC (x, y) lands: x * mx + bx, y * my + by */
+	for (int a = 0; a < n; a++) if (par[a] == a) {
+		mx[a] = 1.0f / k; bx[a] = anc[a] * (1.0f - 1.0f / k); my[a] = 1; by[a] = 0;
+		if (small[a]) {
+			const float ex = edge[a] ? edge[a] * mx[a] + bx[a] : 0.5f * (g[a][0] + g[a][1]) * mx[a] + bx[a];   /* (the edge where the layout above put it: in the 16:9 frame, the frame's) */
+			mx[a] *= z; bx[a] = ex + (bx[a] - ex) * z; my[a] = z; by[a] = ay[a] * (1 - z);
+		}
+	}
 	{	static int log = -1; if (log < 0) { const char *e = getenv("RECOMP_HUD_LOG"); log = e ? atoi(e) : 0; }
 		if (log >= 2) for (int a = 0; a < n; a++) if (par[a] == a) {   /* RECOMP_HUD_LOG=2: the groups */
 			int m = 0; for (int x = 0; x < n; x++) m += par[x] == a;
-			fprintf(stderr, "    hud group %d: %d draws, x %.3f..%.3f y %.3f..%.3f, edge %d, anchor %.3f%s%s\n", a, m, g[a][0], g[a][1], g[a][2], g[a][3], edge[a], anc[a], menu ? " (menu)" : "", marker[a] ? " (marker)" : "");
+			fprintf(stderr, "    hud group %d: %d draws, x %.3f..%.3f y %.3f..%.3f, edge %d, anchor %.3f%s%s", a, m, g[a][0], g[a][1], g[a][2], g[a][3], edge[a], anc[a], menu ? " (menu)" : "", marker[a] ? " (marker)" : "");
+			if (small[a]) fprintf(stderr, " (size %.2f towards y %.3f)\n", z, ay[a]); else fprintf(stderr, "\n");
 		}
 	}
 	if (scene_hud) {   /* the groups as they land, for a touch on them (gfx_gpu_hud_touch_map) */
 		pthread_mutex_lock(&hud_touch_mx);
 		if (hud_touch_gen_w != hud_touch_frame) { hud_touch_gen_w = hud_touch_frame; hud_touch_nw = 0; }
 		for (int a = 0; a < n && hud_touch_nw < HUD_TOUCH_MAX; a++) if (par[a] == a) {
-			float *t = hud_touch_w[hud_touch_nw++]; const float A = anc[a];
-			t[0] = A + (g[a][0] - A) / k; t[1] = A + (g[a][1] - A) / k; t[2] = g[a][2]; t[3] = g[a][3]; t[4] = A; t[5] = k;
+			float *t = hud_touch_w[hud_touch_nw++];
+			t[0] = g[a][0] * mx[a] + bx[a]; t[1] = g[a][1] * mx[a] + bx[a]; t[2] = g[a][2] * my[a] + by[a]; t[3] = g[a][3] * my[a] + by[a]; t[4] = mx[a]; t[5] = bx[a]; t[6] = my[a]; t[7] = by[a];
 		}
 		pthread_mutex_unlock(&hud_touch_mx);
 	}
 	for (int a = 0; a < n; a++) {
-		SDL_GPUViewport *vp = &batch.d[idx[a]].vp; const float A = anc[par[a]];
+		const int p = par[a]; SDL_GPUViewport *vp = &batch.d[idx[a]].vp; const float A = anc[p];
+		if (small[p]) {   /* NDC (x, y) lands at (x * mx + bx, y * my + by); the scissor goes along, but for a side at the screen's edge */
+			const SDL_GPUViewport o = *vp; SDL_Rect *sc = &batch.d[idx[a]].sc;
+			vp->w = o.w * mx[p]; vp->x = o.x + 0.5f * o.w * (1 + bx[p]) - 0.5f * vp->w;
+			vp->h = o.h * my[p]; vp->y = o.y + 0.5f * o.h * (1 - by[p]) - 0.5f * vp->h;
+			const float sx = vp->w / o.w, sy = vp->h / o.h; const int all = batch.d[idx[a]].hud == 2;   /* (a window's mask ends where the game's screen did: every side goes along) */
+			float x0 = (float)sc->x, x1 = x0 + (float)sc->w, y0 = (float)sc->y, y1 = y0 + (float)sc->h;
+			if (all || x0 > o.x + 1) x0 = vp->x + (x0 - o.x) * sx;
+			if (all || x1 < o.x + o.w - 1) x1 = vp->x + (x1 - o.x) * sx;
+			if (all || y0 > o.y + 1) y0 = vp->y + (y0 - o.y) * sy;
+			if (all || y1 < o.y + o.h - 1) y1 = vp->y + (y1 - o.y) * sy;
+			const int l = (int)floorf(fmaxf(x0, 0)), t = (int)floorf(fmaxf(y0, 0));
+			*sc = (SDL_Rect){ l, t, (int)fmaxf(0, ceilf(x1) - (float)l), (int)fmaxf(0, ceilf(y1) - (float)t) };
+			n_hud_draws++; continue;
+		}
+		if (k < 1.01f) continue;
 		vp->x += 0.5f * (A + 1.0f) * vp->w * (1.0f - 1.0f / k); vp->w /= k;   /* NDC A lands where it did; everything about it 1/k as wide */
 		if (batch.d[idx[a]].hud == 2) {   /* a window's draw (hud_window): its mask ends where the game's screen did */
 			SDL_Rect *sc = &batch.d[idx[a]].sc; const int x0 = (int)floorf(vp->x), x1 = (int)ceilf(vp->x + vp->w), e = sc->x + sc->w;

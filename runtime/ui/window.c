@@ -669,10 +669,11 @@ static int mouse_to_touch(float mx, float my, int clamp, int *tx, int *ty) {
 	if (!clamp && (u < 0 || u >= 1 || v < 0 || v >= 1)) return 0;
 	u = u < 0 ? 0 : u > 0.9999f ? 0.9999f : u; v = v < 0 ? 0 : v > 0.9999f ? 0.9999f : v;
 	float px = sx + u * sw, py = sy + v * sh;   /* a point in the 960x544 screen, inside the visible crop */
-	if (!pic_flat && window_aspect_widen() > 1.01f) {   /* a wide frame: a HUD element sits at its own shape (gfx_gpu.c hud_layout) -- the point on it, where the game has it */
-		extern int gfx_gpu_hud_touch_map(float xw, float yw, float *xn);
-		float xn; if (gfx_gpu_hud_touch_map(px / 480.f - 1.f, 1.f - py / 272.f, &xn)) px = (xn + 1.f) * 480.f;
-		px = px < 0 ? 0 : px > 959.99f ? 959.99f : px;
+	extern int gfx_gpu_hud_moves(void);
+	if (!pic_flat && gfx_gpu_hud_moves()) {   /* a wide frame, or a smaller HUD: a HUD element sits where gfx_gpu.c hud_layout put it -- the point on it, where the game has it */
+		extern int gfx_gpu_hud_touch_map(float xw, float yw, float *xn, float *yn);
+		float xn, yn; if (gfx_gpu_hud_touch_map(px / 480.f - 1.f, 1.f - py / 272.f, &xn, &yn)) { px = (xn + 1.f) * 480.f; py = (1.f - yn) * 272.f; }
+		px = px < 0 ? 0 : px > 959.99f ? 959.99f : px; py = py < 0 ? 0 : py > 543.99f ? 543.99f : py;
 	}
 	*tx = (int)(px * 2.f); *ty = (int)(py * 2.f);
 	return 1;
@@ -692,8 +693,8 @@ static void touch_to_point(int tx, int ty, float *x, float *y) {
  * in use and the game takes a tap there now (window_slot_pos) -- not in its menus or story scenes. 0: nothing to draw */
 int window_pad_family(void);
 static void slot_to_point(int tx, int ty, float *x, float *y) {   /* a slot's place in the window: where the wide picture draws its HUD group (mouse_to_touch's reverse) */
-	extern int gfx_gpu_hud_touch_unmap(float xn, float yn, float *xw);
-	float xw; if (pic_widen() > 1.01f && gfx_gpu_hud_touch_unmap(tx / 960.f - 1.f, 1.f - ty / 544.f, &xw)) tx = (int)lroundf((xw + 1.f) * 960.f);
+	extern int gfx_gpu_hud_touch_unmap(float xn, float yn, float *xw, float *yw); extern int gfx_gpu_hud_moves(void);
+	float xw, yw; if (!pic_flat && gfx_gpu_hud_moves() && gfx_gpu_hud_touch_unmap(tx / 960.f - 1.f, 1.f - ty / 544.f, &xw, &yw)) { tx = (int)lroundf((xw + 1.f) * 960.f); ty = (int)lroundf((1.f - yw) * 544.f); }
 	touch_to_point(tx, ty, x, y);
 }
 int window_slot_label(int slot, float *x, float *y, const char **name) {

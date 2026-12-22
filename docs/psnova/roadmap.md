@@ -30,7 +30,10 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 
 ## Done, in the next version
 
+- **E2.** HUD size, on F10 > Display ([widescreen.md](widescreen.md)).
 - **E3.** Field of view, on F10 > the game's page ([widescreen.md](widescreen.md)).
+- **E4.** More detail at a distance: nothing to turn up was found. The engine can swap in simpler models far away, but the
+  maps don't use it.
 
 ## Known problems being worked on
 
@@ -42,8 +45,6 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 
 ## Next
 
-- **E2. HUD size**, built on the widescreen HUD split.
-- **E4. More detail at a distance.**
 - Controls: controller button rebinding, the "Cursor" controller layout, Start / Select pictures for Xbox, button
   marks inside tutorial text, Nintendo button pictures.
 - Add-ons: a list of what each add-on adds.

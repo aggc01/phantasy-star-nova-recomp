@@ -17,6 +17,13 @@ view from top to bottom. Nothing is stretched.
 default) is the game's own. The game's own zooms, such as aiming over the shoulder, work on top of it. Story scenes keep
 the view they were made for. For one run, set `RECOMP_FOV`.
 
+## HUD size (F10 > Display)
+
+**HUD size** draws the panels along the screen's edges smaller, each towards its own corner: 1.00× (the default) is the
+game's own size, 0.50× half of it. Menus, message boxes, names over characters and what sits in the middle keep their
+size, and taps and clicks on the item slots follow the smaller picture. It doesn't go above 1.00×: the column on the
+right already fills the height of the screen. For one run, set `RECOMP_HUD_SIZE`.
+
 ## What stays 16:9
 
 The title screen, menus over a still picture (such as the planet map), movies and black transitions keep their 16:9

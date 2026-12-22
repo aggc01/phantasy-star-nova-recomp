@@ -16,7 +16,7 @@ static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 /* the game's own options: only ever in its own file (what each game's menu shows under its name: its hooks' options,
  * its server; first-launch hints are per game) -- every other key is the player's, the same in every game */
 static int game_key(const char *key) {
-	static const char *const own[] = {"fov", "view_distance", "scenery_detail", "character_detail", "private_server", "net_redirect",
+	static const char *const own[] = {"fov", "hud_size", "view_distance", "scenery_detail", "character_detail", "private_server", "net_redirect",
 	                                  "menu_hint_shown", "controller_layout", "language", "confirm_button", NULL};   /* language: io.c host_lang (a game's own text overlays) */
 	for (int i = 0; own[i]; i++) if (!strcmp(own[i], key)) return 1;
 	return 0;

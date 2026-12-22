@@ -4,7 +4,7 @@
  *    ProjectNativ/Nativ/settings.ini, beside the launcher's own files (RECOMP_SETTINGS_SHARED=path another; "" none).
  *    The launcher's Settings page edits it, and every game's menu.
  *  - the game's own, in the directory it runs from (vitarecomp run: dump/decrypted/<title>/recomp/settings.ini --
- *    the player's, never committed): its own options (game_key in settings.c: fov, view_distance, scenery_detail,
+ *    the player's, never committed): its own options (game_key in settings.c: fov, hud_size, view_distance, scenery_detail,
  *    character_detail, private_server, net_redirect, menu_hint_shown), and any shared key it overrides.
  * A key reads from the game's file first, then the shared one, then its consumer's default. Setting a shared key
  * (any game's menu) writes the shared file and drops the game's override of it; a save merges with the file as it
@@ -32,6 +32,8 @@
  *   aspect_ratio  window.c    native | 21:9 | 32:9 | window   a wider view, for games with a camera hook (RECOMP_ASPECT_HOOK=1; hooks.c aspect_widen)
  *   hud_layout    gfx_gpu.c   edges | 16:9 | stretch (default edges)   with a wider view: the 2D elements at their own shape, anchored
  *                             to the screen edge of their third or all to the centre (a 16:9 frame), or stretched to the width; read at each present
+ *   hud_size      gfx_gpu.c   0.5..1 (default 1, the game's own): the HUD's panels along the screen's edges drawn that much smaller, each
+ *                             towards its own corner, for a game that offers it (RECOMP_GAME_OPTIONS=hud_size; RECOMP_HUD_SIZE wins); read at each present
  *   graphics_preset presets.c low | medium | high | veryhigh   the last preset picked in the menu (the settings themselves stay
  *                             the truth: the menu shows the preset they match, else Custom; presets.h)
  *   graphics_autopick presets.c pending | done   the first-start auto-pick (presets.h): absent with no render_scale and no

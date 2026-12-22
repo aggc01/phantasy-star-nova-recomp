@@ -443,6 +443,11 @@ static void page_display(void) {
 		if (gl::choice(names, 3, &v)) { settings_set_str("hud_layout", ids[v]); settings_save(); }
 		ImGui::EndDisabled();
 	}
+	if (game_option("hud_size")) {
+		gl::row("HUD size", "The panels along the screen's edges, drawn smaller towards their own corner. Menus, message boxes and what sits in the middle keep their size. 1.00\xc3\x97 is the game's own.");
+		static float z = -1; if (z < 0) z = (float)settings_float("hud_size", 1.0);
+		ImGui::SetNextItemWidth(-FLT_MIN); if (gl::slider("##hudsize", &z, 0.5f, 1.0f, "%.2f\xc3\x97")) { settings_set_float("hud_size", z); settings_save(); }
+	}
 	gl::row("Menu size", "The size of this menu and the overlay's cards and messages. Automatic follows the window.");
 	{	static const float ks[3] = {0.85f, 1.0f, 1.2f}; static const char *const names[3] = {"Small##ms", "Automatic##ms", "Large##ms"};
 		const float k = (float)settings_float("menu_size", 1.0); int v = k < 0.95f ? 0 : k > 1.05f ? 2 : 1;
