@@ -19,6 +19,8 @@ Checks `runtime/core/kernel.c`, the thread manager, against the firmware's seman
   - timeouts returning `SCE_KERNEL_ERROR_WAIT_TIMEOUT` with the remaining time written back;
   - deletion waking waiters with `WAIT_DELETE`.
 - **Threads:** info, priority, exit status and thread event handlers.
+- **Many threads:** three times as many as the table holds, one after another: a deleted thread's place, stack and TLS
+  block are used again, its uid is not, and a waiter on a thread deleted under it still gets its status.
 - **Reader-writer locks:** recursive reads, writer preference, and the order an unlock grants in.
 - **Message pipes:** ASAP and FULL transfers, sender order, and `WAIT_CANCEL` from Cancel.
 - **Callbacks:** one notified while its owner sleeps in `WaitSemaCB`, `DelayThreadCB` or `WaitThreadEndCB` runs on the
