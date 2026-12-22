@@ -1,7 +1,7 @@
 /* From PSNova PC Overhaul by caesarnothere (GPL-2.0; third_party/psnova-pc-overhaul/src/PCSG00351/nova_menu.c, commit 94e0fa5),
  * built into the game as its mouse in menus (controls phase 8, notes/controls-upgrade.md): the game's hooks are
  * PREHOOKS in pack.toml (pcmenu.c) instead of text inserted into the generated code. Unchanged otherwise, but for
- * the story confirm in nova_menu_pad (issue 22). */
+ * the story confirm in nova_menu_pad (issue 22) and nova_menu_stick_picker (issue 21). */
 #include "nova_menu.h"
 #include "nova_actions.h"
 #include "nova_layout.h"
@@ -301,6 +301,7 @@ static bool control_drag;
 // have there. The left button held on the empty screen turns it: the drag's
 // motion becomes the right stick for as long as the mouse moves.
 static atomic_uint_fast64_t view_seen;
+static atomic_uint_fast64_t picker_seen;  // the colour editor (issue 21: nova_menu_stick_picker)
 static struct {
     bool active;
     float last_x, last_y, dx, dy;
@@ -2639,6 +2640,11 @@ void nova_menu_axes(uint8_t axes[4])
             axes[2 + i] = (uint8_t)(push[i] > 0.0f ? 127.0f + push[i] : 128.0f + push[i]);
 }
 
+int nova_menu_stick_picker(void)
+{
+    return seen_within(&picker_seen, EVENT_WINDOW);
+}
+
 void nova_menu_pad(uint32_t *buttons)
 {
     pthread_mutex_lock(&menu_lock);
@@ -2752,6 +2758,17 @@ void nova_menu_pad(uint32_t *buttons)
             view = nova_layout_has_cast(parts[p], "Cast_Camera") && nova_layout_has_cast(parts[p], "Cast_Button_Select");
     }
     atomic_store_explicit(&view_seen, view ? frame : 0, memory_order_release);
+    // The colour editor of Edit Character (Main Color, Sub Colors, ...): one part holds the colour square, whose
+    // L cursor (Cast_HandSign) the game moves with the left stick, and the slider beside it (Cast_KnobHandSign),
+    // which steps with the D-pad (issue 21).
+    bool picker = false;
+    if (enabled() && !nova_world_active()) {
+        uint32_t parts[512];
+        const unsigned count = nova_layout_shown_parts(parts, 512);
+        for (unsigned p = 0; p < count && !picker; ++p)
+            picker = nova_layout_has_cast(parts[p], "Cast_HandSign") && nova_layout_has_cast(parts[p], "Cast_KnobHandSign");
+    }
+    atomic_store_explicit(&picker_seen, picker ? frame : 0, memory_order_release);
     // A click holds its button for a few frames: the screens step on their own tick, which may
     // not read every input frame.
     if (help_bar.press) {

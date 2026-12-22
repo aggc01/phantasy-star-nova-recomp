@@ -257,6 +257,10 @@ int (*window_game_target_locked)(void); int (*window_game_weapons)(unsigned); in
  * (window_game_world_active); the adapters' presses join the pad (window_game_pad). NULL: a game without them. */
 union SDL_Event; int (*window_game_menu_event)(const SDL_Event *, int, int); int (*window_game_touch_pass)(const SDL_Event *);
 void (*window_game_pad)(uint32_t *, uint8_t *); int (*window_game_world_active)(void);
+/* a game's menu that reads the left stick (Phantasy Star Nova's colour editor: its cursor on the stick, a slider on the
+ * D-pad): there the PC layout leaves the Move keys to the stick, and the arrows stay the D-pad. NULL: none. */
+int (*window_game_stick_menu)(void);
+static int kb_find(SDL_Keycode k);
 static unsigned pc_weapons;                   /* the weapon actions held (bit 0-3: front Square, front Triangle, back Square, back Triangle) */
 static uint32_t pc_bits;                      /* Vita buttons the PC layout holds now (menus' D-pad, L, R, ...; L for lock-on) */
 static volatile uint64_t pc_circle_until, pc_pulse_until; static volatile uint32_t pc_pulse_bit; static volatile int pc_stick_pulse;   /* (ns) */
@@ -296,6 +300,7 @@ static int pc_down(SDL_Keycode k) {
 	case PCA_WHEEL: if (window_wheel_request && !wheel_busy()) window_wheel_request(); return pc_hold(k, 0, -2);
 	default: return 0;   /* (Items / Equipment / Story / Status: the menus with the mouse open them, pcmenu.c) */
 	}
+	if (window_game_stick_menu && window_game_stick_menu()) { const int b = kb_find(k); if (b >= KB_MOVE_UP && b <= KB_MOVE_RIGHT) return 0; }   /* (the bound keys move the stick) */
 	switch (k) {   /* menus and scenes */
 	case SDLK_W: case SDLK_UP: return pc_hold(k, UP, -1);
 	case SDLK_S: case SDLK_DOWN: return pc_hold(k, DOWN, -1);
