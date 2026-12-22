@@ -4458,7 +4458,7 @@ static SDL_GPUTexture *ui_twin(TexEntry *e, const GfxTexture *t) {
 	twin_collect();
 	const uint64_t key = twin_key(e, f);
 	for (int i = 0; i < ntwins; i++) if (twins[i].key == key) { twins[i].used = ++twin_clock; if (twins[i].tex) n_twins_hit++; return twins[i].tex; }
-	if (uiscale_pending(key)) return 0;
+	if (uiscale_pending(key) || (twin_up.px && twin_up.key == key)) return 0;   /* (being made, or made and going up a part a frame: a big one was made twice) */
 	static uint64_t dec_frame, dec_us;   /* decoding for the workers: at most ~1.5 ms a frame (a screen of new name labels waits a few frames) */
 	if (dec_frame != gpu_frame_no) { dec_frame = gpu_frame_no; dec_us = 0; }
 	if (dec_us > 1500) return 0;
@@ -4511,7 +4511,7 @@ static void bind_unit(const GfxTexture *tex, int unit, SDL_GPUTextureSamplerBind
 	}
 	t_bind += us_now() - tb0;
 	SDL_GPUTexture *dummy = dummy_texture();
-	b->texture = src_target ? src_target->color : te ? te->tex : dummy ? dummy : (scene_entry ? scene_entry->color : 0);
+	b->texture = src_target && src_target->color ? src_target->color : te && te->tex ? te->tex : dummy ? dummy : (scene_entry ? scene_entry->color : 0);
 	if ((src_target || (te && te->view_src)) && unit >= 0 && unit < 16) {
 		*scaled_units |= 1u << unit;
 		if (stage[0] == 'f') { unit_sx[unit] = src_target ? src_target->sx : te->sx; unit_sy[unit] = src_target ? src_target->sy : te->sy; }
@@ -7033,6 +7033,7 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
 			if (x->addr == base && x->color && x->width == pitch && x->height == height && x->type == 0 && (x->kind == TK_U8 || x->kind == TK_U8S) && (!e || x->gen > e->gen)) e = x;
 		}
 		if (e) e->used = ++target_clock; else e = get_target(&t);
+		if (!e) goto no_target;   /* (no memory for one: this frame from guest memory, below) */
 		static const char *dump = (const char *)1; if (dump == (const char *)1) dump = getenv("RECOMP_GPU_DUMP_PRESENT");
 		static int shots = -1; if (shots < 0) shots = getenv("RECOMP_SHOT") != 0;
 		if (dump && e->color && (e->kind == TK_U8 || e->kind == TK_U8S) && (!shots || gfx_soft_shot_due())) {   /* (what the GPU drew last: a replay may have restored guest memory over it since); with RECOMP_SHOT, on the shot frames, "%u" in the path the frame */   /* RECOMP_GPU_DUMP_PRESENT=path: the frame at the render scale (guest memory and RECOMP_SHOT hold it at 1x), overwritten each present */
@@ -7078,6 +7079,7 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
 		} else if (!window_active() && !gfx_soft_shot_due() && format == 0 && present_nosync()) { /* RECOMP_GPU_PRESENT_NOSYNC=1, headless: the frame stays on the GPU, as it does with a window (see present_nosync); window_present below is a no-op without a window */ }
 		else { sync_why = "(present)"; target_sync_for_cpu(e); }   /* guest memory must hold what the GPU rendered before anything reads it below */
 	}
+no_target:
 	if (hitch_log()) {   /* this frame's first-use work and waits, for display.c's hitch line; then the counters start the next frame (RECOMP_GPU_STATS, if also on, zeroed them above already: run one or the other) */
 		GfxGpuFrameCosts c = { .draws = __atomic_load_n(&n_gpu_draws, __ATOMIC_RELAXED), .fallback = __atomic_load_n(&n_fallback, __ATOMIC_RELAXED), .shaders = n_shader_builds, .pipes = n_pipe_builds, .tex_uploads = n_tex_uploads, .tex_new = n_tex_new,
 			.tgt_downloads = n_tgt_downloads, .readback_waits = n_readback_waits, .ring_waits = n_ring_waits, .flushes = n_batch_cmd,
