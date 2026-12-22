@@ -811,6 +811,10 @@ static void page_controls(void) {
 			int v = !strcmp(cur, "classic");
 			if (gl::choice(names, 2, &v)) { settings_set_str("kb_layout", ids[v]); settings_save(); }
 		}
+		if (window_wheel_request) {   /* (Phantasy Star Nova: packs/PCSG00351/wheel.c reads it as the wheel opens) */
+			gl::row("Pause while the weapon wheel is open", "Playing alone, the game waits while you choose a weapon set. Off: it runs on. Co-op never pauses.");
+			bool on = settings_int("wheel_pause", 1) != 0; if (gl::toggle("wp", &on)) { settings_set_int("wheel_pause", on ? 1 : 0); settings_save(); }
+		}
 		if (window_ext_offered) {   /* (Phantasy Star Nova: its PS TV buttons; packs/PCSG00351/hooks.c psn_cursor_pad, window.c window_ext_buttons) */
 			gl::row("Controller layout", "Recommended: hold LB for the item palette -- Y, B, A, X, the D-pad and the stick clicks use its slots (hold to charge); RB with LB held turns its page. The left stick click switches the radar. In menus LB and RB are L and R. Classic: LB and RB hold the touch cursor, the left stick click moves the item cursor. Vita TV: the game's own layout for a PlayStation TV: LB shows and steps the item cursor, RB uses the item under it, the left stick click switches the radar. In every layout the right stick click switches the view.");
 			static const char *const ids[3] = {"recommended", "classic", "vitatv"}, *const names[3] = {"Recommended##pl", "Classic##pl", "Vita TV##pl"};

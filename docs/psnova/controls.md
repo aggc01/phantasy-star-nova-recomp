@@ -73,7 +73,7 @@ F10 > Controls > Confirm button chooses whether Cross or Circle confirms in menu
 | Choose a weapon set | the weapon wheel (or the D-pad, as on the Vita) |
 | Touch a menu | the mouse, or the keys and buttons as on the Vita |
 
-The game pauses while the weapon wheel is open when you play alone, and runs on in co-op. To keep it running alone too, set `wheel_pause = 0` in settings.ini.
+The game pauses while the weapon wheel is open when you play alone, and runs on in co-op. To keep it running alone too, turn off F10 > Controls > Pause while the weapon wheel is open.
 
 ## Credits
 
