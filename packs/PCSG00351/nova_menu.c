@@ -1,7 +1,7 @@
 /* From PSNova PC Overhaul by caesarnothere (GPL-2.0; third_party/psnova-pc-overhaul/src/PCSG00351/nova_menu.c, commit 94e0fa5),
  * built into the game as its mouse in menus (controls phase 8, notes/controls-upgrade.md): the game's hooks are
  * PREHOOKS in pack.toml (pcmenu.c) instead of text inserted into the generated code. Unchanged otherwise, but for
- * the story confirm in nova_menu_pad (issue 22) and nova_menu_stick_picker (issue 21). */
+ * the story confirm in nova_menu_pad and the story's choices (`talk`, issue 22), and nova_menu_stick_picker (issue 21). */
 #include "nova_menu.h"
 #include "nova_actions.h"
 #include "nova_layout.h"
@@ -110,6 +110,27 @@ static struct {
     bool requested;
     uint64_t pending_cross;
 } advance;
+// The story's choice window (UIMessageSelectWindow, vtable 0x8241aca0; its tick is 0x8191408e): the answers under a
+// story line, which its box's own adapter does not know (issue 22). A click takes the answer under the pointer: the
+// D-pad moves the window's focus there, then the confirm button. `ticks` counts the box's ticks, the rate at which
+// the window reads the pad, so a press and its release are both seen at any frame rate.
+enum {
+    UI_OBJECTS = 0x82493f60u,  // the manager of the UI objects: a list at +4 (next, previous, object), its count at +8
+    TALK_TYPE = 0x8241aca0u,
+    TALK_LIMIT = 5,
+    TALK_HOLD = 6,      // ticks a press waits for its effect
+    TALK_RELEASE = 2,   // ticks between two presses
+    TALK_LIFE = 90,     // ticks a click may take before it is dropped
+};
+static atomic_uint_fast64_t talk_seen;  // it is on show (opening, asking or closing)
+static struct {
+    uint32_t object;
+    uint32_t box;       // the story box whose ticks count, and its last frame
+    uint64_t frame;
+    uint32_t ticks, request_tick, press_tick;
+    int requested, focus;
+    uint32_t press;     // the button held now
+} talk = {.requested = -1};
 // Settings-style lists share one stock base class (list vtable +0x08 = 0x815f2711).
 // Subclasses keep the base row vector, focus and input contract. Where each row sits comes
 // from the live layout tree: the list's layout group is +0x94, its row slots +0x1ec..+0x1f0,
@@ -439,6 +460,8 @@ void nova_menu_cancel(void)
     tutorial.focus = 0;
     advance.requested = false;
     advance.pending_cross = 0;
+    talk.requested = -1;
+    talk.press = 0;
     key_wait.requested = false;
     options.requested = -1;
     pthread_mutex_unlock(&menu_lock);
@@ -1059,7 +1082,19 @@ int nova_menu_event(const SDL_Event *event, int x, int y)
         if (click) {
             menu.click_owned = true;
             consumed = true;
-            advance.requested = true;
+            if (seen_within(&talk_seen, EVENT_WINDOW)) {
+                // It asks: the answer under the pointer, and nothing for a click beside them.
+                const struct Target *answer = hit_target(fx, fy, TARGET_CHOICE, TARGET_CHOICE);
+                if (answer && talk.requested < 0) {
+                    talk.requested = answer->index;
+                    talk.request_tick = talk.ticks;
+                }
+                if (menu_log())
+                    fprintf(stderr, "nova-talk click frame=%" PRIu64 " answer=%d\n", display_frames(),
+                            answer ? answer->index : -1);
+            } else {
+                advance.requested = true;
+            }
         }
     } else if (live_advance) {
         // In the field the left button is the weapon's, unless the line waits for the player: then a click
@@ -1299,6 +1334,87 @@ static bool dialogue_type(uint32_t object, enum AdvanceScreen *screen)
     return true;
 }
 
+// The choice window on show, or 0. Runs in the box's tick, inside the game's own walk of this list.
+static uint32_t find_talk(void)
+{
+    const uint32_t manager = RD32(UI_OBJECTS);
+    const uint32_t head = manager ? RD32(manager + 4u) : 0;
+    if (!head || RD32(manager + 8u) > 512u)
+        return 0;
+    uint32_t node = RD32(head);
+    for (unsigned i = 0; i < 512 && node && node != head; ++i, node = RD32(node)) {
+        const uint32_t object = RD32(node + 8u);
+        // +0x20: 2 opening, 3 asking, 4 closing; it stays in the list after that (5) for the next question.
+        if (object && RD32(object) == TALK_TYPE && RD32(object + 0x20u) - 2u <= 2u)
+            return object;
+    }
+    return 0;
+}
+
+// It takes an answer now: 0x81913d0e reads the pad while +0x68, the answer, is -1 and +0xf0 is set.
+static bool talk_ready(void)
+{
+    const uint32_t count = talk.object && RD32(talk.object) == TALK_TYPE ? RD32(talk.object + 0x60u) : 0;
+    return count >= 1u && count <= TALK_LIMIT && RD32(talk.object + 0x20u) == 3u && RD32(talk.object + 0x64u) < count &&
+           RD32(talk.object + 0x68u) == 0xffffffffu && RD8(talk.object + 0xf0u);
+}
+
+// Caller holds menu_lock.
+static void talk_tick(uint32_t box, uint64_t frame)
+{
+    if (box != talk.box && frame - talk.frame <= 2)
+        return;  // (two boxes on show: one of them counts the ticks)
+    talk.box = box;
+    talk.frame = frame;
+    const uint32_t object = find_talk();
+    if (object != talk.object || !object) {
+        if (menu_log() && object != talk.object)
+            fprintf(stderr, "nova-talk frame=%" PRIu64 " object=%08" PRIx32 " count=%u\n", frame, object,
+                    object ? RD32(object + 0x60u) : 0u);
+        talk.requested = -1;
+        talk.press = 0;
+    }
+    talk.object = object;
+    ++talk.ticks;
+    atomic_store_explicit(&talk_seen, object ? frame : 0, memory_order_release);
+    const bool ready = object && talk_ready() && !overlay_is_open() && !overlay_dialog_active();
+    if (!ready || talk.ticks - talk.request_tick > TALK_LIFE)
+        talk.requested = -1;
+    if (talk.requested < 0) {
+        talk.press = 0;
+        return;
+    }
+    const int focus = (int)RD32(object + 0x64u), count = (int)RD32(object + 0x60u);
+    const uint32_t since = talk.ticks - talk.press_tick;
+    if (talk.press) {
+        if (focus == talk.focus && since < TALK_HOLD)
+            return;
+        talk.press = 0;
+        talk.press_tick = talk.ticks;
+    } else if (since >= TALK_RELEASE) {
+        const int down = (talk.requested - focus + count) % count;  // (the focus wraps at both ends)
+        talk.press = !down ? nova_menu_confirm_button() : down <= count - down ? MENU_DOWN : MENU_UP;
+        talk.focus = focus;
+        talk.press_tick = talk.ticks;
+        if (menu_log())
+            fprintf(stderr, "nova-talk press frame=%" PRIu64 " focus=%d wanted=%d buttons=%04" PRIx32 "\n", frame, focus,
+                    talk.requested, talk.press);
+    }
+}
+
+// Each answer's bar: the row parts at +0x38, in order.
+static void talk_targets(void)
+{
+    if (!talk_ready())
+        return;
+    const int count = (int)RD32(talk.object + 0x60u);
+    for (int i = 0; i < count; ++i) {
+        NovaRect bar;
+        if (nova_layout_cast_placed(RD32(talk.object + 0x38u + 4u * (uint32_t)i), "Cast_SelectionItemBase1", &bar))
+            add_target(TARGET_CHOICE, i, &bar);
+    }
+}
+
 void nova_dialogue_tick(Cpu *cpu)
 {
     const uint32_t object = cpu->r[0];
@@ -1310,6 +1426,9 @@ void nova_dialogue_tick(Cpu *cpu)
     const uint64_t frame = display_frames();
     pthread_mutex_lock(&menu_lock);
     log_advance(object, screen, "event");
+    talk_tick(object, frame);
+    if (talk.requested >= 0)
+        advance.requested = false;
     if (advance.object != object || !recently_seen(&advance_seen)) {
         advance.requested = false;
         advance.pending_cross = 0;
@@ -2656,6 +2775,8 @@ void nova_menu_pad(uint32_t *buttons)
     // a click could not answer a dialogue choice (issue 22).
     if (advance.pending_cross && recently_seen(&advance_seen) && frame - advance.pending_cross <= 1)
         *buttons |= nova_menu_confirm_button();
+    if (talk.press && recently_seen(&talk_seen))
+        *buttons |= talk.press;
     pick_prompt();
     const bool live_prompt = enabled() && prompt_ready();
     atomic_store_explicit(&prompt_seen, live_prompt ? frame : 0, memory_order_release);
@@ -2817,6 +2938,8 @@ void nova_menu_pad(uint32_t *buttons)
         memset(&help, 0, sizeof help);
     if (recently_seen(&advance_seen))
         advance_targets();
+    if (recently_seen(&advance_seen) && recently_seen(&talk_seen))
+        talk_targets();
     if (recently_seen(&menu_seen))
         menu_targets();
     // The game's touch: closed world, no window of an adapter, no scene script, no other screen adapter but

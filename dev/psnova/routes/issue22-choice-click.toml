@@ -1,0 +1,24 @@
+# Issue 22: the first dialogue choice of a new game ("How are you feeling?": "Great!" / "Where am I?"), Confirm on Circle.
+# A click moves the talk on (6060), one beside the answers does nothing (6200), one on the second answer takes it (6260):
+# the next line is "Don't worry, I'll explain everything." (shot 6450). Before the fix a click took the highlighted one.
+description = "issue 22: a click takes the answer under the pointer (the second: 'Don't worry, I'll explain everything.')"
+fixture = "newgame-saved-2026-12-16"
+save_row = 0
+expect_slot = 0
+end = 6950
+shots = [5900, 5950, 6000, 6050, 6100, 6150, 6200, 6250, 6300, 6350, 6400, 6450, 6500, 6550, 6600, 6650, 6700, 6750, 6800, 6850, 6900, 6950]
+gfx = "gpu"
+clock = "real"
+buttons = ["1300-1340:8", "1700-1740:8", "2000-2015:2000", "2300-2315:2000"]
+sticks = []
+
+[settings]
+input_mode = "kbm"
+kb_layout = "pc"
+confirm_button = "circle"
+[env]
+RECOMP_KEY_SCRIPT = "6000:move:0.31,0.31;6060:click:0.3,0.3;6200:click:0.3,0.3;6260:click:0.5,0.535;6460:click:0.3,0.3;6660:click:0.3,0.3"
+NOVA_PC_MENU_LOG = "1"
+NOVA_PC_INPUT_LOG = "1"
+NOVA_PC_MENU_TEST = "1"
+
