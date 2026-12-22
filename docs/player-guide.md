@@ -141,6 +141,7 @@ has a menu with that game's own options. Some worth knowing:
 
 - **Render scale**: draws the game at up to six times the Vita's resolution.
 - **Aspect ratio**: native, 21:9, 32:9 or your window's shape. The HUD keeps its own shape on wide screens.
+  Phantasy Star Nova also has 4:3, in F10 → Display.
 - **Frame rate**: 30 or 60. 60 is experimental: parts of a game timed in fixed 1/30 second steps can run fast.
   Phantasy Star Nova sets it in F10 → Display, and also offers 120, 144, 165, 240 and Unlimited, at the game's
   normal speed. You only see the difference on a screen that refreshes that fast, and high render scales need a

@@ -13,6 +13,8 @@
 
 uint32_t game_addr(const char *name);   /* a guest address this build of the game names in GAME_ADDRS; 0: none */
 double aspect_widen(void);              /* the horizontal widening for the aspect ratio setting (1 = native) */
+double aspect_heighten(void);           /* and how much taller, for 4:3 (1 = native): only once the game's hook says it can ... */
+void aspect_heighten_supported(void);   /* ... with this, before the game starts */
 double fov_scale(double fov);           /* a vertical fov (radians) under the fov setting; 0: leave it */
 void widen_aspect_reg(Cpu *c, int reg); /* a register holding 960/544, widened by aspect_widen() */
 void recomp_ihook_frame_dt(Cpu *c, int reg);

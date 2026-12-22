@@ -1660,11 +1660,11 @@ int gfx_gpu_render_scale_max(void) { return RSCALE_MAX; }
  * k-times wider view into the same guest frame) the x scale is rscale * k rounded up, so the extra view
  * gets its own pixels instead of being squeezed -- every target, depth surface, view, viewport, scissor
  * and copy below is RSX wide and RSY high; the texel-addressed shader paths (target views, snap_fetch)
- * take both factors. 1 and rscale at the native aspect. */
-static int rscale_x = 1;
+ * take both factors. 1 and rscale at the native aspect. A taller view (window_aspect_heighten: 4:3) does the same down: rscale_y. */
+static int rscale_x = 1, rscale_y = 1;
 #define RSX(v) ((uint32_t)(v) * (uint32_t)rscale_x)
-#define RSY(v) ((uint32_t)(v) * (uint32_t)rscale)
-#define SCALED (rscale > 1 || rscale_x > 1)
+#define RSY(v) ((uint32_t)(v) * (uint32_t)rscale_y)
+#define SCALED (rscale > 1 || rscale_x > 1 || rscale_y > 1)
 /* ---- a target's own resolution (RECOMP_TARGET_SCALE, a game's RUN_ENV: "<w>x<h>:<factor>[,...]"): a render target of that
  * guest size draws at <factor> times the render scale, rounded to whole texels a guest pixel -- a game that renders its
  * world below the screen's resolution (Uncharted: 720x408, composited onto its 960x544 frame) gets the world at the
@@ -1704,10 +1704,10 @@ static int target_native(uint32_t w, uint32_t h) {
 }
 static void target_scale(uint32_t w, uint32_t h, uint8_t *sx, uint8_t *sy) {
 	tscale_init();
-	if (target_native(w, h)) { int x = (rscale_x + rscale / 2) / rscale; *sx = (uint8_t)(x < 1 ? 1 : x); *sy = 1; return; }
-	int x = rscale_x, y = rscale;
+	if (target_native(w, h)) { const int x = (rscale_x + rscale / 2) / rscale, y = (rscale_y + rscale / 2) / rscale; *sx = (uint8_t)(x < 1 ? 1 : x); *sy = (uint8_t)(y < 1 ? 1 : y); return; }
+	int x = rscale_x, y = rscale_y;
 	if (ntscale > 0 && settings_int("full_res_world", 1)) for (int k = 0; k < ntscale; k++) if (tscale[k].w == w && tscale[k].h == h) {   /* (settings "full_res_world" 0: the game's own resolution; read at each scene: a change applies at once -- targets at the other scale are new entries, the old ones age out) */
-		int a = (int)((float)rscale_x * tscale[k].f + 0.5f), b = (int)((float)rscale * tscale[k].f + 0.5f);
+		int a = (int)((float)rscale_x * tscale[k].f + 0.5f), b = (int)((float)rscale_y * tscale[k].f + 0.5f);
 		if (a > x) x = a; if (b > y) y = b; break;
 	}
 	*sx = (uint8_t)(x > 8 ? 8 : x); *sy = (uint8_t)(y > 8 ? 8 : y);   /* (8: a 2048-wide target within Metal's 16384 texels) */
@@ -1718,11 +1718,15 @@ static int any_scaled(void) { tscale_init(); return SCALED || ntscale > 0; }
 #define TSCALED(e) ((e)->sx > 1 || (e)->sy > 1)
 static int scene_sx = 1, scene_sy = 1;   /* the current scene's target's scale (gfx_gpu_begin_scene) */
 float window_aspect_widen(void);   /* window.c (gfxreplay.c: 1, replays render at the captured aspect) */
-static int want_rscale_x(int n) {
-	float k = window_aspect_widen(), xf = (float)n * k;
+float window_aspect_heighten(void);   /* how much taller, for 4:3 (never with a wider one) */
+static int aspect_off(void) { return window_aspect_widen() >= 1.01f || window_aspect_heighten() >= 1.01f; }   /* the picture isn't the game's own shape */
+static int want_rscale(int n, float k) {
+	float xf = (float)n * k;
 	int x = (int)xf; if ((float)x < xf * 0.97f) x++;   /* rounded up, unless within 3%: 32:9 at 2x is 4.03 -- 5 drew 24% more pixels on every wide target for a 0.7% narrower picture (at 1x, 2.01 drew 3x) */
 	return x < n ? n : x > 8 ? (8 > n ? 8 : n) : x;   /* 8: a 2048-wide target stays within Metal's 16384 */
 }
+static int want_rscale_x(int n) { return want_rscale(n, window_aspect_widen()); }
+static int want_rscale_y(int n) { return want_rscale(n, window_aspect_heighten()); }
 /* RECOMP_GPU_PRESENT_NOSYNC=1 (headless measurement): a presented frame is NOT downloaded to guest memory
  * at present when nothing reads it there. With a window the frame goes to the swapchain from its GPU
  * texture and guest memory keeps the frame before it (gfx_gpu_present); headless, nothing shows the
@@ -1748,8 +1752,8 @@ static void render_scale_init(void) {
 	const char *e = getenv("RECOMP_RENDER_SCALE"); int n = e && *e ? atoi(e) : settings_int("render_scale", 1);   /* the environment over the game's settings.ini (empty: unset) */
 	if (n < 1) n = 1; if (n > RSCALE_MAX) n = RSCALE_MAX;
 	if (getenv("RECOMP_GFX_CHECK")) n = 1;
-	rscale = n; rscale_x = want_rscale_x(n); metrics_set_render_scale(n);
-	if (n > 1 || rscale_x > 1) fprintf(stderr, "gpu: render scale %dx (%dx horizontally)\n", n, rscale_x);
+	rscale = n; rscale_x = want_rscale_x(n); rscale_y = want_rscale_y(n); metrics_set_render_scale(n);
+	if (SCALED) fprintf(stderr, "gpu: render scale %dx (%dx horizontally, %dx vertically)\n", n, rscale_x, rscale_y);
 }
 /* F2 (window.c): the next scale, 1 -> 2 -> ... -> RSCALE_MAX -> 1, applied after the frame being presented (gfx_gpu_present) */
 void gfx_gpu_render_scale_cycle(void) {
@@ -1835,8 +1839,8 @@ static int fsr_render_scale(void) { static int v = -1; if (v < 0) { const char *
 static int fsr_on(void);
 static int fsr_upscaling(void) { return fsr_on() && fsr_forward && fsr_render_scale() > 0 && fsr_render_scale() < rscale; }
 static void fsr_lo_scale(uint8_t *sx, uint8_t *sy) {   /* the internal scale, its across in proportion to the render scale's (a widened aspect's rscale_x) */
-	const int i = fsr_render_scale(), x = (rscale_x * i + rscale / 2) / rscale;
-	*sx = (uint8_t)(x < 1 ? 1 : x); *sy = (uint8_t)i;
+	const int i = fsr_render_scale(), x = (rscale_x * i + rscale / 2) / rscale, y = (rscale_y * i + rscale / 2) / rscale;
+	*sx = (uint8_t)(x < 1 ? 1 : x); *sy = (uint8_t)(y < 1 ? 1 : y);
 }
 static TargetEntry *get_target_at(const GfxTarget *t, uint8_t sx, uint8_t sy);
 static TargetEntry *get_target(const GfxTarget *t) {
@@ -2772,7 +2776,7 @@ static int hud_mode_cur = 2;        /* 0 stretch, 1 16:9, 2 edges: settings "hud
 static float hud_size_cur = 1;
 static int frame_still;             /* no 3D world in the last frames (flat_next_frame): a title or a menu over a still keeps its size */
 static float hud_size(void) { return frame_still ? 1.0f : hud_size_cur; }
-static int hud_moves(void) { return hud_draws() && !frame_flat && (hud_size() < 1 || (hud_mode_cur && window_aspect_widen() >= 1.01f)); }   /* the HUD's draws are looked for and laid out */
+static int hud_moves(void) { return hud_draws() && !frame_flat && (hud_size() < 1 || (hud_mode_cur && aspect_off())); }   /* the HUD's draws are looked for and laid out */
 int gfx_gpu_hud_moves(void) { return hud_moves(); }
 /* ---- flat frames on a wider aspect ratio (RECOMP_ASPECT_FLAT_2D=1, a game's RUN_ENV): a frame with no 3D world has
  * nothing to show at the sides -- a title screen, a menu over a still, a movie. Drawn into the k-times wider target
@@ -2795,7 +2799,7 @@ static void flat_note_scene(void) {   /* gfx_gpu_end_scene */
 	scene_ndraws = 0;
 }
 static void flat_next_frame(void) {   /* gfx_gpu_present, after this frame went to the window */
-	const int wide = window_aspect_widen() >= 1.01f;
+	const int wide = aspect_off();
 	if (!flat_on() || (!wide && hud_size_cur >= 1)) { frame_flat = 0; frame_still = 0; frame_world = 0; frame_noworld = 0; return; }
 	{ const uint32_t m = __atomic_load_n(&movie_pictures, __ATOMIC_RELAXED); if (m != movie_seen) { movie_seen = m; movie_ago = 0; } else if (movie_ago < 1000) movie_ago++; }
 	if (frame_world) { frame_noworld = 0; frame_still = 0; }
@@ -2880,7 +2884,7 @@ static int hud_classify(const GfxDraw *d, float out[4]) {   /* 1: a HUD draw, it
 	const int ok = gfx_draw_clip_bounds(d, 16, b);
 	if (ok && hud_windows() && b[4] > 0.999f && b[5] < 1.001f) hud_parked(d, b);
 	const int slide = ok && flat_on() && ((b[0] < -1.1f && b[1] < 1.1f) || (b[1] > 1.1f && b[0] > -1.1f));
-	int hud = ok && (hud_draws() == 2 || (b[4] > 0.999f && b[5] < 1.001f)) && (b[1] - b[0] < 1.8f || slide) && b[3] - b[2] < 1.8f;   /* (full height: a backdrop, see above) */
+	int hud = ok && (hud_draws() == 2 || (b[4] > 0.999f && b[5] < 1.001f)) && (b[1] - b[0] < 1.8f || slide || (hud_mode_cur && window_aspect_heighten() >= 1.01f)) && b[3] - b[2] < 1.8f;   /* (full height: a backdrop, see above) */
 	t_hud += us_now() - t0;
 	static int log = -1; if (log < 0) log = getenv("RECOMP_HUD_LOG") != 0;
 	if (log) fprintf(stderr, "    hud: vprog %#x %u verts %s x %.3f..%.3f y %.3f..%.3f w %.3f..%.3f\n", d->vprog, d->count, !ok ? "no bounds" : hud ? "HUD" : "not HUD", b[0], b[1], b[2], b[3], b[4], b[5]);
@@ -3418,7 +3422,7 @@ void gfx_gpu_begin_scene(const GfxTarget *t) {
 	 * begin it before the flip), and dropping every surface there left that scene drawing into a
 	 * released target */
 	{ int req = __atomic_exchange_n(&rscale_req, 0, __ATOMIC_RELAXED); if (req && req != rscale && gpu()) { batch_flush("render scale change"); apply_render_scale(req); }
-	  else if (gpu() && want_rscale_x(rscale) != rscale_x) { batch_flush("aspect change"); apply_render_scale(rscale); } }   /* the aspect ratio setting moved: the targets' width with it */
+	  else if (gpu() && (want_rscale_x(rscale) != rscale_x || want_rscale_y(rscale) != rscale_y)) { batch_flush("aspect change"); apply_render_scale(rscale); } }   /* the aspect ratio setting moved: the targets' width with it */
 	{ int a = aniso_want(); if (a != aniso_cur && gpu()) {   /* the anisotropy setting (first scene, or changed): samplers rebuilt */
 		if (aniso_cur >= 0) { batch_flush("anisotropy change"); for (int i = 0; i < ntextures; i++) tex_release_samplers(&textures[i]); views_release_samplers(); }
 		aniso_cur = a; } }
@@ -3436,7 +3440,7 @@ void gfx_gpu_begin_scene(const GfxTarget *t) {
 	scene_first_draw = 1;
 	scene_soft = !scene_entry;
 	scene_depth_entry = 0;
-	scene_sx = scene_entry ? scene_entry->sx : rscale_x; scene_sy = scene_entry ? scene_entry->sy : rscale;   /* (the target's own scale: target_scale) */
+	scene_sx = scene_entry ? scene_entry->sx : rscale_x; scene_sy = scene_entry ? scene_entry->sy : rscale_y;   /* (the target's own scale: target_scale) */
 	if (scene_soft) { gfx_soft_begin_scene(t); return; }   /* gfx_gpu_draw hands every draw of this scene to the software path */
 	scene_entry->alias_in = 0;
 	if (scene_entry != &scratch_entry) target_alias_sync(scene_entry);
@@ -4423,7 +4427,7 @@ static uint32_t snap_scale(uint32_t snap_mask) {   /* the block snap_fetch steps
 		else if (unit_sx[u] != unit_sx[pick] || unit_sy[u] != unit_sy[pick]) { static int said; if (!said++) fprintf(stderr, "    gpu: a draw's snapped reads are of targets at different scales (%dx%d, %dx%d): the first's block for both\n", unit_sx[pick], unit_sy[pick], unit_sx[u], unit_sy[u]); }
 	}
 	for (int u = 0; u < 16 && pick < 0; u++) if (unit_sx[u]) pick = u;
-	return pick < 0 ? (uint32_t)rscale_x | (uint32_t)rscale << 16 : (uint32_t)unit_sx[pick] | (uint32_t)unit_sy[pick] << 16;
+	return pick < 0 ? (uint32_t)rscale_x | (uint32_t)rscale_y << 16 : (uint32_t)unit_sx[pick] | (uint32_t)unit_sy[pick] << 16;
 }
 /* ---- ui_filter hd: the 2x / 4x copies of UI textures (uiscale.c), by the texture's address, format, size and uploaded
  * content (TexEntry.chash) and the factor. A texture a UI draw binds that has none yet is decoded and handed to uiscale.c's
@@ -4875,8 +4879,28 @@ static float hud_menu_area(void) { static float v = -1; if (v < 0) { const char 
  * By motion instead (a tag moves, a panel stands still) it failed: Nova's panels slide in after a menu closes. */
 static float hud_marker_h(void) { static float v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_MARKER_H"); v = e && *e ? (float)atof(e) : 0; } return v; }
 static void hud_menu_present(void) { hud_menu_prev = hud_menu_cur; hud_menu_cur = 0; }
+/* which groups are at an edge of the screen along one axis (x 0: left -1, right 1; x 2: bottom -1, top 1); one that crosses the centre never is */
+static void hud_edges(int n, const int *par, float (*g)[4], int x, int *edge) {
+	const int y = 2 - x;
+	for (int a = 0; a < n; a++) if (par[a] == a) { edge[a] = g[a][x] < -0.88f && g[a][x + 1] < 0 ? -1 : g[a][x + 1] > 0.88f && g[a][x] > 0 ? 1 : 0; }
+	for (int pass = 0, changed = 1; changed && pass < 16; pass++) {   /* a row beside an edge group: the same edge */
+		changed = 0;
+		for (int a = 0; a < n; a++) if (par[a] == a && !edge[a] && !(g[a][x] < 0 && g[a][x + 1] > 0)) for (int c = 0; c < n; c++) if (par[c] == c && edge[c]) {
+			const float *A = g[a], *C = g[c];
+			/* neighbours: side by side (or one above the other) -- from touching, a sliver of overlap included, to a small
+			 * gap -- and lined up over half the smaller one's height (width); a wide overlap (subtitles across the
+			 * minimap's box) is no neighbour */
+			float gx = fmaxf(A[x], C[x]) - fminf(A[x + 1], C[x + 1]), gy = fmaxf(A[y], C[y]) - fminf(A[y + 1], C[y + 1]);   /* the gap on each axis, negative where they overlap */
+			float ox = -gx, oy = -gy, wmin = fminf(A[x + 1] - A[x], C[x + 1] - C[x]), hmin = fminf(A[y + 1] - A[y], C[y + 1] - C[y]);
+			int beside = gx > -0.02f && gx < 0.08f && oy > 0.5f * hmin, above = gy > -0.02f && gy < 0.08f && ox > 0.5f * wmin;
+			if (beside || above) { edge[a] = edge[c]; changed = 1; break; }
+		}
+	}
+}
 static void hud_layout(void) {
-	const float z = hud_size(), k = hud_mode_cur && window_aspect_widen() >= 1.01f ? window_aspect_widen() : 1.0f;
+	/* 4:3 (tall, window_aspect_heighten): the same rules along the other axis: the edges are the screen's top and bottom, k the squeeze from top to bottom */
+	const int tall = hud_mode_cur && window_aspect_heighten() >= 1.01f;
+	const float z = hud_size(), k = tall ? window_aspect_heighten() : hud_mode_cur && window_aspect_widen() >= 1.01f ? window_aspect_widen() : 1.0f;
 	int idx[256], n = 0;
 	for (int i = 0; i < batch.n && n < 256; i++) if (batch.d[i].hud) idx[n++] = i;
 	if (!n || (k < 1.01f && z >= 1)) return;
@@ -4906,36 +4930,22 @@ static void hud_layout(void) {
 		for (int x = 0; x < n; x++) if (par[x] == c) par[x] = a;
 		g[a][0] = fminf(A[0], C[0]); g[a][1] = fmaxf(A[1], C[1]); g[a][2] = fminf(A[2], C[2]); g[a][3] = fmaxf(A[3], C[3]);
 	}
-	float anc[256]; int edge[256];   /* per group root: its anchor, and whether it's an edge group (one that crosses the centre never is) */
-	for (int a = 0; a < n; a++) if (par[a] == a) { edge[a] = g[a][0] < -0.88f && g[a][1] < 0 ? -1 : g[a][1] > 0.88f && g[a][0] > 0 ? 1 : 0; anc[a] = 0; }
-	for (int pass = 0, changed = 1; changed && pass < 16; pass++) {   /* a row beside an edge group: the same edge */
-		changed = 0;
-		for (int a = 0; a < n; a++) if (par[a] == a && !edge[a] && !(g[a][0] < 0 && g[a][1] > 0)) for (int c = 0; c < n; c++) if (par[c] == c && edge[c]) {
-			const float *A = g[a], *C = g[c];
-			/* neighbours: side by side (or one above the other) -- from touching, a sliver of overlap included, to a small
-			 * gap -- and lined up over half the smaller one's height (width); a wide overlap (subtitles across the
-			 * minimap's box) is no neighbour */
-			float gx = fmaxf(A[0], C[0]) - fminf(A[1], C[1]), gy = fmaxf(A[2], C[2]) - fminf(A[3], C[3]);   /* the gap on each axis, negative where they overlap */
-			float ox = -gx, oy = -gy, wmin = fminf(A[1] - A[0], C[1] - C[0]), hmin = fminf(A[3] - A[2], C[3] - C[2]);
-			int beside = gx > -0.02f && gx < 0.08f && oy > 0.5f * hmin, above = gy > -0.02f && gy < 0.08f && ox > 0.5f * wmin;
-			if (beside || above) { edge[a] = edge[c]; changed = 1; break; }
-		}
-	}
+	float anc[256]; int edge[256], edge_y[256];   /* per group root: its anchor, and whether it's an edge group */
+	hud_edges(n, par, g, 0, edge); if (tall) hud_edges(n, par, g, 2, edge_y);
 	if (hud_menu_area() > 0 && scene_hud) for (int a = 0; a < n; a++) if (par[a] == a && g[a][0] < 1 && g[a][1] > -1 && g[a][2] < 1 && g[a][3] > -1   /* (on the screen; a panel sliding off counts until it is gone) */
 		&& (g[a][1] - g[a][0]) * (g[a][3] - g[a][2]) >= hud_menu_area()) hud_menu_cur = 1;
 	const int menu = hud_menu_area() > 0 && (hud_menu_cur || hud_menu_prev);
 	int marker[256] = {0};
 	if (hud_marker_h() > 0) for (int a = 0; a < n; a++) if (par[a] == a) marker[a] = g[a][3] - g[a][2] < hud_marker_h();
 	for (int a = 0; a < n; a++) if (par[a] == a) {
-		const float cx = 0.5f * (g[a][0] + g[a][1]), w = g[a][1] - g[a][0];
-		anc[a] = menu ? 0.0f : marker[a] ? cx : edge[a] ? (hud_mode_cur == 1 ? 0.0f : (float)edge[a]) : (fabsf(cx) < 0.15f && w < 0.5f) ? 0.0f : cx;
+		const int x = tall ? 2 : 0, e = tall ? edge_y[a] : edge[a]; const float cx = 0.5f * (g[a][x] + g[a][x + 1]), w = g[a][x + 1] - g[a][x];
+		anc[a] = menu ? 0.0f : marker[a] ? cx : e ? (hud_mode_cur == 1 ? 0.0f : (float)e) : (fabsf(cx) < 0.15f && w < 0.5f) ? 0.0f : cx;
 	}
 	/* hud_size: a panel at an edge shrinks towards it. Its edge up or down: the screen's top or bottom when it reaches the
 	 * outer 6%, or a neighbour's over or under it at the same side (the party's bars over your own; Nova's Subpalette, under
 	 * the radar and over the buttons, goes with the buttons); else it shrinks about its own middle */
-	int small[256] = {0}; float ay[256];
+	int small[256] = {0}, vert[256] = {0};
 	if (z < 1 && !menu) {
-		int vert[256] = {0};
 		for (int a = 0; a < n; a++) if (par[a] == a) {
 			vert[a] = g[a][2] < -0.88f && g[a][3] < 0.5f ? -1 : g[a][3] > 0.88f && g[a][2] > -0.5f ? 1 : 0;
 			small[a] = !marker[a] && g[a][1] - g[a][0] < 1.2f && (edge[a] || vert[a]);
@@ -4947,21 +4957,22 @@ static void hud_layout(void) {
 				if (gy > -0.04f && gy < 0.12f && ox > 0.5f * fminf(A[1] - A[0], C[1] - C[0])) { vert[a] = v; changed = 1; break; }
 			}
 		}
-		for (int a = 0; a < n; a++) if (par[a] == a) ay[a] = vert[a] ? (float)vert[a] : 0.5f * (g[a][2] + g[a][3]);
 	}
 	float mx[256], bx[256], my[256], by[256];   /* per group root: where NDC (x, y) lands: x * mx + bx, y * my + by */
 	for (int a = 0; a < n; a++) if (par[a] == a) {
 		mx[a] = 1.0f / k; bx[a] = anc[a] * (1.0f - 1.0f / k); my[a] = 1; by[a] = 0;
+		if (tall) { my[a] = mx[a]; by[a] = bx[a]; mx[a] = 1; bx[a] = 0; }
 		if (small[a]) {
 			const float ex = edge[a] ? edge[a] * mx[a] + bx[a] : 0.5f * (g[a][0] + g[a][1]) * mx[a] + bx[a];   /* (the edge where the layout above put it: in the 16:9 frame, the frame's) */
-			mx[a] *= z; bx[a] = ex + (bx[a] - ex) * z; my[a] = z; by[a] = ay[a] * (1 - z);
+			const float ey = vert[a] ? vert[a] * (tall && hud_mode_cur == 1 ? 1.0f / k : 1.0f) : 0.5f * (g[a][2] + g[a][3]) * my[a] + by[a];   /* (one point for a whole corner) */
+			mx[a] *= z; bx[a] = ex + (bx[a] - ex) * z; my[a] *= z; by[a] = ey + (by[a] - ey) * z;
 		}
 	}
 	{	static int log = -1; if (log < 0) { const char *e = getenv("RECOMP_HUD_LOG"); log = e ? atoi(e) : 0; }
 		if (log >= 2) for (int a = 0; a < n; a++) if (par[a] == a) {   /* RECOMP_HUD_LOG=2: the groups */
 			int m = 0; for (int x = 0; x < n; x++) m += par[x] == a;
-			fprintf(stderr, "    hud group %d: %d draws, x %.3f..%.3f y %.3f..%.3f, edge %d, anchor %.3f%s%s", a, m, g[a][0], g[a][1], g[a][2], g[a][3], edge[a], anc[a], menu ? " (menu)" : "", marker[a] ? " (marker)" : "");
-			if (small[a]) fprintf(stderr, " (size %.2f towards y %.3f)\n", z, ay[a]); else fprintf(stderr, "\n");
+			fprintf(stderr, "    hud group %d: %d draws, x %.3f..%.3f y %.3f..%.3f, edge %d, anchor %.3f%s%s", a, m, g[a][0], g[a][1], g[a][2], g[a][3], tall ? edge_y[a] : edge[a], anc[a], menu ? " (menu)" : "", marker[a] ? " (marker)" : "");
+			if (small[a]) fprintf(stderr, " (size %.2f, edge up or down %d)\n", z, vert[a]); else fprintf(stderr, "\n");
 		}
 	}
 	if (scene_hud) {   /* the groups as they land, for a touch on them (gfx_gpu_hud_touch_map) */
@@ -4975,7 +4986,7 @@ static void hud_layout(void) {
 	}
 	for (int a = 0; a < n; a++) {
 		const int p = par[a]; SDL_GPUViewport *vp = &batch.d[idx[a]].vp; const float A = anc[p];
-		if (small[p]) {   /* NDC (x, y) lands at (x * mx + bx, y * my + by); the scissor goes along, but for a side at the screen's edge */
+		if (small[p] || tall) {   /* NDC (x, y) lands at (x * mx + bx, y * my + by); the scissor goes along, but for a side at the screen's edge */
 			const SDL_GPUViewport o = *vp; SDL_Rect *sc = &batch.d[idx[a]].sc;
 			vp->w = o.w * mx[p]; vp->x = o.x + 0.5f * o.w * (1 + bx[p]) - 0.5f * vp->w;
 			vp->h = o.h * my[p]; vp->y = o.y + 0.5f * o.h * (1 - by[p]) - 0.5f * vp->h;
@@ -6911,11 +6922,11 @@ static void apply_render_scale(int n) {
 	}
 	nviews = 0;
 	scene_entry = 0; scene_depth_entry = 0;
-	rscale = n; rscale_x = want_rscale_x(n); metrics_set_render_scale(n);
+	rscale = n; rscale_x = want_rscale_x(n); rscale_y = want_rscale_y(n); metrics_set_render_scale(n);
 	if (rscale_req_own) { char b[8]; snprintf(b, sizeof b, "%d", n); settings_set_own("render_scale", b); rscale_req_own = 0; }   /* (the auto-pick's: this game's file) */
 	else settings_set_int("render_scale", n);
 	settings_save();   /* F2 / the menu: kept for the next run */
-	fprintf(stderr, "gpu: render scale %dx (%dx horizontally)\n", n, rscale_x);
+	fprintf(stderr, "gpu: render scale %dx (%dx horizontally, %dx vertically)\n", n, rscale_x, rscale_y);
 }
 /* ---- F5's frame history (RECOMP_FRAME_HISTORY=n presents, default 180 with a window: 3 s at 60 fps, 0 off). A flicker of a frame or two
  * (Killzone's HUD, 2026-10-25) is over before F12's capture starts: the capture caught the frame after it. So the last n
@@ -7150,7 +7161,7 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
 			if (fo && px) { fprintf(fo, "P6\n%u %u\n255\n", w, h); for (uint32_t i = 0; i < w * h; i++) fwrite(px + 4 * i, 1, 3, fo); }
 			if (fo) fclose(fo);
 			SDL_UnmapGPUTransferBuffer(gpu(), xb); SDL_ReleaseGPUTransferBuffer(gpu(), xb);
-			if (window_aspect_widen() > 1.01f) fprintf(stderr, "    present dump: %s %ux%u, shown %s\n", path, w, h, frame_flat ? "at the native shape (flat)" : "wide");
+			if (aspect_off()) fprintf(stderr, "    present dump: %s %ux%u, shown %s\n", path, w, h, frame_flat ? "at the native shape (flat)" : "wide");
 		}
 		if (e->color && (e->kind == TK_U8 || e->kind == TK_U8S)) video_frame(e);   /* (RECOMP_VIDEO_DIR: a gameplay recording) */
 		extern int window_active(void); extern void window_present_gpu(void *tex, uint32_t w, uint32_t h, int raw);

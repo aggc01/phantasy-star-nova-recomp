@@ -39,6 +39,9 @@ uint32_t game_addr(const char *name) {
  * or tan of its horizontal half-angle) by this, vertical untouched (Hor+) */
 float window_aspect_widen(void);
 double aspect_widen(void) { return (double)window_aspect_widen(); }
+float window_aspect_heighten(void); extern int window_aspect_tall;
+double aspect_heighten(void) { return (double)window_aspect_heighten(); }
+void aspect_heighten_supported(void) { window_aspect_tall = 1; }
 double fov_scale(double fov) {
 	const char *e = getenv("RECOMP_FOV");
 	double k = e && *e ? atof(e) : settings_float("fov", 1.0);

@@ -104,6 +104,7 @@ void window_pixel_size(uint32_t *w, uint32_t *h);
 int window_aspect_supported(void);
 const char *window_aspect_default(void);
 float window_aspect_widen(void);
+float window_aspect_heighten(void); extern int window_aspect_tall;
 /* metrics.c: the F1 overlay's level, direct (not just cycling) and F1's cycle, and the live fps for the Performance page */
 int metrics_osd_level(void); void metrics_osd_set(int level); void metrics_osd_cycle(void);
 double metrics_fps(void);
@@ -426,12 +427,14 @@ static void page_display(void) {
 	{ static const char *const names[7] = {"30##fr", "60##fr", "120##fr", "144##fr", "165##fr", "240##fr", "Unlimited##fr"}; int v = fr_index(P.fr); if (gl::choice(names, fr_count(), &v)) set_frame_rate(g_fr_vals[v]); }
 	gl::row("Picture fit", "How the picture fills the window: kept at its shape with bars (Fit), stretched to the window, or filling it with the edges cut (Fill).");
 	{ int am = window_get_aspect(); if (gl::choice(g_aspect_names, 3, &am)) window_set_aspect(am); }
-	gl::row("Widescreen", window_aspect_supported() ? "Shows more of the game at the sides on a wider screen. Window follows your window's shape (a 16:9 screen plays as before); Off keeps the game's own shape with bars." : "This game has no widescreen support yet.");
-	{	static const char *const ids[4] = {"native", "21:9", "32:9", "window"}, *const names[4] = {"Off##ar", "21:9##ar", "32:9##ar", "Window##ar"};
+	gl::row("Widescreen", window_aspect_supported() ? window_aspect_tall ? "Shows more of the game at the sides on a wider screen, or above and below on a 4:3 one. Window follows a wide window's shape (a 16:9 screen plays as before); Off keeps the game's own shape with bars." : "Shows more of the game at the sides on a wider screen. Window follows your window's shape (a 16:9 screen plays as before); Off keeps the game's own shape with bars." : "This game has no widescreen support yet.");
+	{	static const char *const all_ids[5] = {"native", "4:3", "21:9", "32:9", "window"}, *const all_names[5] = {"Off##ar", "4:3##ar", "21:9##ar", "32:9##ar", "Window##ar"};
+		const char *ids[5], *names[5]; int na = 0;
+		for (int i = 0; i < 5; i++) if (i != 1 || window_aspect_tall) { ids[na] = all_ids[i]; names[na++] = all_names[i]; }
 		char cur[16]; settings_str("aspect_ratio", window_aspect_default(), cur, sizeof cur);
-		int v = 0; for (int i = 0; i < 4; i++) if (!strcmp(cur, ids[i])) v = i;
+		int v = 0; for (int i = 0; i < na; i++) if (!strcmp(cur, ids[i])) v = i;
 		ImGui::BeginDisabled(!window_aspect_supported());
-		if (gl::choice(names, 4, &v)) { settings_set_str("aspect_ratio", ids[v]); settings_save(); }
+		if (gl::choice(names, na, &v)) { settings_set_str("aspect_ratio", ids[v]); settings_save(); }
 		ImGui::EndDisabled();
 	}
 	if (gfx_gpu_hud_supported()) {
@@ -439,7 +442,7 @@ static void page_display(void) {
 		static const char *const ids[3] = {"edges", "16:9", "stretch"}, *const names[3] = {"Edges##hud", "16:9##hud", "Stretched##hud"};
 		char cur[16]; settings_str("hud_layout", "edges", cur, sizeof cur);
 		int v = 0; for (int i = 0; i < 3; i++) if (!strcmp(cur, ids[i])) v = i;
-		ImGui::BeginDisabled(!window_aspect_supported() || window_aspect_widen() < 1.01f);
+		ImGui::BeginDisabled(!window_aspect_supported() || (window_aspect_widen() < 1.01f && window_aspect_heighten() < 1.01f));
 		if (gl::choice(names, 3, &v)) { settings_set_str("hud_layout", ids[v]); settings_save(); }
 		ImGui::EndDisabled();
 	}

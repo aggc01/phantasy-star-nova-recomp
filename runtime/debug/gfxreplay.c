@@ -333,5 +333,6 @@ int main(int argc, char **argv) {
 /* replays compare against the software path: no anisotropic filtering unless RECOMP_ANISO asks (gfx_gpu.c aniso_want) */
 __attribute__((constructor)) static void replay_aniso_default(void) { setenv("RECOMP_ANISO", "1", 0); setenv("RECOMP_SHADOW_FILTER", "0", 0); }   /* (replays compare against the software path: no anisotropy, the game's own one-tap shadows, unless asked) */
 float window_aspect_widen(void) { const char *e = getenv("RECOMP_REPLAY_WIDEN"); return e ? (float)atof(e) : 1.0f; }   /* RECOMP_REPLAY_WIDEN=k: test the wider-x paths */
+float window_aspect_heighten(void) { const char *e = getenv("RECOMP_REPLAY_HEIGHTEN"); return e ? (float)atof(e) : 1.0f; }   /* (and the taller) */
 void overlay_toast(const char *msg, double seconds) { (void)msg; (void)seconds; }
 void overlay_toast_titled(const char *title, const char *body, double seconds) { (void)title; (void)body; (void)seconds; }   /* (presets.c's auto-pick toast: off here anyway) */   /* (F4's FSR toggle says so on screen: no window here) */

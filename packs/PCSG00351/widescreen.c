@@ -17,6 +17,10 @@
  * game gives those 16:9 (not 960 / 544), kept here: a wide picture has the very proportions of the 16:9 one. While flat
  * frames are shown at 16:9 (gfx_gpu.c flat_on) the factor is 1, and the game's own shape is put back.
  *
+ * 4:3 (hooks.c aspect_heighten) is the other way round: the same view from side to side, more above and below. The shape
+ * alone does it: k below 1 makes P[1][1] smaller and leaves P[0][0], and the culling volumes' and the shadow splits' own
+ * heights come from the shape, so none of the three places divides then.
+ *
  * (The screen object's width / height at +8, the global at 0x8249c230, which this file used to write, is not what the
  * cameras read: until 2026-12-14 a wide screen showed the 16:9 view stretched.)
  *
@@ -33,6 +37,8 @@ enum { CAM_ASPECT = 0xe20, CAM_W = 0xe24, CAM_H = 0xe28, CAM_SCREEN_ASPECT = 0xe
 
 int gfx_gpu_frame_flat(void);
 static float cam_k = 1.0f;   /* this frame's factor, taken once a frame so a camera and its readers agree */
+static float cam_tall = 1.0f;   /* the last factor below 1 (4:3): cameras may still have the shape it gave them */
+__attribute__((constructor)) static void psn_aspect_init(void) { aspect_heighten_supported(); }
 /* a camera whose shape was made wide here, or copied from one (a mirror's): the very value written, as the shadow cameras'
  * shapes change every frame and can come near it */
 static int cam_wide(uint32_t cam) {
@@ -70,7 +76,7 @@ static float fov_setting(void) {
 	return !(m > 0) || fabsf(m - 1.0f) < 0.005f ? 1.0f : m < 0.75f ? 0.75f : m > 1.5f ? 1.5f : m;
 }
 void psn_aspect_frame(void) {
-	cam_k = gfx_gpu_frame_flat() ? 1.0f : (float)aspect_widen();
+	cam_k = gfx_gpu_frame_flat() ? 1.0f : (float)(aspect_widen() / aspect_heighten()); if (cam_k < 1.0f) cam_tall = cam_k;
 	fov_m = psn_play_camera() ? fov_setting() : 1.0f;
 }
 
@@ -80,12 +86,12 @@ void recomp_hook_psn_cam_update(Cpu *c) {
 	const int main_cam = cam && RD8(cam + CAM_SCREEN) == 0 && rdf(cam + CAM_W) == 960.0f && rdf(cam + CAM_H) == 544.0f;
 	if (cam) fov_update(cam, main_cam);
 	static int widened;   /* before the first wide frame nothing is written: a 16:9 screen runs the game untouched */
-	if (cam_k > 1.0f) widened = 1; else if (!widened) return;
+	if (cam_k != 1.0f) widened = 1; else if (!widened) return;
 	if (!main_cam) return;
 	const float have = rdf(cam + CAM_ASPECT), screen = PSN_NATIVE_ASPECT * cam_k; float want;
 	if (have == PSN_CAM_ASPECT * cam_k || have == screen) want = have;
-	else if (same_f(have, PSN_NATIVE_ASPECT)) want = screen;
-	else if (same_f(have, PSN_CAM_ASPECT) || have > PSN_CAM_ASPECT) want = PSN_CAM_ASPECT * cam_k;   /* (wider: written here for an earlier factor) */
+	else if (same_f(have, PSN_NATIVE_ASPECT) || (cam_tall < 1.0f && have == PSN_NATIVE_ASPECT * cam_tall)) want = screen;
+	else if (same_f(have, PSN_CAM_ASPECT) || have > PSN_CAM_ASPECT || (cam_tall < 1.0f && have == PSN_CAM_ASPECT * cam_tall)) want = PSN_CAM_ASPECT * cam_k;   /* (wider: written here for an earlier factor) */
 	else return;
 	if (have == want && rdf(cam + CAM_SCREEN_ASPECT) == screen) return;
 	wrf(cam + CAM_ASPECT, want);

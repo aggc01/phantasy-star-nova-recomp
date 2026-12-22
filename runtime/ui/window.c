@@ -597,7 +597,7 @@ void window_display_set(int i) { move_to_display(i); settings_set_int("display_i
 /* the window's input focus, as the event loop last saw it: the audio's mute in the background and the menu's pause on it */
 static volatile int win_focused = 1;
 int window_focused(void) { return win_focused; }
-/* ---- wider aspect ratios (settings "aspect_ratio": native | 21:9 | 32:9 | window): the factor k the game's
+/* ---- wider aspect ratios (settings "aspect_ratio": native | 4:3 | 21:9 | 32:9 | window): the factor k the game's
  * horizontal view is widened by -- its camera hook (hooks.c, aspect_widen) builds the projection that
  * much wider into the same 960x544 frame, and the window shows that frame k times wider than native.
  * Only for a game whose conf declares such a hook (RECOMP_ASPECT_HOOK=1 in its RUN_ENV): without one the
@@ -622,12 +622,21 @@ float window_aspect_widen(void) {
 	if (win_shape && k < 1.10f) return 1.0f;   /* the window's shape: a 16:9 screen, and a maximised window under a taskbar (1920 x 1009: 1.08), keep the native picture */
 	return k < 1.02f ? 1.0f : k > 2.5f ? 2.5f : k;   /* narrower than native: native (letterboxed as before) */
 }
+/* 4:3: how much taller than native the view is (1.32), the same from side to side; 1 with any other setting. Only for a game
+ * whose hook does that (hooks.h aspect_heighten_supported). "window" stays native on a narrower screen, bars above and below */
+int window_aspect_tall;
+float window_aspect_heighten(void) {
+	if (!window_aspect_tall || !window_aspect_supported()) return 1.0f;
+	static const char *env = (const char *)-1; if (env == (const char *)-1) env = getenv("RECOMP_ASPECT");
+	char b[16]; if (env) snprintf(b, sizeof b, "%s", env); else settings_str("aspect_ratio", window_aspect_default(), b, sizeof b);
+	return !strcmp(b, "4:3") ? (960.0f / 544.0f) / (4.0f / 3.0f) : 1.0f;
+}
 /* the shape of the frame on screen: a flat frame (gfx_gpu.c RECOMP_ASPECT_FLAT_2D: no 3D world in it, its 2D drawn k
  * times wide) shows at the native shape, pillarboxed. flat_in: the renderer's word for the frame it is presenting;
  * gflat: each GPU frame's, kept with it; pic_flat: the one on screen, which present_rect and the touch mapping use */
 static volatile int flat_in, pic_flat;
 void window_frame_flat(int flat) { flat_in = flat != 0; }
-static float pic_widen(void) { return pic_flat ? 1.0f : window_aspect_widen(); }
+static float pic_widen(void) { return pic_flat ? 1.0f : window_aspect_widen() / window_aspect_heighten(); }   /* (below 1: 4:3) */
 /* the visible source sub-rect (sx,sy,sw,sh: fit/stretch show it all; fill crops it, centred, to the
  * window's own aspect) and where it lands in the window (dx,dy,dw,dh) -- source and window sizes in
  * any consistent unit (window points for mouse_to_touch's 960x544; actual texture pixels, which may
