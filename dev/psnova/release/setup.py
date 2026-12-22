@@ -670,6 +670,20 @@ def sync_addons(fs, report):
 ADDON_TEXT_MARK = ".setup-addons.json"   # in <fs>\lang\en\addcont0: what its archives were built from, and their sizes
 
 
+def digest_or_none(path):
+    """An add-on's digest, or "unreadable": one such file doesn't stop the others, and it counts as changed once it reads."""
+    try:
+        return digest(path)
+    except OSError:
+        return "unreadable"
+
+
+def report_skipped(skipped, report):
+    if skipped:
+        report("No English text could be made for these add-ons, so they stay in Japanese: " + ", ".join(skipped) + ". Their "
+               "files may be damaged: get them again, then run Setup again.")
+
+
 def english_addons(fs, text_root, basis, font, command, report):
     """English text for the add-ons in <fs>\\addcont0: an English copy of each add-on's archive in <fs>\\lang\\en\\addcont0,
     which the game reads in place of the add-on's own when it plays in English (runtime/core/io.c host_path_lang). The
@@ -685,12 +699,13 @@ def english_addons(fs, text_root, basis, font, command, report):
         return 0
     target = fs / "lang" / "en" / "addcont0"
     try:
-        key = sha_text("addons-v1", *basis, *(f"{p.parent.name} {digest(p)}" for p in archives))
+        key = sha_text("addons-v1", *basis, *(f"{p.parent.name} {digest_or_none(p)}" for p in archives))
         mark = json_file(target / ADDON_TEXT_MARK)
         sizes = mark.get("size") or {}
         if mark.get("key") == key and all((target / name).is_file() and (target / name).stat().st_size == size
                                           for name, size in sizes.items()):
             report(f"English text for the add-ons - already complete ({len(sizes)} add-ons)")
+            report_skipped(mark.get("skipped"), report)
             return len(sizes)
         script = Path(text_root) / "text" / "build_dlc.py"   # (in the text component: a text update brings it along)
         check_paths([script, font])
@@ -702,13 +717,17 @@ def english_addons(fs, text_root, basis, font, command, report):
                                    "--font", font])
         new.mkdir(parents=True, exist_ok=True)
         sizes = {p.relative_to(new).as_posix(): p.stat().st_size for p in sorted(new.glob("*/*.cpk"))}
-        atomic_text(new / ADDON_TEXT_MARK, json.dumps({"key": key, "size": sizes}, indent=1) + "\n")
+        listed = new / "skipped.txt"   # (build_dlc.py: the damaged add-ons it left out)
+        skipped = listed.read_text(encoding="utf-8").split() if listed.is_file() else []
+        listed.unlink(missing_ok=True)
+        atomic_text(new / ADDON_TEXT_MARK, json.dumps({"key": key, "size": sizes, "skipped": skipped}, indent=1) + "\n")
         place_folder(new, target)
     except (SetupError, OSError) as error:
         report(f"The English text for the add-ons could not be built, so they show in Japanese. Run Setup again to retry.\n"
                f"{error}")
         return 0
     report(f"Add-ons with English text: {len(sizes)} of {len(archives)}")
+    report_skipped(skipped, report)
     return len(sizes)
 
 

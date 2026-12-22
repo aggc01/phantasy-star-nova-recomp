@@ -65,6 +65,10 @@ for folder in sorted(p for p in addons.iterdir() if p.is_dir()):
     if not source.is_file():
         continue
     target = output / folder.name / source.name
+    if source.read_bytes().startswith(b"BAD"):
+        with open(output / "skipped.txt", "a") as f:
+            f.write(folder.name + "\\n")
+        continue
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(b"EN " + source.read_bytes())
     if (here / "fail.txt").is_file():
@@ -178,6 +182,31 @@ check(count == 0 and any("could not be built" in s and "build_dlc.py" in s for s
       "no build_dlc.py in the text: noted, and the English built before stays")
 (text_root / "text" / "build_dlc.off").rename(text_root / "text" / "build_dlc.py")
 
+# 5b. a damaged add-on is left out and named; the others get their English
+BASE2 = ("inputs", "text 2", "font 2", "fallback")
+addon("DQST000000000006", b"BAD")
+count, said = build(BASE2)
+names = sorted(p.parent.name for p in (english / "addcont0").glob("*/*.cpk"))
+check(count == len(names) == 5 and "DQST000000000006" not in names, f"a damaged add-on: the others get their English ({count})")
+check(any("stay in Japanese" in s and "DQST000000000006" in s for s in said) and not (english / "addcont0" / "skipped.txt").exists(),
+      "it is named in the log, and the list of it isn't left behind")
+before_runs = runs()
+count, said = build(BASE2)
+check(runs() == before_runs and any("DQST000000000006" in s for s in said), "Setup again: nothing is built, and it is named again")
+real_digest = SU.digest
+def locked(path):
+    if Path(path).stem == "DQST000000000005":
+        raise PermissionError("locked")
+    return real_digest(path)
+SU.digest = locked
+count, said = build(BASE2)
+check(count == 5 and runs() == before_runs + 1, "an add-on Setup can't read doesn't stop the others")
+SU.digest = real_digest
+addon("DQST000000000006")
+count, said = build(BASE2)
+check(count == 6 and not any("stay in Japanese" in s for s in said), "the damaged add-on replaced: all have English")
+shutil.rmtree(fs / "addcont0" / "DQST000000000006")
+
 # 6. the rollback builds it for the build it makes active, from that build's provenance
 root = work / "release"
 for name in ("build_text.py", "text/build_dlc.py"):
@@ -243,6 +272,24 @@ if real_fs:
         said = []
         SU.english_addons(lfs, PACK, BASIS, real_font, command, said.append)
         check(any("already complete" in s for s in said), "Setup again with the real add-ons: already complete")
+        # copies of three of them, two damaged: cut in half, and bytes that are no archive
+        bad = work / "damaged"
+        for label, data in zip(found, (lambda b: b, lambda b: b[:len(b) // 2], lambda b: b"\0" * 64)):
+            write(bad / label / f"{label}.cpk", data((lfs / "addcont0" / label / f"{label}.cpk").read_bytes()))
+        for only, folders in (("some", found[:3]), ("all", found[1:3])):
+            for label in found[:3]:
+                if label not in folders:
+                    shutil.rmtree(bad / label)
+            out = work / f"damaged-{only}"
+            ran = subprocess.run([sys.executable, "-I", "-B", PACK / "text" / "build_dlc.py", lfs / "app0" / SU.BASE, lfs / "app0" / SU.PATCH,
+                                  bad, out, "--font", real_font], capture_output=True, text=True)
+            made = sorted(p.stem for p in out.glob("*/*.cpk"))
+            if only == "some":
+                check(ran.returncode == 0 and made == found[:1] and (out / "skipped.txt").read_text().split() == found[1:3]
+                      and sorted(p.name for p in out.iterdir()) == sorted([found[0], "skipped.txt"]),
+                      "two real add-ons damaged: the third gets its English, the two are named")
+            else:
+                check(ran.returncode == 1 and "no add-on could be read" in ran.stderr, "only damaged ones: the build fails and says so")
     finally:
         for name in ("app0", "addcont0"):
             os.rmdir(lfs / name)   # (the links only)
