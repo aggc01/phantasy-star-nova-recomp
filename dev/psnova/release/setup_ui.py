@@ -26,21 +26,25 @@ REBUILD_TEXT = {
     "english-text+english-movies": "a rebuild of the English text and movie subtitles (about fifteen minutes)",
 }
 
-# The steps of a build: what the window calls them, and about how many seconds each took in a measured 31-minute
-# install (the short ones are rough). Only their sizes next to each other matter: see BuildProgress.
+# The steps of a build: what the window calls them, and about how many seconds each took in two measured
+# installs of 31 and 34 minutes. BuildProgress corrects them for the PC it runs on.
 STEPS = {
     "copy": ("Copying the prepared game", 130), "firmware": ("Preparing the Vita firmware", 10),
-    "base": ("Importing the base game", 36), "update": ("Importing the update", 10), "import": ("Preparing the patched game", 10),
-    "analyze": ("Analyzing the game", 235), "recompile": ("Recompiling the game code", 385),
-    "build": ("Building the game program", 340), "english-text": ("Building the English text", 320),
-    "english-movies": ("Building the English movie subtitles", 515), "finishing": ("Finishing", 15),
+    "base": ("Importing the base game", 20), "update": ("Importing the update", 6), "import": ("Preparing the patched game", 6),
+    "analyze": ("Analyzing the game", 245), "recompile": ("Recompiling the game code", 390),
+    "build": ("Building the game program", 385), "english-text": ("Building the English text", 340),
+    "english-movies": ("Building the English movie subtitles", 530), "finishing": ("Finishing", 25),
 }
 
 
 class BuildProgress:
-    """How far a build is, as an estimate. The tools a step runs do not say how far they are, so a step counts for the time it
+    """How far a build is and how long it still takes, as estimates. The tools a step runs do not say how far they are, so a step counts for the time it
     usually takes: finished steps in full, the running one by its elapsed time, slowing down near its end and never
-    reaching it early. The pace of the finished steps corrects for a faster or slower PC. The percent never goes back."""
+    reaching it early. The pace so far corrects for a faster or slower PC. The percent never goes back; the time left may
+    grow when a PC turns out slower."""
+
+    TRUST = 200    # the usual pace counts as this many seconds already seen, so the first short steps (reading and writing
+                   # files) do not decide it alone; it fades out as longer steps finish
 
     def __init__(self, clock=time.monotonic):
         self.clock = clock
@@ -56,20 +60,48 @@ class BuildProgress:
             self.done += 1
         self.step, self.later, self.started = step, list(later), now
 
+    def pace(self):
+        """How much longer than usual this PC takes (2.0: twice as long). A step running over its time counts at once."""
+        elapsed, usual = self.clock() - self.started, STEPS[self.step][1]
+        trust = max(self.TRUST - 0.7 * self.work, 1)
+        finished = (self.spent + trust) / (self.work + trust)
+        return min(max(finished, (self.spent + elapsed + trust) / (self.work + usual + trust), 0.25), 10.0)
+
+    def measured(self):
+        """Whether the pace says something about this PC yet: a long step has finished, or runs over its usual time."""
+        return self.work >= self.TRUST or self.pace() > 1.1
+
+    def part(self):
+        """How much of the running step is done, 0 to 1."""
+        part = (self.clock() - self.started) / (STEPS[self.step][1] * self.pace())
+        return part if part <= 0.8 else 1 - 0.2 / (1 + 5 * (part - 0.8))   # (the same speed at 0.8, then ever slower)
+
     def percent(self):
         if not self.step:
             return 0.0
         usual = STEPS[self.step][1]
-        pace = min(max(self.spent / self.work, 0.25), 6.0) if self.work >= 60 else 1.0
-        part = (self.clock() - self.started) / (usual * pace)
-        if part > 0.8:
-            part = 1 - 0.2 / (1 + 5 * (part - 0.8))        # (the same speed at 0.8, then ever slower towards the end)
         total = self.work + usual + sum(STEPS[s][1] for s in self.later)
-        self.shown = max(self.shown, min(100 * (self.work + usual * part) / total, 99.0))
+        self.shown = max(self.shown, min(100 * (self.work + usual * self.part()) / total, 99.0))
         return self.shown
 
-    def text(self):
-        return f"Step {self.done + 1} of {self.done + 1 + len(self.later)}: {STEPS[self.step][0]} - about {int(self.percent())}%"
+    def seconds_left(self):
+        return self.pace() * (STEPS[self.step][1] * (1 - self.part()) + sum(STEPS[s][1] for s in self.later))
+
+    def time_left(self):
+        """In words, and no finer than the estimate is: to 5 minutes, to 1 minute under ten. "Usually" until this PC's own
+        pace is known."""
+        minutes = self.seconds_left() / 60
+        about = "about" if self.measured() else "usually about"
+        if minutes < 1:
+            return "less than a minute left"
+        minutes = max(round(minutes), 1) if minutes < 10 else 5 * round(minutes / 5)
+        hours, rest = divmod(minutes, 60)
+        words = f"{hours} h {rest} min" if hours and rest else f"{hours} h" if hours else f"{minutes} min"
+        return f"{about} {words} left"
+
+    def text(self, stopped=False):
+        text = f"Step {self.done + 1} of {self.done + 1 + len(self.later)}: {STEPS[self.step][0]} - {int(self.percent())}%"
+        return f"Stopped. {text}" if stopped else f"{text}, {self.time_left()}"
 
 
 def megabytes(count):
@@ -387,7 +419,7 @@ def show(backend):
                         progress.configure(mode="determinate", value=100 if tracker else 0)
                         step_text.set("Finished" if tracker else "")
                     elif tracker:
-                        step_text.set("Stopped. " + step_text.get())
+                        step_text.set(tracker.text(stopped=True))
                     else:
                         progress.configure(mode="determinate", value=0)
                         step_text.set("")

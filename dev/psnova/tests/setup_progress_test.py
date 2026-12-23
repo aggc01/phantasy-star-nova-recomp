@@ -1,6 +1,6 @@
 """setup_progress_test.py [picture.png]
 
-Checks the Setup window's progress bar (setup_ui.py): the estimate behind it with a made-up clock (a normal, a slow and a fast
+Checks the Setup window's progress bar (setup_ui.py): the percent and the time left behind it with a made-up clock (a normal, a slow and a fast
 PC, a step that takes far longer than usual, an update that reuses most of a build), then the window itself with a stand-in
 for the build: the step and percent while it runs, full when it finishes, stopped after an error. The window opens outside
 the desktop. With a picture path it opens on the desktop for a few seconds instead (Windows draws it only there), and a
@@ -33,7 +33,8 @@ check(set(UI.STEPS) == {"copy", *S.STAGES, "finishing"}, "every stage of setup.p
 
 
 def play(steps, seconds):
-    """Runs the steps against a made-up clock. Returns [(real share of the time, percent shown)], one a second."""
+    """Runs the steps against a made-up clock. Returns [(real share of the time, percent shown,
+    real seconds left, seconds left shown)], one a second."""
     now = [0.0]
     bar = UI.BuildProgress(clock=lambda: now[0])
     total, seen = sum(seconds(s) for s in steps), []
@@ -41,7 +42,7 @@ def play(steps, seconds):
         bar.start(name, steps[i + 1:])
         end = now[0] + seconds(name)
         while now[0] < end:
-            seen.append((100 * now[0] / total, bar.percent()))
+            seen.append((100 * now[0] / total, bar.percent(), total - now[0], bar.seconds_left()))
             now[0] += 1
     return seen
 
@@ -52,12 +53,29 @@ for what, seconds, limit in (("the usual PC", usual, 5), ("a PC three times slow
                              ("a PC twice as fast", lambda s: usual(s) / 2, 15),
                              ("one step ten times slower", lambda s: usual(s) * (10 if s == "recompile" else 1), 100)):
     seen = play(whole, seconds)
-    shown = [p for _, p in seen]
-    off = max(abs(a - b) for a, b in seen)
+    shown = [s[1] for s in seen]
+    off = max(abs(s[0] - s[1]) for s in seen)
     check(shown == sorted(shown) and shown[0] < 1 and 90 < shown[-1] <= 99 and off <= limit,
           f"{what}: never goes back, ends at {shown[-1]:.0f}%, at most {off:.0f} points from the real share")
 update = play(["copy", "english-text", "finishing"], usual)
-check(max(abs(a - b) for a, b in update) <= 8, "an update that reuses most of a build fills the whole bar too")
+check(max(abs(s[0] - s[1]) for s in update) <= 8, "an update that reuses most of a build fills the whole bar too")
+
+# the time left: a real install (12-23, 34 minutes; the seconds of each step), then the same on slower and faster PCs
+real = dict(zip(whole, (10, 12, 6, 7, 250, 391, 426, 360, 546, 25)))
+for times, first, later in ((1, 0.12, 0.12), (3, 0.7, 0.15), (0.5, 1.0, 0.15)):
+    seen = play(whole, lambda s: real[s] * times)
+    long = [(done, abs(shown - left) / left) for done, _, left, shown in seen if left > 180 * times]
+    worst, after = max(o for _, o in long), max(o for done, o in long if done > 32)
+    check(worst <= first and after <= later, f"time left, {34 * times:.0f} minutes in all: at most {100 * worst:.0f}% off, "
+          f"{100 * after:.0f}% after the first third")
+words = UI.BuildProgress()
+words.start("copy", [])
+check(words.time_left().startswith("usually about "), f"before this PC's pace is known: {words.time_left()}")
+words.measured = lambda: True
+for seconds, text in ((20, "less than a minute left"), (61, "about 1 min left"), (570, "about 10 min left"), (1980, "about 35 min left"),
+                      (3600, "about 1 h left"), (5000, "about 1 h 25 min left")):
+    words.seconds_left = lambda: seconds
+    check(words.time_left() == text, f"{seconds} s: {text}")
 
 # the window
 folder = Path(tempfile.mkdtemp())
@@ -131,7 +149,7 @@ def script():
     build.invoke()
 
     def running():
-        check(label().startswith("Step 7 of 10: Building the game program - about ") and str(bar.cget("mode")) == "determinate"
+        check(label().startswith("Step 7 of 10: Building the game program - ") and label().endswith(" min left") and str(bar.cget("mode")) == "determinate"
               and float(bar.cget("value")) >= 0, f"the window shows the step: {label()!r}")
         if len(sys.argv) > 1:
             picture(sys.argv[1])
@@ -145,7 +163,7 @@ def script():
         w.after(600, lambda: (go.set(), w.after(600, stopped)))
 
     def stopped():
-        check(label().startswith("Stopped. Step 7 of 10") and float(bar.cget("value")) < 100, f"after an error it says where: {label()!r}")
+        check(label().startswith("Stopped. Step 7 of 10") and "left" not in label() and float(bar.cget("value")) < 100, f"after an error it says where: {label()!r}")
         mode[0] = "ok"
         build.invoke()
         w.after(600, lambda: (check(label().startswith("Step 7 of 10"), "and the next try starts over"), go.set(), w.after(400, w.destroy)))
