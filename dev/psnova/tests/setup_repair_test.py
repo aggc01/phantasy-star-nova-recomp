@@ -105,13 +105,15 @@ sources = source(base=source(path="base.pkg", form="pkg", label="base", role="ba
                  update=source(path="update.pkg", form="pkg", label="update", role="update"), license=None)
 sourceset = source(roots={k: REPO for k in ("engine", "text", "movies")}, release=1, hashes={k: "0" for k in S.U.KINDS},
                    origins={k: "release" for k in S.U.KINDS}, releases={k: 1 for k in S.U.KINDS})
-attempt = source(set=lambda **k: None, stage=lambda n: None)
+steps = []       # what the window's progress bar is told: (step, the steps still to come)
+attempt = source(set=lambda **k: None, stage=lambda n: None, progress=lambda step, later: steps.append((step, later)))
 said = []
 
 
 def build(tag="a", **changes):
     ran.clear()
     said.clear()
+    steps.clear()
     options = dict(mode="setup", sourceset=sourceset, ids={"full": sha(tag.encode()), "native": "n", "text": tag, "movies": "m", "inputs": "i"},
                    font=Path("font"), font_sha="f", fallback_sha="g", ffmpeg_sha="h", report=said.append, attempt=attempt,
                    sources=sources, firmware=Path("PSVUPDAT.PUP"))
@@ -124,8 +126,11 @@ library = S.DATA / "installs" / first / "library"
 title = library / "decrypted" / S.TITLE
 recomp = title / "recomp"
 check(ran == list(S.STAGES), "a new build does every stage")
+whole = [*S.STAGES, "finishing"]
+check(steps == [(s, whole[i + 1:]) for i, s in enumerate(whole)], "    and tells the progress bar each one and what is left")
 build()
 check(ran == [], "run again over an undamaged build: nothing is done again")
+check(steps == [("finishing", [])], "    and the progress bar has only the finishing step")
 
 
 def damage(path, expected, what, gone=False):
@@ -163,6 +168,7 @@ check(ran[:1] == ["update"], "    and with them it is repaired")
 put(recomp / "fs/addcont0/HANDPLACED000000/data.cpk", b"dlc")
 second = build("b", donor=first, seeded={"reuse": {"native": True, "text": False, "movies": True}})
 check(ran == ["english-text"], "a build copied from an earlier one does only its own part")
+check(steps == [("copy", ["english-text", "finishing"]), ("english-text", ["finishing"]), ("finishing", [])], "    and the progress bar counts only that")
 other = S.DATA / "installs" / second / "library/decrypted" / S.TITLE / "recomp"
 check(not (other / "game_part99.c").exists() and (other / "fs/addcont0/HANDPLACED000000/data.cpk").is_file(), "    without the code, with the add-on placed by hand")
 (other / "game_host.exe").write_bytes(b"damaged")

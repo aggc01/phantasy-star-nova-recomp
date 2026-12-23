@@ -12,6 +12,7 @@ from pathlib import Path
 from queue import Empty, Queue
 import subprocess
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import traceback
@@ -24,6 +25,51 @@ REBUILD_TEXT = {
     "english-movies": "a rebuild of the English movie subtitles only (about ten minutes)",
     "english-text+english-movies": "a rebuild of the English text and movie subtitles (about fifteen minutes)",
 }
+
+# The steps of a build: what the window calls them, and about how many seconds each took in a measured 31-minute
+# install (the short ones are rough). Only their sizes next to each other matter: see BuildProgress.
+STEPS = {
+    "copy": ("Copying the prepared game", 130), "firmware": ("Preparing the Vita firmware", 10),
+    "base": ("Importing the base game", 36), "update": ("Importing the update", 10), "import": ("Preparing the patched game", 10),
+    "analyze": ("Analyzing the game", 235), "recompile": ("Recompiling the game code", 385),
+    "build": ("Building the game program", 340), "english-text": ("Building the English text", 320),
+    "english-movies": ("Building the English movie subtitles", 515), "finishing": ("Finishing", 15),
+}
+
+
+class BuildProgress:
+    """How far a build is, as an estimate. The tools a step runs do not say how far they are, so a step counts for the time it
+    usually takes: finished steps in full, the running one by its elapsed time, slowing down near its end and never
+    reaching it early. The pace of the finished steps corrects for a faster or slower PC. The percent never goes back."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.step, self.later, self.done = None, [], 0      # the running step, the ones after it, how many are finished
+        self.work = self.spent = self.started = 0.0         # usual and real seconds of the finished steps
+        self.shown = 0.0
+
+    def start(self, step, later):
+        now = self.clock()
+        if self.step:
+            self.work += STEPS[self.step][1]
+            self.spent += now - self.started
+            self.done += 1
+        self.step, self.later, self.started = step, list(later), now
+
+    def percent(self):
+        if not self.step:
+            return 0.0
+        usual = STEPS[self.step][1]
+        pace = min(max(self.spent / self.work, 0.25), 6.0) if self.work >= 60 else 1.0
+        part = (self.clock() - self.started) / (usual * pace)
+        if part > 0.8:
+            part = 1 - 0.2 / (1 + 5 * (part - 0.8))        # (the same speed at 0.8, then ever slower towards the end)
+        total = self.work + usual + sum(STEPS[s][1] for s in self.later)
+        self.shown = max(self.shown, min(100 * (self.work + usual * part) / total, 99.0))
+        return self.shown
+
+    def text(self):
+        return f"Step {self.done + 1} of {self.done + 1 + len(self.later)}: {STEPS[self.step][0]} - about {int(self.percent())}%"
 
 
 def megabytes(count):
@@ -202,8 +248,13 @@ def show(backend):
 
     status = ttk.Frame(panel)
     status.grid(row=10, columnspan=3, sticky="ew", pady=(12, 0))
-    progress = ttk.Progressbar(status, mode="indeterminate")
-    progress.pack(side="left", fill="x", expand=True)
+    bar = ttk.Frame(status)
+    bar.pack(side="left", fill="x", expand=True)
+    step_text = tk.StringVar()
+    ttk.Label(bar, textvariable=step_text).pack(anchor="w")
+    progress = ttk.Progressbar(bar, mode="indeterminate", maximum=100)
+    progress.pack(fill="x")
+    tracker = None                 # a BuildProgress, once a build has said which steps it has
 
     def start_game():
         try:
@@ -222,6 +273,7 @@ def show(backend):
 
     messages = Queue()
     worker = None
+    failure = False
     busy_controls = [*controls, export_button, check_button, install_button, rollback_button]
 
     def set_notes(text):
@@ -253,7 +305,9 @@ def show(backend):
         os.environ.pop("NOVA_SETUP_LOGS", None)
         for control in (*busy_controls, build, play):
             control.configure(state="disabled")
+        progress.configure(mode="indeterminate")   # (until the first step: checking the files has no known length)
         progress.start(20)
+        step_text.set(label)
         append(label)
 
         def work():
@@ -275,13 +329,16 @@ def show(backend):
     def say(text):
         messages.put(("status", text))
 
+    def step(name, later):
+        messages.put(("step", (name, later)))
+
     def begin():
         options = Namespace(**paths())
-        run("Starting setup…", lambda: backend.install(options, say))
+        run("Starting setup…", lambda: backend.install(options, say, step))
 
     def install_update():
         options = Namespace(font=paths()["font"])
-        run("Installing the update…", lambda: backend.install_update(options, say))
+        run("Installing the update…", lambda: backend.install_update(options, say, step))
 
     def roll_back():
         if messagebox.askyesno("Roll back", "Go back to the earlier build of the game? Your saves and settings are not changed.",
@@ -319,12 +376,23 @@ def show(backend):
             export_report()
 
     def poll():
-        nonlocal worker
+        nonlocal worker, tracker, failure
         try:
             while True:
                 kind, message = messages.get_nowait()
                 if kind == "finished":
                     progress.stop()
+                    # full after a finished build; after an error the bar and its text stay where the build stopped
+                    if not failure:
+                        progress.configure(mode="determinate", value=100 if tracker else 0)
+                        step_text.set("Finished" if tracker else "")
+                    elif tracker:
+                        step_text.set("Stopped. " + step_text.get())
+                    else:
+                        progress.configure(mode="determinate", value=0)
+                        step_text.set("")
+                    tracker = None
+                    failure = False
                     worker = None
                     for control in (*controls, export_button, build):
                         control.configure(state="normal")
@@ -333,7 +401,14 @@ def show(backend):
                     refresh_updates()
                 elif kind == "refresh":
                     refresh_updates()
+                elif kind == "step":
+                    if tracker is None:
+                        tracker = BuildProgress()
+                        progress.stop()
+                        progress.configure(mode="determinate", value=0)
+                    tracker.start(*message)
                 elif kind == "error":
+                    failure = True
                     failed(message)
                 elif kind == "result":
                     if isinstance(message, dict) and "last_result" in message:
@@ -342,6 +417,9 @@ def show(backend):
                     append(message)
         except Empty:
             pass
+        if tracker:
+            progress.configure(value=tracker.percent())
+            step_text.set(tracker.text())
         window.after(100, poll)
 
     def close():

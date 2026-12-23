@@ -60,6 +60,7 @@ def process_alive(pid) -> bool:
 
 class Attempt:
     """The latest setup attempt, written through to disk at every change so a killed setup still leaves its record."""
+    progress = None      # the setup window's progress bar: called as progress(step, the steps still to come)
 
     def __init__(self, data: Path, kind: str, private_names=(), private_paths=()):
         self.path = data / ATTEMPT

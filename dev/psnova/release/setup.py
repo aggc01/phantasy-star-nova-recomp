@@ -350,6 +350,13 @@ def skip_for_seed(level, reuse):
     return skip
 
 
+def seeded_stages(b):
+    """The stages a build copied from an earlier one does not do again."""
+    reuse = b.seeded["reuse"]
+    return [*(NATIVE_STAGES if reuse["native"] else DATA_STAGES),
+            *(stage for group, stage in (("text", "english-text"), ("movies", "english-movies")) if reuse[group])]
+
+
 def seed_generation(b, library, install, report):
     level = "native" if b.seeded["reuse"]["native"] else "data"
     source = DATA / "installs" / b.donor / "library"
@@ -360,10 +367,7 @@ def seed_generation(b, library, install, report):
     report(f"Copying the prepared game from build {b.donor[:8]} ({need / 1e9:.1f} GB) instead of rebuilding it")
     started = time.time()
     G.copy_tree_independent(source, library, skip=skip_for_seed(level, b.seeded["reuse"]))
-    stages = list(NATIVE_STAGES if level == "native" else DATA_STAGES)
-    for group, stage_name in (("text", "english-text"), ("movies", "english-movies")):
-        if b.seeded["reuse"][group]:
-            stages.append(stage_name)
+    stages = seeded_stages(b)
     report(f"Copied in {time.time() - started:.0f} s; reusing {', '.join(stages)}")
     atomic_text(install / "progress.json", json.dumps({"inputs": b.ids["full"], "stages": stages, "seeded": {
         "from": b.donor, "level": level, "reuse": b.seeded["reuse"]}}, indent=2) + "\n")
@@ -463,7 +467,14 @@ def run_build(b):
     journal = json_file(state)
     if journal and journal.get("inputs") != b.ids["full"]:
         raise SetupError(f"The install record is inconsistent. Use a fresh release folder.\n{install}")
+    progress = getattr(attempt, "progress", None) or (lambda step, later: None)
+
+    def to_come(done, after=None):
+        """The steps after `after` that `done` does not hold: what the progress bar still has to cover."""
+        return [s for s in STAGES[STAGES.index(after) + 1 if after else 0:] if s not in done] + ["finishing"]
+
     if not journal and b.donor:
+        progress("copy", to_come(seeded_stages(b)))
         G.remove_tree(library)
         seed_generation(b, library, install, report)
         journal = json_file(state)
@@ -492,6 +503,7 @@ def run_build(b):
         if name in completed:
             del completed[completed.index(name):]
             atomic_text(state, json.dumps(journal, indent=2) + "\n")
+        progress(name, to_come(completed, name))
         work()
         check_paths(outputs)
         completed.append(name)
@@ -592,6 +604,7 @@ def run_build(b):
                           extra_env={"PYTHONPATH": str(engine_root / "pipeline" / "cri")}), [english / MOVIE])
     shutil.rmtree(install / "movie-work", ignore_errors=True)   # scratch frames from the subtitle build
     attempt.stage("finishing")
+    progress("finishing", [])
     report("Installing the English language and game launcher")
     atomic_text(english / "language.txt", "English\n")
     atomic_text(english.parent / "default.txt", "en\n")
@@ -973,10 +986,11 @@ def prepare_from_folders_or_packages(args, report, attempt, unzipped):
     return run_build(build)
 
 
-def install(args, report):
+def install(args, report, progress=None):
     with setup_lock():
         selected = [getattr(args, key) for key in ("game", "update", "license", "firmware", "font") if getattr(args, key, None)]
         attempt = R.Attempt(DATA, "setup", private_names=[p.name for p in selected], private_paths=[*map(str, selected), *map(resolved_text, selected)])
+        attempt.progress = progress
 
         def say(message):
             attempt.line(message)
@@ -1109,9 +1123,10 @@ def prepare_update(args, report, attempt):
         lock.__exit__(None, None, None)
 
 
-def install_update(args, report):
+def install_update(args, report, progress=None):
     with setup_lock():
         attempt = R.Attempt(DATA, "update")
+        attempt.progress = progress
 
         def say(message):
             attempt.line(message)
