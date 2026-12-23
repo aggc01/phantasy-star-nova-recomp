@@ -164,6 +164,10 @@ as owned. If you haven't chosen an online name, Nativ asks for one the first tim
 - **Unit 13 co-op:** both players open ONLINE COOPERATIVE. One chooses HOST CO-OP and a mission; the other presses
   REFRESH until that game is listed and picks it. Once both operatives show, the host's DEPLOY starts the mission.
   Voice chat and the leaderboards don't work yet.
+- **Phantasy Star Nova co-op** (a first version, tried on one local network): off until you turn on F10 > Game > **Play
+  online** and start the game again. Type the same **Party code** on every computer to meet only each other; without one
+  you meet everyone. At the base, go to the Multiplayer Counter: one player forms a party, the others search and join.
+  Then walk to the Quest Gate, and the host picks the quest.
 - **Some networks can't connect.** Behind some mobile, carrier or university networks, two copies can't reach each other
   directly, and Nativ has no relay of its own yet. Playing on the same network always works.
 - **What other players see:** your online name and your computer's IP address, as in any peer-to-peer game. Copies

@@ -14,10 +14,11 @@ void net_set_guest_errno(int host_errno);   /* the calling thread's guest errno 
 int matching_local(void);   /* ssl_local.c: the game's matching server is this copy's own service (none chosen) */   /* connections to ip:from go to ip:to (the local matching service) */
 /* The game plays online: it gets a network and a signed-in PSN account -- net.c, np.c and http.c answer its imports. A game
  * whose pack offers online (RECOMP_GAME_OPTIONS has "online") plays online when the player's "online" setting is on (the
- * default; the launcher's Settings, F10); RECOMP_ONLINE=1|0 decides for a test, and a headless run is offline unless it asks.
+ * launcher's Settings, F10; until it is set, on, or off for a pack with RECOMP_ONLINE_DEFAULT=0 in its RUN_ENV); RECOMP_ONLINE=1|0 decides for a test, and a headless run is offline unless it asks.
  * Otherwise those imports stay the not-implemented stubs every game had before: no network, signed out -- a game whose
  * servers are gone (Unit 13's co-op, its daily challenge) keeps its offline menus instead of opening paths nothing answers */
 int net_online(void);
+int net_online_default(void);
 /* the update online play needs ("1.12"), when this copy isn't a version the pack's ONLINE_VERSIONS names (RECOMP_ONLINE_NEEDS,
  * set by vitarecomp): online stays off, and the player is told (apputil.c's network check, the F10 menu); 0 otherwise */
 const char *net_online_needs(void);
