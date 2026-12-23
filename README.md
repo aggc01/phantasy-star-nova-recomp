@@ -63,7 +63,7 @@ New in Beta 3:
 
 ## Download and play
 
-**[Download the latest release](https://github.com/aggc01/phantasy-star-nova-recomp/releases/latest)** (about 255 MB;
+**[Download the latest release](https://github.com/aggc01/phantasy-star-nova-recomp/releases/latest)** (about 260 MB;
 you need 14 GB of free space).
 
 You need:
