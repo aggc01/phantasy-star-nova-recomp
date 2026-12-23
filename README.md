@@ -1,6 +1,6 @@
 # Phantasy Star Nova Recomp
 
-![Phantasy Star Nova Recomp 0.2.0 Beta](docs/media/0.2.0/00-banner.jpg)
+![Phantasy Star Nova Recomp 0.3.0 Beta](docs/media/0.3.0/00-banner.jpg)
 
 *Phantasy Star Nova* (PS Vita, Japan, 2014) as a native Windows game, with an English translation.
 
@@ -12,27 +12,36 @@ bring your own copy of the game; nothing from the game is in this repository. Ba
 
 - The full game: title screen, gameplay, movies and saves.
 - English menus, dialogue, UI art and movie subtitles.
-- Up to 6× the Vita's resolution, 60 FPS and above, widescreen.
+- Up to 6× the Vita's resolution, 60 FPS and above, widescreen and 4:3.
+- Co-op quests over the network (a first version).
 - Keyboard and mouse as a PC game, or an Xbox or PlayStation controller.
 - An in-game menu (**F10**) for graphics, controls, language and saves.
 - Save backups, and import of a save from a real Vita.
 
 ## Status
 
-**0.2.0 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
+**0.3.0 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
 [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
+
+New in 0.3.0 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.3.0)):
+
+- Co-op, a first version: play quests together over the network. Off until you turn it on
+  ([how to play together](docs/psnova/multiplayer.md)).
+- Faster on NVIDIA cards at high resolutions, and less work for the processor on every PC.
+- 4:3 screens, a smaller HUD, and your own field of view. 21:9 and 32:9 show more of the world, with nothing stretched.
+- Setup shows its progress and about how long is left, repairs a damaged build, and puts the add-ons (DLC) in English.
+- Fixed: dialogue choices with the mouse and keyboard, the costume colour editor's keys, the item slots' key names on
+  wide screens, memory growing while the game is minimized, and safer saves.
 
 New in 0.2.0 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.2.0)):
 
 - PC controls: a mouse camera, weapon actions on the mouse, your keys on screen, a weapon wheel, the mouse in every
   menu, and your own keys. Xbox and PlayStation controllers get a Recommended layout. Much of it comes from
   caesarnothere's PSNova PC Overhaul.
-- 120, 144, 165, 240 and Unlimited FPS.
-- Widescreen: 21:9 and 32:9.
+- 120, 144, 165, 240 and Unlimited FPS, and widescreen.
 - Sharp menus, HUD and text at 2× and up.
 - Graphics presets, picked for your PC at the first start, and a new F10 menu.
-- Setup installs the game's add-ons (DLC). In 0.2.0 Beta their quests still show in Japanese: Setup builds their
-  English text from the next release.
+- Setup installs the game's add-ons (DLC).
 - Fixed: a freeze of up to 80 seconds when the game loaded certain shaders.
 
 New in Beta 4:

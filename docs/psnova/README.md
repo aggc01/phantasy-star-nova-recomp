@@ -10,10 +10,11 @@
 | The game | Title, character creation, the story, missions, movies and saves all run. |
 | English | Menus, dialogue, UI art and movie subtitles. Some lines and screens are still Japanese. |
 | Frame rate | A steady 60 FPS on the PCs it was tested on. From 0.2.0 Beta, also 120, 144, 165, 240 and Unlimited. |
-| Picture | Up to 6× the Vita's resolution, Bloom and Brightness sliders. From 0.2.0 Beta: graphics presets picked for your PC, sharp menus and text, and widescreen. |
+| Picture | Up to 6× the Vita's resolution, Bloom and Brightness sliders. From 0.2.0 Beta: graphics presets picked for your PC, sharp menus and text, and widescreen. From 0.3.0 Beta: 4:3, HUD size and field of view. |
+| Co-op | From 0.3.0 Beta, a first version: quests together over the network. Tried on one local network, not yet over the internet. |
 | Controls | Keyboard and mouse, Xbox and PlayStation controllers, every touch feature on a key and a button. |
 | Saves | The game's own saves, backups in the F10 menu, and import of a save from a real Vita. |
-| Add-ons (DLC) | From 0.2.0 Beta, Setup installs them. Their quests show in Japanese in 0.2.0 Beta; Setup builds their English text from the next release. Not every add-on's story and costume has been seen in the game yet. |
+| Add-ons (DLC) | From 0.2.0 Beta, Setup installs them. From 0.3.0 Beta, their quests and items are in English. Not every add-on's story and costume has been seen in the game yet. |
 
 Known problems are in the [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues). If something goes
 wrong, export a support report from Setup (**Export support report**) and attach it to an issue.
@@ -26,10 +27,11 @@ Playing:
 - [PSNova PC Overhaul](pc-overhaul.md): what the controls took from caesarnothere's mod.
 - [Frame rate](frame-rate.md): 60 FPS and above, and what to do if the game runs slow.
 - [Bloom and Brightness](bloom.md): turning down the glow, and keeping the picture bright.
-- [Sharp menus and text](ui-upscale.md) and [widescreen](widescreen.md) (0.2.0 Beta).
+- [Sharp menus and text](ui-upscale.md) and [widescreen, 4:3, HUD size and field of view](widescreen.md).
+- [Playing together](multiplayer.md): co-op, step by step (0.3.0 Beta).
 - [The English localization](english.md): how Setup builds it, fan-translated copies, and fonts.
 - [Save backups](save-backups.md) and [importing a PS Vita save](save-import.md).
-- [Add-ons (DLC) in Setup](setup-dlc.md) (0.2.0 Beta).
+- [Add-ons (DLC) in Setup](setup-dlc.md).
 
 The plan: [roadmap.md](roadmap.md).
 

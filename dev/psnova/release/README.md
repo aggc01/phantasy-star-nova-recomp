@@ -1,6 +1,6 @@
 # Phantasy Star Nova Recomp for Windows
 
-**0.2.0 Beta**
+**0.3.0 Beta**
 
 Play the Japanese PS Vita release of *Phantasy Star Nova* on a Windows PC from your own game files. You extract this release, run one setup program, and point it at your copy of the game. Setup builds the game on your PC, applies the English localization and the graphics and performance enhancements, and creates **Phantasy Star Nova.exe**.
 
@@ -93,6 +93,8 @@ In menus the mouse points and clicks, the right button goes back, and the wheel 
 **Controller**: plug in an Xbox or PlayStation pad at any time. The default **Auto** input mode follows the device you used last, so you can swap between controller and keyboard and mouse without changing a setting. In the **Recommended** layout, hold **LB** for the item palette and **RB** for the weapon wheel. **B / Circle** confirms and **A / Cross** cancels, as in the original Japanese game (F10 → Controls → Confirm button swaps them).
 
 **Character names** can be typed on the keyboard, or entered with the controller on the on-screen grid.
+
+**Playing together** (a first version): turn on **F10 → Game → Play online**, type the same **Party code** as your friends, and start the game again. Then meet at the Multiplayer Counter in the ship's Multiplayer Room. Other players can see your online name and your computer's IP address. The steps are on the [multiplayer page](https://github.com/aggc01/phantasy-star-nova-recomp/blob/psnova/docs/psnova/multiplayer.md).
 
 ## Saves, settings and logs
 

@@ -1,8 +1,17 @@
-# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.2.0 Beta
+# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.3.0 Beta
 
 These notes are for whoever builds and shares the release. They are not for players. The player-facing instructions are in [README.md](README.md). Delete this file from the download if you do not want to share it.
 
-## Next release (not built yet)
+## 0.3.0 Beta (23 December 2026)
+
+Feed release 7, version `0.3.0-beta`. Not published yet. The next feed release must be 8.
+
+### What changed since 0.2.0 Beta
+
+- Engine: ad hoc co-op with a party code, off until the player turns it on (12869c1..9cf5f36); 4:3 (4cd97ce); field of view and HUD size (f5f86f9, 4f6aa08); 21:9 and 32:9 without stretching (cf381e5..c02c705); the camera above 60 fps (1b9f631, a640213); no repeat presents on high-refresh screens (19e4da4); the lighter half-float form on NVIDIA, sleeping waits and import calls counted without a lock (6ee1e65..ae2e156); the RADV culling form (280f13f); fixes for issues 4, 9, 17, 21 and 22; memory while minimized, threads, sound and safer saves (cd8d60d..3ea8e17, 87e2c9e). The recompiler and runtime changed, so every install does a full rebuild.
+- Setup: a progress bar with the time left (bb4e4d9, 9cbd56a), the repair of a damaged build (3c43faf), and the add-ons' English text (94476e3, afeaeec). These reach players only through the download, not the feed.
+
+### The add-ons' English text
 
 - Setup: the add-ons' English text. 0.2.0 Beta installed the add-ons but never built their English text: `build_dlc.py` was in `localization\`, yet no Setup step ran it, so a 0.2.0 install shows the add-on quests in Japanese (found and checked in the game on 16 December 2026). The 0.2.0 check missed it because the routes ran the install's `game_host.exe` with the development folder's `fs`, whose language overlay has the English add-ons. Now, after the add-ons are copied into a build (`sync_addons`, at the end of every setup and update and after a rollback), `english_addons` runs `localization\text\build_dlc.py` on the build's `fs\addcont0` and puts the result in `fs\lang\en\addcont0`. It builds again only when the add-ons, the game's inputs, the text component or the fonts change (its record: `fs\lang\en\addcont0\.setup-addons.json`), and a failure never stops setup (the log says so, and the add-ons play in Japanese). Test: `dev\psnova\tests\setup_addon_text_test.py`.
 - `build_dlc.py` moved into `localization\text\`, so it is part of the text component and a text update brings it along. It also runs in Python's isolated mode now, as Setup runs its builders: it found `build_text.py` only through the script's own folder, which isolated mode leaves off the import path.

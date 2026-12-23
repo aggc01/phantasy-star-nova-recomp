@@ -3,7 +3,20 @@
 What is done, what comes next, and what is only an idea. Each item keeps its ID, so a report or a release note can
 name it. Ideas and bug reports are welcome in the [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
 
-## New in 0.2.0 Beta
+## New in 0.3.0 Beta
+
+- **Co-op**, a first version: quests together over the network ([multiplayer.md](multiplayer.md)). Still to do: a test over
+  the internet.
+- **E1. 4:3** in F10 → Display, and 21:9 and 32:9 without stretching ([widescreen.md](widescreen.md)).
+- **E2.** HUD size, on F10 → Display ([widescreen.md](widescreen.md)).
+- **E3.** Field of view, on F10 → Game ([widescreen.md](widescreen.md)).
+- **E4.** More detail at a distance: nothing to turn up was found. The engine can swap in simpler models far away, but the
+  maps don't use it.
+- **F1.** The add-ons' (DLC) quests and items in English ([setup-dlc.md](setup-dlc.md)).
+- Setup shows its progress and repairs a damaged build.
+- Less work for NVIDIA cards at high resolutions, and for the processor on every PC.
+
+## Done in 0.2.0 Beta
 
 - **D3. Controls as a PC game.** Keyboard and mouse with a mouse camera, Xbox and PlayStation layouts, a weapon wheel,
   the touch features on keys and buttons, the mouse in every menu, and PC key rebinding. Much of it adapted from
@@ -12,8 +25,7 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - **B2. Sharp menus, HUD and text** at 2× and up ([ui-upscale.md](ui-upscale.md)).
 - **E1. Widescreen** 21:9 and 32:9, with the HUD kept at the edges ([widescreen.md](widescreen.md)). Still to do: a test
   on a real ultra-wide monitor.
-- **F1. Add-ons (DLC)** installed by Setup ([setup-dlc.md](setup-dlc.md)). Their quests show in Japanese in 0.2.0 Beta;
-  the English text comes with the next release.
+- **F1. Add-ons (DLC)** installed by Setup ([setup-dlc.md](setup-dlc.md)).
 - Graphics presets in F10 → Graphics, picked for your PC on the first start.
 - Fixed: a freeze of up to 80 seconds when the game loads certain shaders.
 - Smoother frame pacing on Windows.
@@ -28,19 +40,11 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - **D2.** Keys for the item slots (Beta 3).
 - **G1.** Import a PS Vita save (Beta 3) ([save-import.md](save-import.md)).
 
-## Done, in the next version
-
-- **E2.** HUD size, on F10 > Display ([widescreen.md](widescreen.md)).
-- **E3.** Field of view, on F10 > the game's page ([widescreen.md](widescreen.md)).
-- **E4.** More detail at a distance: nothing to turn up was found. The engine can swap in simpler models far away, but the
-  maps don't use it.
-
 ## Known problems being worked on
 
 - **A2.** An outside frame limiter (the NVIDIA App, RivaTuner) could make the game crawl. A fix is in, waiting for a
   player with one to confirm it. The F10 frame rate is still the better way.
 - **A4.** Stretched triangles on AMD cards: a fix is in since Beta 2, waiting for an AMD player to confirm it.
-- Holding a direction in a menu scrolls too slowly.
 - On a PC whose CPU is kept busy by other programs, the frame rate can fall to about 45.
 
 ## Next
