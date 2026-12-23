@@ -265,14 +265,17 @@ uint32_t usse_spirv_vary_ncomp(const UsseVertexLayout *vl, int word) {
 	for (int k = k0; k < k1; k++) { int n; vary_sem(vl, k, &n); w |= (uint32_t)n << (3 * (k - k0)); }
 	return w;
 }
+static int f16_auto_lean;
+void usse_spirv_set_f16_auto(int lean) { f16_auto_lean = lean != 0; }
 static int f16_mode(void) {
 	static int m = -1;
+	/* auto (a pack's RUN_ENV): fixedlean where gfx_gpu.c says the card gains from it and was looked at (NVIDIA), else masked */
 	/* Android's default is fixedlean: on a Mali-G77 (Nova's base at 2x) 35.7 -> 51.3 fps, GPU 28.0 -> 18.9 ms, the picture
 	 * the same (fixed 36.7, native 41.7). Elsewhere masked */
 #ifdef __ANDROID__
-	if (m < 0) { const char *e = getenv("RECOMP_GPU_F16"); if (!e || !*e) e = "fixedlean"; m = !strcmp(e, "masked") ? 1 :
+	if (m < 0) { const char *e = getenv("RECOMP_GPU_F16"); if (!e || !*e || !strcmp(e, "auto")) e = "fixedlean"; m = !strcmp(e, "masked") ? 1 :
 #else
-	if (m < 0) { const char *e = getenv("RECOMP_GPU_F16"); m = !e || !*e || !strcmp(e, "masked") ? 1 :
+	if (m < 0) { const char *e = getenv("RECOMP_GPU_F16"); if (e && !strcmp(e, "auto")) e = f16_auto_lean ? "fixedlean" : "masked"; m = !e || !*e || !strcmp(e, "masked") ? 1 :
 #endif
 		!strcmp(e, "native") ? 2 : !strcmp(e, "fixed") ? 3 : !strcmp(e, "fixedlean") ? 4 : 0; }
 	return m;

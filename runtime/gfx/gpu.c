@@ -348,7 +348,7 @@ static void h_release(Cpu *c) { RET(0); }   /* PVRSRVRelease */
  * It sleeps here too, up to 2 ms at a time (then Sony's loop asks again): returning at once, the wait was a loop of
  * calls for as long as the scene took to come -- Phantasy Star Nova's render callback thread made ~22,000 a frame, a
  * whole fast core of a handheld that the game's other threads then waited for. RECOMP_GPU_SIGNAL_SLEEP=0|1: on by default
- * on Android only */
+ * on Android only; elsewhere a pack asks for it (Nova's does) */
 static int signal_sleep(void) {
 	static int v = -1;
 	if (v < 0) { const char *e = getenv("RECOMP_GPU_SIGNAL_SLEEP");

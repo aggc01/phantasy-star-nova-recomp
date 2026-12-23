@@ -538,6 +538,12 @@ static int fetch_mode(void) {
 			usse_spirv_set_f16_lean(l && *l == '1');
 #endif
 		}
+		{	/* RECOMP_GPU_F16=auto: the lighter F32 -> F16 form on NVIDIA -- Nova's base at 6x: GPU 7.3 -> 4.5 ms a frame, the picture
+			 * the same (2026-12-23). Other cards keep the exact form until someone has looked: overflow is the driver's there */
+			const char *f = getenv("RECOMP_GPU_F16"), *name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(gpu()), SDL_PROP_GPU_DEVICE_NAME_STRING, 0);
+			const int nv = name && strstr(name, "NVIDIA"); usse_spirv_set_f16_auto(nv);
+			if (f && !strcmp(f, "auto")) fprintf(stderr, "    gpu: half floats: %s form (%s)\n", nv ? "light" : "exact", name ? name : "unknown card");
+		}
 		if (trace_sync()) fprintf(stderr, "gpu trace: FRAGCOLOR fetch mode %s\n", m == 2 ? "fb (framebuffer fetch)" : "copy");
 	}
 	return m;
