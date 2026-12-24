@@ -3,12 +3,12 @@
   "channel": "stable",
   "components": {
     "engine": {
-      "content_sha256": "c280adbdecab14b6e7d63f430e5189f4a6cc79f77cd809550d111ec55218e734",
+      "content_sha256": "ddf95ad896643fa06cda4929d916e672e6f9c0e2d726cb501caffdb6bad82e69",
       "files": 325,
-      "payload": "engine-c280adbdecab14b6.zip",
+      "payload": "engine-ddf95ad896643fa0.zip",
       "rebuild": "full",
-      "sha256": "b311a42279872bb5bff34b22ca3e035a4b102bbb1e2c97003bff9bdd4c900b2b",
-      "size": 3631057
+      "sha256": "0375510283ffd1a6ada3ddfd30c9094aa7b721c01d96d804c0cd4113700ac474",
+      "size": 3660977
     },
     "movies": {
       "content_sha256": "8b070a9f5709c5ecd7f29e4a417165bde68737e7d9b968955f86c8894b133b5e",
@@ -19,18 +19,18 @@
       "size": 77869
     },
     "text": {
-      "content_sha256": "f26a4220bd9388f462b2557ad0549d136c3fc263179426e5ea457dd074d74908",
-      "files": 23,
-      "payload": "text-f26a4220bd9388f4.zip",
+      "content_sha256": "c4adaa92aaf89201b5ced70f50da8d3d2273ca9d8c305c3377df970a2ddcfd51",
+      "files": 24,
+      "payload": "text-c4adaa92aaf89201.zip",
       "rebuild": "english-text",
-      "sha256": "0743f3e3cac9ef0ab100201a2b1000ba507bf0b58f1b9605099fa6fe012ad1bf",
-      "size": 1067663
+      "sha256": "f6e7cba6f33e6870db1ee731da30caeaa95b4328f86f92d2162728d404e4e3cb",
+      "size": 1069981
     }
   },
   "min_updater": 1,
-  "notes": "0.2.0 Beta: PC controls with a weapon wheel (Tab), the mouse in every menu, above 60 FPS (120 to Unlimited), widescreen, sharp menus and text, graphics presets picked for your PC, English add-on (DLC) text, and a fix for a long shader freeze. Download the full release to have Setup install your add-ons. The game is rebuilt (about 30 minutes).",
-  "published": "2026-12-13T20:50:30Z",
-  "release": 6,
+  "notes": "0.3.0 Beta: co-op over the network, a first version (F10 > Game > Play online, off until you turn it on), faster on NVIDIA cards at high resolutions, 4:3 screens, HUD size, field of view, 21:9 and 32:9 without stretching, and fixes for dialogue choices, the colour editor, wide screens, memory while minimized and saves. Download the full release for the new Setup: a progress bar, repair, and the add-ons (DLC) in English. The game is rebuilt (about 30 minutes).",
+  "published": "2026-12-23T13:36:06Z",
+  "release": 7,
   "schema": 1,
-  "version": "0.2.0-beta"
+  "version": "0.3.0-beta"
 }
