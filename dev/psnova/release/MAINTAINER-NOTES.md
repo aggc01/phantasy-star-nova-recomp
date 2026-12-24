@@ -11,6 +11,29 @@ Feed release 7, version `0.3.0-beta`. Not published yet. The next feed release m
 - Engine: ad hoc co-op with a party code, off until the player turns it on (12869c1..9cf5f36); 4:3 (4cd97ce); field of view and HUD size (f5f86f9, 4f6aa08); 21:9 and 32:9 without stretching (cf381e5..c02c705); the camera above 60 fps (1b9f631, a640213); no repeat presents on high-refresh screens (19e4da4); the lighter half-float form on NVIDIA, sleeping waits and import calls counted without a lock (6ee1e65..ae2e156); the RADV culling form (280f13f); fixes for issues 4, 9, 17, 21 and 22; memory while minimized, threads, sound and safer saves (cd8d60d..3ea8e17, 87e2c9e). The recompiler and runtime changed, so every install does a full rebuild.
 - Setup: a progress bar with the time left (bb4e4d9, 9cbd56a), the repair of a damaged build (3c43faf), and the add-ons' English text (94476e3, afeaeec). These reach players only through the download, not the feed.
 
+### How it was built
+
+- From 9012c72 and the 0.2.0 release folder: every shipped text file comes from the commit; `engine\python`, `engine\toolchain`, FFmpeg and the two launchers are the 0.2.0 files, compared by SHA-256.
+- `release.json` release 7, version `0.3.0-beta`; `version.txt` `0.3.0-beta`; `source_version.txt` `9012c72 2026-12-23`. Folder: 9691 files, 807 MB.
+- ZIP `Phantasy-Star-Nova-Recomp-0.3.0-beta-windows.zip`: 9690 files, 262,505,451 bytes, SHA-256 `fac5a6a355fea223a86443e6b8cb366e4b1592e5a07a2580541fcc41f20e7fb7`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
+
+### Feed release 7 (signed locally, not on the live feed)
+
+Stamp 2026-12-23T13:36:06Z, verified with the main public key: `engine-ddf95ad896643fa0.zip` (3,660,977 bytes), `text-c4adaa92aaf89201.zip` (1,069,981 bytes), `movies-8b070a9f5709c5ec.zip` (77,869 bytes, the same as in release 6). Its 357 files are identical to the release folder's.
+
+### Tests (23 December 2026)
+
+- **Clean install, passed.** From the exact ZIP into a folder with `é`: exit 0 after 33.5 min, 8.8 GB memory peak, 28 of 28 add-ons installed and with English text. On the build's own files: base-walk 60.0 fps, mission-field 59.99-60.04 (no hitch in the measured parts), the preset auto-pick chose Very high and held 60, and all 116 add-on opens came from `fs\lang\en\addcont0`.
+- **Automatic update from 0.2.0, passed.** A local signed feed: "release 7 is available, 4.7 MB, rebuild: full", exit 0 after 44.8 min on a busy PC, player files unchanged, rollback available. The game holds 58.9-60.0 fps with some hitches; the clean build hitched the same way under the same load, so the load is the cause.
+- **Co-op, two copies on one PC, passed:** 59.4 fps on both.
+- **The ZIP extracted over a 0.2.0 install, NOT FINISHED.** Setup failed twice because Windows ran out of memory while other heavy programs ran (once at the game executable, once at the movies). The 0.2.0 build stayed playable and the finished steps were kept. Repeat it before publishing.
+- Not tested: co-op over the internet, AMD and Intel cards, Linux, Windows 10, a real ultra-wide screen, a physical controller, the live feed.
+
+### Good to know
+
+- After an automatic update the log and the support report still say `0.2.0-beta`: the installed Setup copies its own `version.txt` beside the new engine. Tell the builds apart by the build date and `pipeline\source_version.txt`.
+- When Windows runs out of memory, Setup shows the raw error (`WinError 1455`, or FFmpeg failing on a clip). Closing other programs and running Setup again goes on from the finished steps.
+
 ### The add-ons' English text
 
 - Setup: the add-ons' English text. 0.2.0 Beta installed the add-ons but never built their English text: `build_dlc.py` was in `localization\`, yet no Setup step ran it, so a 0.2.0 install shows the add-on quests in Japanese (found and checked in the game on 16 December 2026). The 0.2.0 check missed it because the routes ran the install's `game_host.exe` with the development folder's `fs`, whose language overlay has the English add-ons. Now, after the add-ons are copied into a build (`sync_addons`, at the end of every setup and update and after a rollback), `english_addons` runs `localization\text\build_dlc.py` on the build's `fs\addcont0` and puts the result in `fs\lang\en\addcont0`. It builds again only when the add-ons, the game's inputs, the text component or the fonts change (its record: `fs\lang\en\addcont0\.setup-addons.json`), and a failure never stops setup (the log says so, and the add-ons play in Japanese). Test: `dev\psnova\tests\setup_addon_text_test.py`.
