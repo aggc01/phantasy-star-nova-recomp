@@ -4,7 +4,7 @@ These notes are for whoever builds and shares the release. They are not for play
 
 ## 0.3.0 Beta (23 December 2026)
 
-Feed release 7, version `0.3.0-beta`. Not published yet. The next feed release must be 8.
+Feed release 7, version `0.3.0-beta`, built from 9012c72. Published 2026-12-24: GitHub release `v0.3.0` (tag at 8eb160a, which adds only the README's download size and this file on top of 9012c72), marked latest, asset the 9012c72 ZIP (downloaded again, the SHA-256 matches); psnova pushed to 8eb160a; feed commit c8da945 on `update-feed`. Verified: the live manifest, signature and three payloads are byte-identical to the signed ones and `verify` with the main public key passes; an untouched 0.2.0 install asking the live feed reports "release 7 is available, 0.3.0-beta (release 7), 4.7 MB, rebuild: full", and a 0.3.0 install reports "up to date". The next feed release must be 8.
 
 ### What changed since 0.2.0 Beta
 
@@ -17,7 +17,7 @@ Feed release 7, version `0.3.0-beta`. Not published yet. The next feed release m
 - `release.json` release 7, version `0.3.0-beta`; `version.txt` `0.3.0-beta`; `source_version.txt` `9012c72 2026-12-23`. Folder: 9691 files, 807 MB.
 - ZIP `Phantasy-Star-Nova-Recomp-0.3.0-beta-windows.zip`: 9690 files, 262,505,451 bytes, SHA-256 `fac5a6a355fea223a86443e6b8cb366e4b1592e5a07a2580541fcc41f20e7fb7`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
 
-### Feed release 7 (signed locally, not on the live feed)
+### Feed release 7 (published 2026-12-24, feed commit c8da945)
 
 Stamp 2026-12-23T13:36:06Z, verified with the main public key: `engine-ddf95ad896643fa0.zip` (3,660,977 bytes), `text-c4adaa92aaf89201.zip` (1,069,981 bytes), `movies-8b070a9f5709c5ec.zip` (77,869 bytes, the same as in release 6). Its 357 files are identical to the release folder's.
 
@@ -27,7 +27,7 @@ Stamp 2026-12-23T13:36:06Z, verified with the main public key: `engine-ddf95ad89
 - **Automatic update from 0.2.0, passed.** A local signed feed: "release 7 is available, 4.7 MB, rebuild: full", exit 0 after 44.8 min on a busy PC, player files unchanged, rollback available. The game holds 58.9-60.0 fps with some hitches; the clean build hitched the same way under the same load, so the load is the cause.
 - **Co-op, two copies on one PC, passed:** 59.4 fps on both.
 - **The ZIP extracted over a 0.2.0 install, passed (24 December 2026).** Player files unchanged, 28 of 28 add-ons in English, rollback available; the generated code, English archives and add-ons are identical to the clean install's. base-walk 60.0 fps, mission-field 59.98-60.0. Two earlier tries stopped because Windows ran out of memory while other heavy programs ran (once at the game executable, once at the movies); the 0.2.0 build stayed playable, and running Setup again went on from the finished steps. One mission run had stalls of several seconds because the drive answered late; the repeat had none.
-- Not tested: co-op over the internet, AMD and Intel cards, Linux, Windows 10, a real ultra-wide screen, a physical controller, the live feed.
+- Not tested: co-op over the internet, AMD and Intel cards, Linux, Windows 10, a real ultra-wide screen, a physical controller, installing an update from the live feed (only the check was run there; the install was run from a local copy of the same files).
 
 ### Good to know
 
