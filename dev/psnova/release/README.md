@@ -172,4 +172,6 @@ From a command prompt: `"Setup Phantasy Star Nova.exe" --export-report`.
 
 ## Credits and licenses
 
+Most of the English text is [Arks-Layer](https://arks-layer.com)'s fan translation, nearly all of it word for word. This project added the messages it left in Japanese, the UI art, the movie subtitles and the add-ons. Thank you to everyone at Arks-Layer who worked on it.
+
 The project license is in `engine\LICENSE`. Third-party software is listed in `engine\THIRD_PARTY.md`, and the toolchain and FFmpeg notices are in `engine\release\TOOLCHAIN.md`. The font's attribution is in `localization\fonts\ATTRIBUTION.md` and its license in `localization\fonts\OFL.txt`. *Phantasy Star Nova* is the property of its owners. This project does not include any game files.
