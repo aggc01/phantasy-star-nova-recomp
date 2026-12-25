@@ -11,13 +11,30 @@ applies to. No game file is in the repository. On your PC, Setup (or, in a sourc
    place;
 4. puts both archives in the game's `lang\en` folder and makes English the starting language.
 
+## Whose translation it is
+
+Most of the English text is the fan translation by [Arks-Layer](https://arks-layer.com). Of its 17,097 English
+messages, 16,978 (99.3%) are used here word for word, and about a hundred were corrected or completed. This project added:
+
+- 7,305 messages that Arks-Layer's patch left untranslated;
+- the UI art, redrawn in English;
+- the movie subtitles, translated again with Arks-Layer's as a reference;
+- the add-ons (DLC).
+
+Thank you to everyone at Arks-Layer who worked on it.
+
+## Switching the language
+
 Your original archives stay untouched. **F10 → Game → Language** switches between English and the original Japanese;
 the change applies the next time you start the game. A later run only rebuilds what changed.
 
-If your copy already carries a fan translation (such as Arks-Layer's English patch, often found merged into a
-"v1.05 English" copy), the build removes it and builds this English in its place:
+## Copies that already carry a fan translation
 
-- the update's archive is rebuilt from the untouched base game, so none of the fan's text is left;
+If your copy already has a fan translation in its files (such as Arks-Layer's patch, often found merged into a
+"v1.05 English" copy), the build first puts the original Japanese files back, then builds this English on them:
+
+- the update's archive is rebuilt from the untouched base game. Most of the English you then see is still Arks-Layer's
+  translation, as above;
 - the story movies, which the fan translation re-encoded with its English under the Japanese line, have both lines
   erased before the English subtitles are drawn;
 - the opening warning screen, which the fan translation turns into its credits, is drawn again in English.

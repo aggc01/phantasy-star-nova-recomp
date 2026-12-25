@@ -118,7 +118,9 @@ GPL version 2 or later, like Project Nativ: see [LICENSE](LICENSE). Third-party 
 ([THIRD_PARTY.md](THIRD_PARTY.md)). This repository contains no Sony or game code.
 
 - Built on [Project Nativ](https://github.com/TheLostPantheon/nativ) ([support it on Ko-fi](https://ko-fi.com/kingtorro)).
-- The English text started from Arks-Layer's fan translation and was revised and extended here.
+- Most of the English text is [Arks-Layer](https://arks-layer.com)'s fan translation, nearly all of it word for word.
+  This project added the messages it left in Japanese, the UI art, the movie subtitles and the add-ons
+  ([details](docs/psnova/english.md#whose-translation-it-is)).
 - Fonts: Noto Sans ExtraCondensed Medium and Noto Sans Medium by the Noto Project Authors (SIL Open Font License).
 - Movie subtitles are encoded with [FFmpeg](https://ffmpeg.org/) (Gyan Doshi's Windows build).
 
