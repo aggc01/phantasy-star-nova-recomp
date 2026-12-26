@@ -302,9 +302,11 @@ def verify_payload(path: Path, size: int, sha256: str) -> None:
         raise UpdateError("The downloaded update does not match the signed manifest. It was not unpacked.")
 
 
-def extract_component(zip_path: Path, kind: str, destination: Path, content_sha256: str, release: int, engine_support: Path | None) -> Path:
+def extract_component(zip_path: Path, kind: str, destination: Path, content_sha256: str, release: int, engine_support: Path | None,
+                      version: str = "") -> Path:
     """Unpack a verified payload into `destination` (a new folder). Every member must be a plain file inside the component's
-    folders with a Windows-safe name. The unpacked tree must hash to the manifest's content hash. Raises UpdateError."""
+    folders with a Windows-safe name. The unpacked tree must hash to the manifest's content hash. An engine's version.txt says
+    `version`, the manifest's: the program prints it in its log. Raises UpdateError."""
     from vitadecrypt.pkg import unsafe_name_reason   # the same Windows-name rules the PKG importer applies
     partial = destination.with_name(destination.name + ".tmp")
     remove_tree(partial)
@@ -341,6 +343,8 @@ def extract_component(zip_path: Path, kind: str, destination: Path, content_sha2
                     shutil.copytree(source, partial / name)
                 elif source.is_file():
                     shutil.copyfile(source, partial / name)
+            if version.strip():
+                (partial / "version.txt").write_text(version.strip() + "\n", encoding="utf-8", newline="\n")
         atomic_json(partial / "component.json", {"kind": kind, "content_sha256": content_sha256, "release": release})
         partial.replace(destination)
     except zipfile.BadZipFile:

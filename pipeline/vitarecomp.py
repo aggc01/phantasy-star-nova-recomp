@@ -646,12 +646,15 @@ def tools_version():
 def build_version():
     """the version a built program prints first in its log (runtime/core/main.c): tools_version, or for a folder
     unpacked from a GitHub ZIP (no git, no version.txt) the commit GitHub wrote into source_version.txt
-    (export-subst, .gitattributes). tools_version stays "" there, so update still rebuilds every time."""
+    (export-subst, .gitattributes). tools_version stays "" there, so update still rebuilds every time.
+    An install shows both, "0.3.0-beta (9012c72 2026-12-23)": Phantasy Star Nova's Setup up to 0.3.0 kept the first
+    release's version.txt when it updated the sources, and only the commit told which code a log came from."""
     v = tools_version()
-    if v: return v
     try: s = open(os.path.join(ROOT, "pipeline", "source_version.txt"), encoding="utf-8").read().strip()
     except OSError: s = ""
-    return f"zip {s}" if s and not s.startswith("$Format") else "unknown"
+    if s.startswith("$Format"): s = ""
+    if v: return f"{v} ({s})" if s and os.path.isfile(os.path.join(ROOT, "version.txt")) else v
+    return f"zip {s}" if s else "unknown"
 
 
 def cmd_ready(g):

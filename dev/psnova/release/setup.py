@@ -1283,7 +1283,8 @@ def prepare_update(args, report, attempt):
                                         item["sha256"])
                     U.verify_payload(payload, item["size"], item["sha256"])
                     report(f"Checked the {kind} update against the signed manifest; unpacking it")
-                    U.extract_component(payload, kind, folder, item["content_sha256"], manifest["release"], ENGINE)
+                    U.extract_component(payload, kind, folder, item["content_sha256"], manifest["release"], ENGINE,
+                                        manifest["version"])
                 except U.UpdateError as error:
                     payload.unlink(missing_ok=True)
                     raise SetupError(str(error)) from error
