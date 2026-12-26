@@ -1,6 +1,6 @@
 # Phantasy Star Nova Recomp
 
-![Phantasy Star Nova Recomp 0.3.0 Beta](docs/media/0.3.0/00-banner.jpg)
+![Phantasy Star Nova Recomp 0.3.5 Beta](docs/media/0.3.5/00-banner.jpg)
 
 *Phantasy Star Nova* (PS Vita, Japan, 2014) as a native Windows game, with an English translation.
 
@@ -20,8 +20,17 @@ bring your own copy of the game; nothing from the game is in this repository. Ba
 
 ## Status
 
-**0.3.0 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
+**0.3.5 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
 [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
+
+New in 0.3.5 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.3.5)):
+
+- A new Setup window: it finds your game files by itself, shows what is new with pictures, and is made for light and dark mode.
+- Add a translation you downloaded, such as Arks-Layer's English patch, and switch between them in F10.
+- Updates no longer need your game files.
+- Fixed above 60 FPS: story scenes that stood still, slow heads, wild hair, and sticks that jumped.
+- Fixed: a menu press that moved two rows, the item palette's bottom row, and a HUD that changed its size, or on a wide screen its place, while a
+  message was up.
 
 New in 0.3.0 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.3.0)):
 

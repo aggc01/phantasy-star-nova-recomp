@@ -1,10 +1,19 @@
-# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.3.0 Beta
+# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.3.5 Beta
 
 These notes are for whoever builds and shares the release. They are not for players. The player-facing instructions are in [README.md](README.md). Delete this file from the download if you do not want to share it.
 
-## After 0.3.0 Beta (26 December 2026, not released)
+## 0.3.5 Beta (26 December 2026)
 
-Setup only, and one small change in the engine. **Setup's own files reach players only through a new download, not the feed.** `README.md`, `docs/psnova/english.md` and the root `README.md` already describe the new window, so push them together with the release that has it.
+Feed release 8, version `0.3.5-beta`. How it was built, its files and its tests are recorded here after they are done.
+
+### What changed since 0.3.0 Beta
+
+**Setup's own files reach players only through the download, not the feed.** The engine changed too, with new places in `PREHOOKS`: the game's C is made again, so every install does a full rebuild.
+
+- **Story scenes, hair, sticks and counters above 60 fps** (8f6cf89, 8256acc; `packs\PCSG00351\hooks.c`). The game cuts a frame's length in 60ths to a whole number: 0 above 120 fps for heads, camera pans and moving pictures, and never a step above 60 for some counters. Off switches to compare with 0.3.0: `RECOMP_PSN_TURN=0`, `RECOMP_PSN_COUNT=0`, `RECOMP_PSN_HAIR=0`, `RECOMP_PSN_PAD_SYNC=0`, `RECOMP_HUD_KEEP=0`.
+- **Menus** (49af2ab): the first repeat comes after 267 ms at every rate. The item palette's bottom row and the HUD's size under a menu (8f6cf89, e16803d).
+- **Ultra-wide** (issue 30; 672c32b; `runtime\gfx\gfx_gpu.c`, `hud_kept` and `flat_next_frame`): under a message or a menu panel the HUD that was there keeps its edge, only what is new goes to the middle. A loading picture stays 16:9 until it is gone, though the game already draws the world behind it. The engine alone, no hook.
+- **The version label** (d14a443): after an update the log and the support report name the installed version.
 
 - **Issue 28.** An update, a new release over the old folder, another font and new add-ons no longer need the original game files (867ff2b; see "Without the original files" below). Tried in full on a 0.2.0 install with its game files taken away, 51 minutes on a busy PC: the same build ID as with the files, all 122 generated C files, the English text, movies and add-ons identical, `NovaData\Player` untouched.
 - **The window** is made anew (`setup_ui.py`, with its drawing in `setup_look.py`): one page at a time with one main button, light or dark as Windows is, scaled to the screen, usable with the keyboard alone. It finds the game files by itself, takes a folder or files dropped on it, shows the steps of the build, and **Stop** ends the running tool and everything it started.

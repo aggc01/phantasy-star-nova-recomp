@@ -18,6 +18,9 @@ Above 60 the game needs a faster CPU, and the picture only gets smoother if the 
   Vita's resolution.
 - When other programs keep every CPU core busy, the game can fall to about 45 FPS. A PC with two cores and four
   threads holds 60 when nothing else is running.
+- From 0.3.5 Beta, what the game counts in frames of a 60th runs right above 60 too. Before, heads and camera pans in story
+  scenes stood still above 120 FPS and the scene waited for them, long hair swung by itself, and a stuck companion did not
+  look for another way.
 - Holding a direction in a menu starts to repeat after about a quarter of a second at every rate, as on the Vita. Then the
   list moves 20 rows a second at 60 and above, and 10 at 30.
 

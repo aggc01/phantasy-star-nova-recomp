@@ -1,6 +1,6 @@
 # Phantasy Star Nova Recomp for Windows
 
-**0.3.0 Beta**
+**0.3.5 Beta**
 
 Play the Japanese PS Vita release of *Phantasy Star Nova* on a Windows PC from your own game files. You extract this release, run one setup program, and point it at your copy of the game. Setup builds the game on your PC, applies the English localization and the graphics and performance enhancements, and creates **Phantasy Star Nova.exe**.
 
@@ -69,7 +69,7 @@ Windows or your antivirus may ask about the program you just built, because it w
 
 ## Playing
 
-The first launch uses English at 4× internal resolution and a 60 FPS target. It starts with a card that explains how touch input works on a PC. Press **Esc** to skip it. Press **F10** at any time to open the overlay, where you can change the controls, resolution, frame rate and language.
+The first launch is in English at 60 FPS, with graphics settings picked for your PC. It starts with a card that explains how touch input works on a PC. Press **Esc** to skip it. Press **F10** at any time to open the overlay, where you can change the controls, resolution, frame rate and language.
 
 **Keyboard and mouse** (the **PC** layout; change any key in F10 → Controls → PC keys)
 

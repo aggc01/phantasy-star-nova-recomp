@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "version": "0.3.5 Beta",
+  "date": "2026-12-27",
+  "items": [
+    {
+      "title": "A new Setup window",
+      "picture": "01-setup.jpg",
+      "crop": [40, 178, 1560, 728],
+      "text": "One page at a time, with one main button. Setup finds your game files by itself, or you drop them on the window. It follows Windows' light or dark mode, and this page shows what is new in every version."
+    },
+    {
+      "title": "Add a translation yourself",
+      "picture": "02-languages.jpg",
+      "crop": [40, 178, 1560, 991],
+      "text": "Languages in Setup takes a translation you downloaded, such as Arks-Layer's English patch, in the ZIP or folder its makers packed. You switch between it, this English and the Japanese in F10, Game, Language."
+    },
+    {
+      "title": "Updates without your game files",
+      "text": "Once the game is installed, Setup builds new versions from it. You no longer have to keep the game packages on this PC. Keep a copy somewhere else all the same."
+    },
+    {
+      "title": "Story scenes above 120 FPS",
+      "picture": "03-scenes.jpg",
+      "crop": [40, 178, 1560, 668],
+      "text": "Characters turned their heads very slowly or not at all, and a scene that waited for one could stand still for up to a minute. Heads and camera moves now take the same time at every frame rate."
+    },
+    {
+      "title": "Hair above 60 FPS",
+      "text": "Long hair no longer swings around by itself at 120, 144, 165 and 240 FPS."
+    },
+    {
+      "title": "The HUD stays as you set it",
+      "picture": "04-hud.jpg",
+      "crop": [40, 178, 1560, 1512],
+      "text": "While a message or a menu panel was open, a smaller HUD went back to full size, and on a wide screen the HUD moved from the edges to the middle. It keeps its size and its place now."
+    }
+  ],
+  "fixes": [
+    "Menus: one press moves one row. A press a little longer than a tap used to move two.",
+    "Controller: above 60 FPS a stick no longer jumps back to its last direction.",
+    "Item palette: the keys and buttons of the bottom row use the slot they are drawn on. Left and the right stick click, and Up and Down, were swapped.",
+    "Above 60 FPS, a companion that is stuck looks for another way again. Tell us if yours still run into walls.",
+    "Wide screens: a loading picture keeps its shape until it is gone. It was stretched for about a second at the end.",
+    "After an update, the log and the support report name the version that is installed."
+  ]
+}

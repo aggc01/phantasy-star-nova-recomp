@@ -8,8 +8,8 @@
 | Area | State |
 | --- | --- |
 | The game | Title, character creation, the story, missions, movies and saves all run. |
-| English | Menus, dialogue, UI art and movie subtitles. Some lines and screens are still Japanese. |
-| Frame rate | A steady 60 FPS on the PCs it was tested on. From 0.2.0 Beta, also 120, 144, 165, 240 and Unlimited. |
+| English | Menus, dialogue, UI art and movie subtitles. Some lines and screens are still Japanese. From 0.3.5 Beta, Setup can add a translation made by others. |
+| Frame rate | A steady 60 FPS on the PCs it was tested on. From 0.2.0 Beta, also 120, 144, 165, 240 and Unlimited; from 0.3.5 Beta, story scenes, hair and the sticks run right at them too. |
 | Picture | Up to 6× the Vita's resolution, Bloom and Brightness sliders. From 0.2.0 Beta: graphics presets picked for your PC, sharp menus and text, and widescreen. From 0.3.0 Beta: 4:3, HUD size and field of view. |
 | Co-op | From 0.3.0 Beta, a first version: quests together over the network. Tried on one local network, not yet over the internet. |
 | Controls | Keyboard and mouse, Xbox and PlayStation controllers, every touch feature on a key and a button. |

@@ -3,6 +3,16 @@
 What is done, what comes next, and what is only an idea. Each item keeps its ID, so a report or a release note can
 name it. Ideas and bug reports are welcome in the [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
 
+## New in 0.3.5 Beta
+
+- A new Setup window, with patch notes in pictures.
+- **Languages** in Setup: add a translation made by others ([english.md](english.md#adding-a-translation-made-by-others)).
+- An update or a new release no longer needs your game files.
+- **F2. Above 60 FPS:** story scenes no longer stand still, and heads, camera pans, hair and the sticks run as they do at 60
+  ([frame-rate.md](frame-rate.md)).
+- **E1, E2.** The HUD keeps its size, and its place at the edges of a wide screen, while a message or a menu panel is up.
+- Fixed: a menu press that moved two rows, and the item palette's bottom row.
+
 ## New in 0.3.0 Beta
 
 - **Co-op**, a first version: quests together over the network ([multiplayer.md](multiplayer.md)). Still to do: a test over
@@ -45,6 +55,8 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - **A2.** An outside frame limiter (the NVIDIA App, RivaTuner) could make the game crawl. A fix is in, waiting for a
   player with one to confirm it. The F10 frame rate is still the better way.
 - **A4.** Stretched triangles on AMD cards: a fix is in since Beta 2, waiting for an AMD player to confirm it.
+- A loading screen that never ends, for one player. The cause isn't found yet; the log now says what a long load waits for.
+- A frame rate that drops near the end of a mission and stays low, for one player. Not seen here yet.
 - On a PC whose CPU is kept busy by other programs, the frame rate can fall to about 45.
 
 ## Next
