@@ -4,7 +4,7 @@ These notes are for whoever builds and shares the release. They are not for play
 
 ## 0.3.5 Beta (26 December 2026)
 
-Feed release 8, version `0.3.5-beta`. How it was built, its files and its tests are recorded here after they are done.
+Feed release 8, version `0.3.5-beta`, built from debb68f. **Prepared, not published:** the live feed is still release 7.
 
 ### What changed since 0.3.0 Beta
 
@@ -21,6 +21,32 @@ Feed release 8, version `0.3.5-beta`. How it was built, its files and its tests 
 - **Languages** (issue 27, `setup_languages.py`) adds a translation the player downloaded. A second translation of a language (`en-...`) takes the files it lacks from `lang\en` (`host_lang_english` in `runtime\core\io.c`): that part is in the engine, so an installed game has it only after its next full build.
 
 Tests, all in `dev\psnova\tests`, with the release's own Python: `setup_window_test.py` walks through every page with a stand-in for the build (`--light`, `--dark`, `--scale 1.5`, `--pictures`) and fails when a text is cut or two things overlap; `setup_languages_test.py`, `setup_find_files_test.py`, `setup_news_test.py`, and the earlier `setup_*_test.py`.
+
+### How it was built (27 December 2026)
+
+- From debb68f and the 0.3.0 release folder: 415 text files come from the commit (only `release.json` differs, with this release's number), 8 of them new (`setup_languages.py`, `setup_look.py`, `setup_news.py`, the patch notes and their four pictures). `engine\python`, `engine\toolchain`, FFmpeg and the Setup launcher are the 0.3.0 files, compared by SHA-256. `Play Nova.exe` was compiled again, because `play_nova.c` changed (the button is called **Support report** now).
+- `release.json` release 8, version `0.3.5-beta`; `version.txt` `0.3.5-beta`; `source_version.txt` `debb68f 2026-12-27`. Folder: 9699 files, 807 MB.
+- ZIP `Phantasy-Star-Nova-Recomp-0.3.5-beta-windows.zip`: 9698 files, 262,953,631 bytes, SHA-256 `e3af2036d8af370bea6097ed04507331131946e1b83e85ef2200120ea665d0c5`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
+
+### Feed release 8 (signed, not published)
+
+Stamp 2026-12-26T21:24:51Z, verified with the main public key: `engine-3b1f378005b0bb24.zip` (3,671,522 bytes), `text-c4adaa92aaf89201.zip` (1,069,981 bytes) and `movies-8b070a9f5709c5ec.zip` (77,869 bytes), both the same as in release 7, and `news-debcfa1ca006825e.zip` (442,425 bytes): the patch notes with their pictures, a new kind of file in the feed. A 0.3.0 install does not know it and leaves it alone.
+
+### Tests (27 December 2026)
+
+Each install was played on its own files, with the last picture of every run looked at.
+
+- **Automatic update from 0.3.0, passed.** A local signed feed and a fresh 0.3.0 install: exit 0 after 27.5 min, player files unchanged, 28 of 28 add-ons in English, rollback offered. base-walk 60.0 fps, mission-field 58.66 and 60.0 with one late frame of 0.3 s that did not come again in the other two installs.
+- **The ZIP extracted over a 0.3.0 install with its game files gone, passed** (issue 28). Setup took the game and the firmware from the installed build. It was stopped once in the middle because the drive ran full; run again, it went on from the finished steps. Player files unchanged. base-walk 60.0, mission-field 59.99 and 60.02.
+- **Clean install, passed.** From the exact ZIP into a folder with `é`: exit 0 after 35.5 min, 8.8 GB memory peak, 28 of 28 add-ons in English, and all 116 add-on opens came from the English files. The same build ID as the ZIP over 0.3.0, and 220 of 221 compared files identical; `game_host.exe` differs, as its header carries the time it was linked. base-walk 60.0, mission-field 59.99 and 59.91; the preset auto-pick chose Very high and held 60.
+- **At 240 fps, passed on all three:** the hair and stick routes. Ultra-wide, 4:3 and the smaller HUD were run on a build of 672c32b.
+- Setup's own tests pass, with `setup_news_test.py` for the patch notes.
+- Not tested: installing from the live feed, Windows 10, AMD and Intel cards, a real ultra-wide or high-refresh screen, a physical controller, pressing Roll back from 0.3.5, a real "Code" message (issue 30), a fight with the giants.
+
+### Good to know
+
+- An automatic update and the ZIP give different build IDs for the same game: the ID counts Setup's own `version.txt`, and a Setup that updated itself through the feed keeps its old one. Extracting the ZIP over such an install therefore builds the game once more.
+- An update takes about 7 GB more on the drive, because the old build is kept for Roll back.
 
 ## 0.3.0 Beta (23 December 2026)
 
