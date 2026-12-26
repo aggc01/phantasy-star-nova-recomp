@@ -280,6 +280,7 @@ static void psn_sleep_until(uint64_t at) {   /* half of what is left, over and o
 	for (;;) { uint64_t t = psn_now_us(); if (t >= at) break; uint64_t left = at - t; if (left > 200) usleep((useconds_t)(left / 2)); else sched_yield(); }
 	if (b) sched_block_end();
 }
+static int psn_ticks;                     /* the whole 60 Hz frames that ended with it (psn_count) */
 static float psn_fps_dt_s = 1.0f / 60;   /* the real seconds of the frame the limiter just ended (psn_fps_dt) */
 static int psn_fps_armed;                  /* psn_fps_wait ran in this call of the limiter */
 static float psn_fps_avg = 60;             /* frames a second, smoothed (unlimited's T+0xcc) */
@@ -299,6 +300,7 @@ void recomp_ihook_psn_fps_wait(Cpu *c, int reg) {
 	float dt = prev ? (now - prev) / 1e6f : (r > 0 ? 1.0f / r : 1.0f / 60);
 	if (dt > 1.0f) dt = 1.0f; if (dt < 0.0005f) dt = 0.0005f;   /* (the game clamps elapsed at 60 vblanks: 1 s) */
 	prev = now; psn_fps_dt_s = dt; psn_fps_armed = 1;
+	static float part; part += 60 * dt; psn_ticks = (int)part; part -= psn_ticks;
 	psn_fps_avg += (1.0f / dt - psn_fps_avg) * 0.05f;
 }
 void recomp_ihook_psn_fps_once(Cpu *c, int reg) {   /* after `movs r0, #1` at 0x81a246fc: the final wait's 5th argument ([sp]), "wait for the next vblank first", becomes 0 */
@@ -485,6 +487,89 @@ int recomp_phook_psn_hair_dt_own(Cpu *c) { c->vfp.f[16] = psn_hair_time(c->r[6],
 int recomp_phook_psn_hair_warm(Cpu *c) { if (psn_hair_on()) c->vfp.f[17] = 1.0f / 60; return 0; }
 int recomp_phook_psn_hair_out(Cpu *c) { psn_hair_write(c->r[5]); return 0; }
 int recomp_phook_psn_hair_out_own(Cpu *c) { psn_hair_write(c->r[6]); return 0; }
+/*
+ * Heads, camera pans and picture moves above 60 fps (issue 15: heads turn slowly like a doll's, and scenes stand still for up to
+ * a minute). Five functions move something in whole 60 Hz steps, and get their number from the frame's step as
+ * (int)(s0 + 0.5): 2 at 30 fps, 1 at 60, but 0 as soon as a frame is shorter than 8.3 ms. Above 120 fps nothing moved but in a
+ * late frame, and a scene that waits for the turn (WaitCharacterLookDirection) or the pan (WaitCameraMove) waited with it;
+ * between 60 and 120 fps it moved too fast.
+ * - A head's turn: fn_81434774 to a direction, fn_814343be to a target, fn_81433bca back (r0 = the character, +0x4b0 the most
+ *   and +0x4bc the last step, +0x4c0 what is left of the turn, 1 to 0). psn_look_step, before each: the frame's step is
+ *   collected, and the whole steps in it are given. psn_look_draw, before what is left (s0) is turned into the head's
+ *   rotation (0x81434938, 0x81434546, 0x81433d08; r4 = the character): a place between the last two steps, so that the head
+ *   moves in every frame.
+ * - A camera's place, target and zoom (fn_813fdf88) and a picture's place (fn_813f5698; r1 = the move: +0x34 its speeding up and
+ *   +0x38 slowing down a step, +0x3c the most and +0x40 the last step): psn_move_in, before each, gives it one step as long as
+ *   the frame, the speeds and what they change by scaled to that; psn_move_out, at its end (r6), puts them back.
+ * At 60 fps and below nothing here changes. RECOMP_PSN_TURN=0: as 0.3.0.
+ */
+static int psn_turn_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_PSN_TURN"); v = !e || *e != '0'; } return v && psn_fps() >= 0; }
+static struct { uint32_t o; uint64_t frame; float acc; } psn_look[64];
+static pthread_mutex_t psn_look_mx = PTHREAD_MUTEX_INITIALIZER;
+int recomp_phook_psn_look_step(Cpu *c) {
+	const float dt = c->vfp.f[0]; if (!psn_turn_on() || !(dt > 0.001f)) return 0;
+	const uint32_t o = c->r[0]; const uint64_t f = display_frames(); int k = 0, old = 0;
+	pthread_mutex_lock(&psn_look_mx);
+	for (; k < 64 && psn_look[k].o != o; k++) if (psn_look[k].frame < psn_look[old].frame) old = k;
+	if (k == 64) { k = old; psn_look[k].o = o; psn_look[k].frame = 0; }
+	if (f - psn_look[k].frame > 3) psn_look[k].acc = 1 - dt;   /* a turn that begins takes its first step at once */
+	psn_look[k].frame = f; psn_look[k].acc += dt;
+	const int n = (int)(psn_look[k].acc + 0.001f); psn_look[k].acc -= n; if (psn_look[k].acc < 0) psn_look[k].acc = 0;
+	pthread_mutex_unlock(&psn_look_mx);
+	c->vfp.f[0] = (float)n;
+	return 0;
+}
+int recomp_phook_psn_look_draw(Cpu *c) {
+	const float left = c->vfp.f[0]; if (!(left > 0) || !psn_turn_on()) return 0;
+	const uint32_t o = c->r[4]; float acc = 1;
+	pthread_mutex_lock(&psn_look_mx);
+	for (int k = 0; k < 64; k++) if (psn_look[k].o == o) { acc = psn_look[k].acc; break; }
+	pthread_mutex_unlock(&psn_look_mx);
+	const float v = left + rdf(o + 0x4bc) * (1 - acc); c->vfp.f[0] = v < 1 ? v : 1;
+	return 0;
+}
+static __thread struct { uint32_t o; float k, was[4], set; } psn_move;   /* +0x34 +0x38 +0x3c +0x40 */
+int recomp_phook_psn_move_in(Cpu *c) {
+	const float dt = c->vfp.f[0]; const uint32_t o = c->r[1];
+	psn_move.o = 0;
+	if (!psn_turn_on() || !(dt > 0.001f) || RD32(o + 0x4c) != 1) return 0;   /* (0: it begins with this frame, 2: done) */
+	const int n = dt < 1.5f ? 1 : (int)(dt + 0.5f); const float k = dt / n;
+	for (int i = 0; i < 4; i++) { const uint32_t a = o + 0x34 + 4u * (uint32_t)i; psn_move.was[i] = rdf(a); wrf(a, psn_move.was[i] * (i < 2 ? k * k : k)); }
+	psn_move.set = rdf(o + 0x40); psn_move.k = k; psn_move.o = o;
+	c->vfp.f[0] = (float)n;
+	return 0;
+}
+int recomp_phook_psn_move_out(Cpu *c) {
+	const uint32_t o = c->r[6]; if (!psn_move.o || psn_move.o != o) return 0;
+	psn_move.o = 0;
+	const float v = rdf(o + 0x40);
+	for (int i = 0; i < 3; i++) wrf(o + 0x34 + 4u * (uint32_t)i, psn_move.was[i]);
+	wrf(o + 0x40, v == psn_move.set ? psn_move.was[3] : v / psn_move.k);
+	return 0;
+}
+/*
+ * Counters above 60 fps. Five places count 60 Hz frames in a whole number, as (int)(counter + the frame's step): above 60 fps
+ * the step is under 1, the sum is cut back to what it was, and the counter never moves. What waits for them never comes:
+ * - a computer-controlled character that does not get ahead looks for another way (fn_811a245a, fn_8171a972: every so many
+ *   frames they check how far it has come): it ran against the wall for good;
+ * - a character that is held up for 300 frames is let go (fn_81855bea; there the counter also fell too fast);
+ * - the giant enemies' laser (ActionCommandGigaLazer, fn_8100df16: the delay before each of its rays) and blast
+ *   (ActionCommandGigantesBlast..., fn_81d50cf0: the CheckSpan between two looks for its target).
+ * Before the sum (s0) is cut, above 60 fps, the whole 60 Hz frames that ended with this frame are added instead of the step
+ * (psn_ticks, from the limiter's real seconds): psn_count at 0x811a24e4, 0x8171aa3a and 0x8100df70 (s16 = the step),
+ * psn_count_held at 0x81855cd6 and 0x818562b6 (s16 = the counter), psn_count_span at 0x81d50d0a (s2 = the counter).
+ * RECOMP_PSN_COUNT=0: as 0.3.0; RECOMP_PSN_COUNT_TRACE=1 logs every step of every counter.
+ */
+static void psn_count(Cpu *c, float at) {
+	static int on = -1, tr;
+	if (on < 0) { const char *e = getenv("RECOMP_PSN_COUNT"); tr = getenv("RECOMP_PSN_COUNT_TRACE") != 0; on = !e || *e != '0'; }
+	const float dt = c->vfp.f[0] - at, len = dt < 0 ? -dt : dt;
+	if (on && psn_fps() >= 0) c->vfp.f[0] = at + (len > 30 * psn_fps_dt_s ? (dt < 0 ? -psn_ticks : psn_ticks) : 0);   /* (a step under half the frame's: time runs slower or stands still) */
+	if (tr) fprintf(stderr, "    psn count: frame %llu at %#x: %.0f %+.3f -> %.3f\n", (unsigned long long)display_frames(), c->r[14], at, dt, c->vfp.f[0]);
+}
+int recomp_phook_psn_count(Cpu *c) { psn_count(c, (float)(int)(c->vfp.f[0] - c->vfp.f[16] + 0.5f)); return 0; }
+int recomp_phook_psn_count_held(Cpu *c) { psn_count(c, c->vfp.f[16]); return 0; }
+int recomp_phook_psn_count_span(Cpu *c) { psn_count(c, c->vfp.f[2]); return 0; }
 /*
  * A load that never ends (issue 19, one player; never seen here). A load makes the characters' textures: fn_812539ca steps 22
  * parts a character, each through its file, its draws, its thread that packs the picture (fn_81465434) and the hand-over,
