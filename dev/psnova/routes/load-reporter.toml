@@ -1,0 +1,18 @@
+# Issue 19: load the reporter's own save (attached to the issue, 0.3.0 Beta), which hangs on the loading screen for them.
+# slot 0 = the first save after creation, 0.2.0. The game's default 30 fps, like them.
+description = "issue 19: load the reporter's save, through the loading screen"
+fixture = "issue19-2026-12-26"
+save_row = 0
+expect_slot = 0
+end = 5200
+shots = [1700, 2400, 3000, 3600, 4200, 5200]
+gfx = "gpu"
+clock = "real"
+addons = true
+
+buttons = "1300-1340:8,1700-1740:8,2000-2015:2000,2300-2315:2000"
+
+[[windows]]
+name = "after load"
+from = 4000
+to = 5000

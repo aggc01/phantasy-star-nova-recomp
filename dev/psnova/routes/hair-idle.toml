@@ -1,0 +1,23 @@
+# Issues 9 and 15: long hair above 60 fps. Slot 1 at the base stands still; the rate changes at 2400
+# (--env RECOMP_PSN_FPS=<R>). Give each rate the same time: --end 2400 + 12 * R. hair_motion.py reads the traces.
+# Compare: --env RECOMP_PSN_HAIR=0 (as 0.3.0) and =1 (now).
+description = "issues 9, 15: hair of the people standing at the base"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 3120
+shots = []
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8",
+  "1580-1600:2000", "1820-1850:2000",
+]
+sticks = []
+
+[settings]
+frame_rate = 60
+
+[env]
+RECOMP_PSN_FPS_FROM = "2400"
+

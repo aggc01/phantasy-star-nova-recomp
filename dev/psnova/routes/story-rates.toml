@@ -1,0 +1,21 @@
+# Issue 15: heads that move slowly like a doll and long pauses in voiced story scenes. The scene after the load (the
+# awakening, then the talk in the medical centre) at the game's 30 fps up to 3700, then at another rate:
+#   60:  --env RECOMP_FRAME_RATE_AT=0:30,3700:60 --env RECOMP_SHOT=30 --end 6700
+#   144: --env RECOMP_FRAME_RATE_AT=0:30,3700:144 --env RECOMP_SHOT=72 --end 10900
+# (a picture every half second of play in each, so the n-th pictures show the same moment).
+description = "issue 15: the story scene after a load, the rate changed at 3700"
+fixture = "issue19-2026-12-26"
+save_row = 0
+expect_slot = 0
+end = 5300
+shots = []
+gfx = "gpu"
+clock = "real"
+addons = true
+
+buttons = "1300-1340:8,1700-1740:8,2000-2015:2000,2300-2315:2000"
+
+[env]
+RECOMP_SHOT = "15"
+RECOMP_SHOT_FROM = "3700"
+RECOMP_SHOT_TO = "20000"

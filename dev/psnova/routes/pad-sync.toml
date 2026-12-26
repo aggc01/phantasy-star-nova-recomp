@@ -1,0 +1,24 @@
+# Issue 4: directions at 240 fps. The left stick goes up, down, left and right with gaps, then the right stick; the trace
+# prints every change of what the game reads. Compare: --env RECOMP_PSN_PAD_SYNC=0 (as 0.3.0).
+description = "issue 4: stick directions at 240 fps"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 5400
+shots = []
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8",
+  "1580-1600:2000", "1820-1850:2000",
+]
+sticks = ["2600-2720:128,0", "2800-2920:128,255", "3000-3120:0,128", "3200-3320:255,128", "3400-3520:128,128,0,128", "3600-3720:128,128,255,128", "3800-3920:128,128,128,0", "4000-4120:128,128,128,255", "4200-4260:128,0", "4260-4320:128,255", "4320-4380:128,0", "4380-4440:128,255", "4440-4500:0,128", "4500-4560:255,128"]
+
+[settings]
+frame_rate = 60
+
+[env]
+RECOMP_PSN_FPS_FROM = "2400"
+RECOMP_PSN_FPS = "240"
+RECOMP_PSN_PAD_TRACE = "1"
+RECOMP_PSN_CAM_TRACE = "1"

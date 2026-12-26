@@ -108,11 +108,15 @@ static int psn_cursor_own(void) {
  * default) holds R2 in the word below while it is held; psn_slot_use (IHOOK after that ldr) gives r8 its slot from the
  * press until 3 frames after the release, so the game's own press and release edges both see it. No touch, no screen
  * position: it works wherever the HUD is drawn. The cell order is the page's (cell 0 = the right column's top).
+ * The game counts the bottom row's cells from right to left (its slot 7 is the rightmost, 11 the leftmost; nova_menu.c's
+ * page test sees the same order), our keys and labels from left to right: psn_slot_game turns one into the other
+ * (issue 25: Left used R3's slot, Up used Down's, and the reverse).
  */
 extern int window_slot_direct;
 int window_slot_held(void);
 static int psn_slot_active = -1;            /* the slot a key is using (0..9), -1 none */
 static uint64_t psn_slot_up;                /* the frame its key was let go (0: still held) */
+static uint32_t psn_slot_game(int s) { return (uint32_t)(s < 5 ? s : 14 - s) + 2; }   /* our slot 0..9 -> the game's 2..11 */
 static void psn_slot_word(uint32_t *now) {
 	const int h = window_slot_held(); const uint64_t f = display_frames();
 	if (h >= 0 && (psn_slot_active < 0 || psn_slot_active == h)) { *now |= 0x200u; if (psn_slot_active < 0) psn_slot_up = 0; psn_slot_active = h; }
@@ -123,8 +127,8 @@ void recomp_ihook_psn_slot_use(Cpu *c, int reg) {
 	const int s = psn_slot_active;
 	if (s < 0 || reg != 8) return;
 	static int tr = -1; if (tr < 0) tr = getenv("RECOMP_PSN_SLOT_TRACE") != 0;
-	if (tr && c->r[8] != (uint32_t)s + 2) fprintf(stderr, "    psn slot use: slot %d (r8 %u -> %u, %s; frame %llu)\n", s + 1, c->r[8], s + 2, psn_slot_up ? "released" : "held", (unsigned long long)display_frames());
-	c->r[8] = (uint32_t)s + 2;
+	if (tr && c->r[8] != psn_slot_game(s)) fprintf(stderr, "    psn slot use: slot %d (r8 %u -> %u, %s; frame %llu)\n", s + 1, c->r[8], psn_slot_game(s), psn_slot_up ? "released" : "held", (unsigned long long)display_frames());
+	c->r[8] = psn_slot_game(s);
 }
 void recomp_ihook_psn_cursor_pad(Cpu *c, int reg) {
 	const uint32_t was = c->r[reg];
@@ -323,6 +327,37 @@ int recomp_phook_psn_pad_clear(Cpu *c) {
 	return 1;   /* on to its `bx lr` */
 }
 /*
+ * The halves must agree (issue 4: at 240 the game kept following a direction the stick had left). Keeping the sticks in the
+ * half the game has read leaves it with an older sample: the input task fills only the other one, about every other frame at
+ * 240, so with two swaps to a sample one half was never filled again, and the game read the new and the old direction in turn.
+ * psn_pad_flip, in the swap (fn_81b1a2bc, before 0x81b1a390) with the pad's lock still held and +0x80 already the new front:
+ * both halves get the newest sample's sticks. The front has it when a sample came since the last swap (its time at +0xe8,
+ * written under the same lock, changed); otherwise the other half, the front until now, does. The buttons held are copied by
+ * the game itself, and the events stay with the half they came in.
+ * RECOMP_PSN_PAD_TRACE=1: each change of what the game reads (left x y, right x y).
+ */
+int recomp_phook_psn_pad_flip(Cpu *c) {
+	static struct { uint32_t dev, x, y; uint64_t ts; } seen[4];
+	const uint32_t o = c->r[7]; int i = 0;
+	while (i < 3 && seen[i].dev && seen[i].dev != o) i++;
+	if (seen[i].dev != o) { memset(&seen[i], 0, sizeof seen[i]); seen[i].dev = o; }
+	const uint64_t ts = RD32(o + 0xe8) | (uint64_t)RD32(o + 0xec) << 32;
+	const uint32_t f = o + 0x30 + 0x28u * RD32(o + 0x80), b = o + 0x30 + 0x28u * (RD32(o + 0x80) ^ 1);
+	static int on = -1; if (on < 0) { const char *e = getenv("RECOMP_PSN_PAD_SYNC"); on = !e || *e != '0'; }   /* 0: as before, to compare */
+	if (on && psn_fps() >= 0) {
+		if (ts != seen[i].ts) memcpy(G(b + 0xe), G(f + 0xe), 0x28 - 0xe);
+		else memcpy(G(f + 0xe), G(b + 0xe), 0x28 - 0xe);
+	}
+	seen[i].ts = ts;
+	static int tr = -1; if (tr < 0) tr = getenv("RECOMP_PSN_PAD_TRACE") != 0;
+	if (tr) {
+		const uint32_t x = RD16(f + 0xe) | (uint32_t)RD16(f + 0x10) << 16, y = RD16(f + 0x12) | (uint32_t)RD16(f + 0x14) << 16;
+		if (x != seen[i].x || y != seen[i].y) fprintf(stderr, "    psn pad: frame %llu left %d %d right %d %d\n", (unsigned long long)display_frames(), (int16_t)x, (int16_t)(x >> 16), (int16_t)y, (int16_t)(y >> 16));
+		seen[i].x = x; seen[i].y = y;
+	}
+	return 0;
+}
+/*
  * The camera's turn above 60 fps (issue 4, once the stick held steady: at 240 the camera turned 4 times as fast). The
  * camera's input stages, Normal (fn_8188385e, camera vtable 0x82416e58), over the shoulder (fn_816c5580, 0x8240c7bc)
  * and the base camera's own (fn_81115290, through fn_811165a0, which two other cameras keep: vtables at 0x82405bf0 and
@@ -346,6 +381,143 @@ int recomp_phook_psn_cam_step(Cpu *c) {
 	if (tr && (tr > 1 || n++ % 120 == 0))
 		fprintf(stderr, "    psn cam: frame %llu cam %#x vt %#x yaw %.4f step %.3f -> %.3f (dt %.4f s)\n", (unsigned long long)display_frames(),
 		        c->r[4], RD32(c->r[4]), rdf(c->r[4] + 0x180u), was, c->vfp.f[16], psn_fps_dt_s);
+	return 0;
+}
+/*
+ * Hair above 60 fps (issues 9 and 15: long hair flails and never comes to rest). The chain solver is made for one step a
+ * 60 Hz frame. Its springs pull a fixed part of the way each step; for a step shorter than 10.7 ms it weakens that pull, and
+ * above 125 fps it turns each point past its place, so from about 130 fps a chain standing still swings by 300-900 degrees a second.
+ * Two functions a frame do all of it (the manager's list at +0x20): fn_81ad0fb0 stores each chain's seconds at +0x1c and gives
+ * those above 1e-6 their animated bones (fn_81a2f8b0) and a job for the step; fn_81ad1766 then writes every chain's points
+ * back to its bones (fn_81a2f6d0). A chain with +0x8f set does the same by itself in fn_81a30224. The points' place
+ * (+0xf0), turn (+0x100) and size (+0x110) are relative to the bone above, so a chain that is written back without a step still follows
+ * the head.
+ * - psn_hair_dt, psn_hair_dt_own (before 0x81ad0ff8, s0; before 0x81a302a8, s16): above 60 fps the frame's seconds are
+ *   collected, and given to the chain once they make the frame nearest to 1/60; the frames between get 0, the game's own
+ *   way for a frame without time. A chain that has just come (or was not run for a few frames) starts with a step of 1/60. The fixed
+ *   mode after a jump (+0x98 = 1) takes 1/60 a step, as at 60, not 1 / T+0xcc; psn_hair_warm (before 0x81a304cc, s17) too.
+ * - psn_hair_out, psn_hair_out_own (before the calls of fn_81a2f6d0 at 0x81ad178a, 0x81a302d0 and 0x81a30308): what is
+ *   written goes from the step before the last one to the last one in the frames until the next, so the hair moves in every
+ *   frame. It is behind by less than one step; the step itself begins from the solver's own result.
+ * RECOMP_PSN_HAIR=0: a step every frame, as 0.3.0. RECOMP_PSN_HAIR_TRACE=<file>: every chain's steps, with its first and last point.
+ */
+enum { PSN_HAIR_CHAINS = 128, PSN_HAIR_POINTS = 48 };
+typedef struct { uint32_t chain, points; int n, fresh, have, step; uint64_t frame; float acc, len, dt, since, prev[PSN_HAIR_POINTS][12], cur[PSN_HAIR_POINTS][12], out[PSN_HAIR_POINTS][12]; } PsnHair;
+static PsnHair psn_hair[PSN_HAIR_CHAINS];
+static int psn_hair_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_PSN_HAIR"); v = !e || *e != '0'; } return v && psn_fps() >= 0; }
+static pthread_mutex_t psn_hair_mx = PTHREAD_MUTEX_INITIALIZER;   /* (the search only: the game runs several managers at once, and a chain belongs to one) */
+static PsnHair *psn_hair_find(uint32_t o) {
+	PsnHair *old = &psn_hair[0];
+	for (int i = 0; i < PSN_HAIR_CHAINS; i++) {
+		if (psn_hair[i].chain == o) return &psn_hair[i];
+		if (psn_hair[i].frame < old->frame) old = &psn_hair[i];
+	}
+	if (old->chain && display_frames() - old->frame < 4) return 0;
+	memset(old, 0, offsetof(PsnHair, prev)); old->chain = o; old->fresh = 1; old->frame = display_frames();   /* (taken now: another thread may look for one before this one runs its chain) */
+	return old;
+}
+static PsnHair *psn_hair_of(uint32_t o) {   /* the chain's own record, or the one longest unused; 0 when all are in use */
+	pthread_mutex_lock(&psn_hair_mx); PsnHair *h = psn_hair_find(o); pthread_mutex_unlock(&psn_hair_mx);
+	return h;
+}
+static float psn_hair_time(uint32_t o, float dt) {   /* the seconds this chain steps this frame; 0: none */
+	const float step = 1.0f / 60; const uint64_t f = display_frames(); const uint32_t p = RD32(o + 0x4c); const int n = (int16_t)RD16(o + 0x40);
+	if (!psn_hair_on()) return dt;
+	PsnHair *h = psn_hair_of(o); if (!h) return dt;
+	const int fresh = h->fresh || f - h->frame > 3 || h->points != p || h->n != n;
+	h->frame = f; h->points = p; h->n = n; h->step = h->fresh = 0;
+	if (fresh) h->have = 0;
+	if (RD32(o + 0x98) == 1) { h->have = 0; h->acc = 0; h->step = 1; h->dt = h->len = step; return step; }
+	if (!(dt > 1e-6f)) return dt;
+	h->dt = dt; h->acc += dt;
+	if (!fresh && h->acc + dt * 0.5f < step) { h->since += dt; return 0; }
+	if (h->have) for (int i = 0; i < n; i++) {   /* the solver's own result again, also in a bone the animation has not set since */
+		const uint32_t q = p + 0x190u * (uint32_t)i, b = RD32(q + 0x180);
+		memcpy(G(q + 0xf0), h->cur[i], 48);
+		if (!b) continue;
+		if (!memcmp(G(b + 0x50), h->out[i], 16)) memcpy(G(b + 0x50), h->cur[i], 16);
+		if (!memcmp(G(b + 0x60), h->out[i] + 4, 16)) memcpy(G(b + 0x60), h->cur[i] + 4, 16);
+	}
+	dt = fresh ? step : h->acc;
+	h->acc = 0; h->since = 0; h->len = dt; h->step = 1;
+	return dt;
+}
+static void psn_hair_write(uint32_t o) {
+	static FILE *tr; static int on = -1;
+	if (on < 0) { const char *e = getenv("RECOMP_PSN_HAIR_TRACE"); tr = e && *e ? fopen(e, "w") : 0; on = tr != 0; if (tr) fprintf(tr, "us,frame,chain,lr,points,count,steps,k,dt,x0,y0,z0,x1,y1,z1,vx,vy,vz,turns\n"); }
+	const uint32_t p = RD32(o + 0x4c); const int n = (int16_t)RD16(o + 0x40);
+	PsnHair *h = 0;
+	if (psn_hair_on() && n > 0 && n <= PSN_HAIR_POINTS && (h = psn_hair_of(o)) && h->points == p && h->n == n && (h->step || h->have)) {
+		if (h->step) {
+			if (h->have) memcpy(h->prev, h->cur, 48u * (unsigned)n);
+			for (int i = 0; i < n; i++) memcpy(h->cur[i], G(p + 0x190u * (uint32_t)i + 0xf0), 48);
+			if (!h->have) memcpy(h->prev, h->cur, 48u * (unsigned)n);
+			h->have = 1;
+		}
+		float t = h->len > 0 ? (h->since + h->dt) / h->len : 1; if (t > 0.999f) t = 1;
+		for (int i = 0; i < n; i++) {
+			const float *a = h->prev[i], *b = h->cur[i]; float *w = h->out[i];
+			if (t == 1) memcpy(w, b, 48);
+			else {
+				const float sign = a[4] * b[4] + a[5] * b[5] + a[6] * b[6] + a[7] * b[7] < 0 ? -1.0f : 1.0f;
+				for (int k = 0; k < 12; k++) w[k] = a[k] + (b[k] * (k >= 4 && k < 8 ? sign : 1.0f) - a[k]) * t;
+				const float l = sqrtf(w[4] * w[4] + w[5] * w[5] + w[6] * w[6] + w[7] * w[7]);
+				if (l > 0.001f) for (int k = 4; k < 8; k++) w[k] /= l; else memcpy(w + 4, b + 4, 16);
+			}
+			memcpy(G(p + 0x190u * (uint32_t)i + 0xf0), w, 48);
+		}
+	}
+	if (tr && n > 0 && p) {
+		static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER; pthread_mutex_lock(&mx);   /* (x y z: the solver's points, new only in a step; turns: every joint's as written) */
+		const uint32_t q = p + 0x190u * (uint32_t)(n - 1);
+		fprintf(tr, "%llu,%llu,%x,%d,%d,%d,%d,1,%.6f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%.4f,", (unsigned long long)psn_now_us(), (unsigned long long)display_frames(), o, h ? h->have : -1, n,
+		        (int)RD32(o + 0x9c), h ? h->step : 1, h && h->step ? h->len : rdf(o + 0x1c), rdf(p + 0x10), rdf(p + 0x14), rdf(p + 0x18), rdf(q + 0x10), rdf(q + 0x14), rdf(q + 0x18), rdf(q + 0x50), rdf(q + 0x54), rdf(q + 0x58));
+		for (int i = 0; i < 4 * n; i++) fprintf(tr, "%.7f%c", rdf(p + 0x190u * (uint32_t)(i / 4) + 0x100 + 4u * (uint32_t)(i % 4)), i == 4 * n - 1 ? '\n' : ' ');
+		pthread_mutex_unlock(&mx);
+	}
+	if (h) h->step = 0;
+}
+int recomp_phook_psn_hair_dt(Cpu *c) { c->vfp.f[0] = psn_hair_time(c->r[5], c->vfp.f[0]); return 0; }
+int recomp_phook_psn_hair_dt_own(Cpu *c) { c->vfp.f[16] = psn_hair_time(c->r[6], c->vfp.f[16]); return 0; }
+int recomp_phook_psn_hair_warm(Cpu *c) { if (psn_hair_on()) c->vfp.f[17] = 1.0f / 60; return 0; }
+int recomp_phook_psn_hair_out(Cpu *c) { psn_hair_write(c->r[5]); return 0; }
+int recomp_phook_psn_hair_out_own(Cpu *c) { psn_hair_write(c->r[6]); return 0; }
+/*
+ * A load that never ends (issue 19, one player; never seen here). A load makes the characters' textures: fn_812539ca steps 22
+ * parts a character, each through its file, its draws, its thread that packs the picture (fn_81465434) and the hand-over,
+ * and the load goes on once all are done (fn_81134688). psn_bake (before 0x812539e4; r5 = the character's maker, parts from
+ * [r5 + 8] + 8, 0x5e8 bytes each) says once a minute, five times at most, which parts a load still waits for:
+ * step (+8), its file's step and flags ([+0xc] + 0xc, 0x20, 0x21, 0x22), its thread's started and done ([+0x554] + 0x1d, 0x1e).
+ * RECOMP_PSN_BAKE_TRACE=1: every change of a part's step.
+ */
+int recomp_phook_psn_bake(Cpu *c) {
+	static struct { uint32_t o; uint64_t since, said, last; int n; uint8_t step[22]; } seen[16];   /* last: the game asks every frame while it waits; after a gap it is another load */
+	static int tr = -1; if (tr < 0) tr = getenv("RECOMP_PSN_BAKE_TRACE") != 0;
+	const uint32_t o = c->r[5], parts = RD32(o + 8); if (!parts) return 0;
+	const uint64_t now = psn_now_us(); int k = 0, old = 0, left = 0;
+	for (; k < 16 && seen[k].o != o; k++) if (seen[k].since < seen[old].since) old = k;
+	if (k == 16) { k = old; memset(&seen[k], 0, sizeof seen[k]); seen[k].o = o; seen[k].since = now; }
+	for (int i = 0; i < 22; i++) {
+		const uint32_t p = parts + 8 + 0x5e8u * (uint32_t)i, step = RD32(p + 8), file = RD32(p + 0xc);
+		left += (step != 0 && step != 6) || (step == 0 && file && RD8(p + 0x571) && !RD8(file + 0x20));
+		if (tr && step != seen[k].step[i]) fprintf(stderr, "    psn bake: frame %llu: %x part %d step %d -> %u\n", (unsigned long long)display_frames(), o, i, seen[k].step[i], step);
+		seen[k].step[i] = (uint8_t)step;
+	}
+	const int gap = now - seen[k].last > 2000000u; seen[k].last = now;
+	if (!left || gap) { seen[k].since = seen[k].said = now; seen[k].n = 0; return 0; }
+	if (seen[k].said < seen[k].since) seen[k].said = seen[k].since;
+	if (now - seen[k].said < 60000000u || seen[k].n >= 5) return 0;
+	seen[k].said = now; seen[k].n++;
+	fprintf(stderr, "    psn bake: a character's textures have been waited for %llu s (%x, step %u):", (unsigned long long)((now - seen[k].since) / 1000000u), o, RD8(o + 0x10));
+	for (int i = 0; i < 22; i++) {
+		const uint32_t p = parts + 8 + 0x5e8u * (uint32_t)i, file = RD32(p + 0xc), job = RD32(p + 0x554);
+		if (!seen[k].step[i] && !file) continue;
+		fprintf(stderr, " part %d step %d", i, seen[k].step[i]);
+		if (file) fprintf(stderr, " file %u %u%u%u", RD32(file + 0xc), RD8(file + 0x20), RD8(file + 0x21), RD8(file + 0x22));
+		if (job) fprintf(stderr, " thread %u%u", RD8(job + 0x1d), RD8(job + 0x1e));
+		fprintf(stderr, " %u%u;", RD8(p + 0x570), RD8(p + 0x571));
+	}
+	fprintf(stderr, "\n");
 	return 0;
 }
 void psn_icons_frame(void);   /* buttons.c */
