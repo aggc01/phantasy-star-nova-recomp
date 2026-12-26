@@ -211,9 +211,9 @@ static void h_unload_dialog_plugin(Cpu *c) { RET(A0 == FW_SAVE_MODULE_UID ? 0 : 
 static void h_firmware_sdk_version(Cpu *c) { RET(0x03740000u); }
 /* The firmware reads the configured UI language and confirm button. */
 static void h_firmware_system_param(Cpu *c) {
-	extern const char *host_lang(void);
+	extern int host_lang_english(void);
 	if (!A1 || (A0 != 0x00037502u && A0 != 0x00229142u)) { RET(0x800d0004u); return; }
-	if (A0 == 0x00037502u) WR32(A1, !strcmp(host_lang(), "en") ? 1 : 0);
+	if (A0 == 0x00037502u) WR32(A1, host_lang_english());
 	else WR32(A1, 1);   /* Cross, matching the runtime's AppUtil system setting. */
 	RET(0);
 }

@@ -6,8 +6,8 @@
 #include <cstring>
 #include <string>
 
-extern "C" const char *host_lang(void);
-inline bool nova_save_english() { return std::strcmp(host_lang(), "en") == 0; }
+extern "C" int host_lang_english(void);
+inline bool nova_save_english() { return host_lang_english() != 0; }
 
 inline std::string nova_save_subtitle(const char *text, bool english) {
     std::string s = text ? text : "";

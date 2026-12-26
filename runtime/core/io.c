@@ -51,7 +51,9 @@ void host_path_fold(char *buf, size_t root_len) {
  * the "language" setting (RECOMP_LANGUAGE over it; not set: the first word of <RECOMP_FS>/lang/default.txt, the pack's
  * default), read once at the first file open, so a change applies at the next start; "original", "" or a code with no
  * folder = the game as shipped. Only files that exist in the overlay are swapped (a folder
- * listing of app0 still shows app0's own entries). No fs/lang folder: nothing changes for any game. */
+ * listing of app0 still shows app0's own entries). No fs/lang folder: nothing changes for any game.
+ * A code can have a second part, "en-fan": another translation to the same language. A file it does not have comes from
+ * the first part's folder (lang/en), so one with the text alone keeps that language's movies. */
 const char *host_lang(void) {
 	static char code[32]; static int done;
 	static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;   /* (the first opens can come from several threads: none may see "no language" before it is known) */
@@ -81,6 +83,7 @@ const char *host_lang(void) {
 	}
 	return code;
 }
+int host_lang_english(void) { const char *c = host_lang(); return !strcmp(c, "en") || !strncmp(c, "en-", 3); }   /* "en", or another English translation */
 void host_path_lang(char *buf, size_t n, size_t root_len) {   /* buf = <root>/app0/rest (already folded): the overlay's copy when it has one */
 	const char *code = host_lang();
 	if (!*code) return;
@@ -88,13 +91,16 @@ void host_path_lang(char *buf, size_t n, size_t root_len) {   /* buf = <root>/ap
 	 * copy under lang/<code>/addcont0/, the same way */
 	const int dev = !strncasecmp(buf + root_len, "/app0/", 6) ? 6 : !strncasecmp(buf + root_len, "/addcont0/", 10) ? 1 : 0;
 	if (!dev) return;
-	char alt[1024]; struct stat st;
-	int k = snprintf(alt, sizeof alt, "%.*s/lang/%s", (int)root_len, buf, code);
-	if (k <= 0 || (size_t)k >= sizeof alt) return;
-	size_t base = (size_t)k;
-	if (snprintf(alt + base, sizeof alt - base, "%s%s", dev == 6 ? "/" : "", buf + root_len + (dev == 6 ? 6 : 0)) >= (int)(sizeof alt - base)) return;
-	host_path_fold(alt, base);
-	if (!stat(alt, &st) && S_ISREG(st.st_mode) && strlen(alt) < n) memcpy(buf, alt, strlen(alt) + 1);
+	const size_t whole = strlen(code), first = strcspn(code, "-");
+	for (int second = 0; second < (first && first < whole ? 2 : 1); second++) {   /* its own folder, then its language's */
+		char alt[1024]; struct stat st;
+		int k = snprintf(alt, sizeof alt, "%.*s/lang/%.*s", (int)root_len, buf, (int)(second ? first : whole), code);
+		if (k <= 0 || (size_t)k >= sizeof alt) return;
+		size_t base = (size_t)k;
+		if (snprintf(alt + base, sizeof alt - base, "%s%s", dev == 6 ? "/" : "", buf + root_len + (dev == 6 ? 6 : 0)) >= (int)(sizeof alt - base)) return;
+		host_path_fold(alt, base);
+		if (!stat(alt, &st) && S_ISREG(st.st_mode)) { if (strlen(alt) < n) memcpy(buf, alt, strlen(alt) + 1); return; }
+	}
 }
 const char *host_path_s(const char *p, char *buf, size_t n) {
 	const char *root = getenv("RECOMP_FS") ? getenv("RECOMP_FS") : "fs";
@@ -140,7 +146,7 @@ static uint32_t sce_err(int e) {
 /* (The prefixes are resolved once, together: app0, fs/lang, and the active language's own folder -- on macOS/Linux each
  * fs/lang/<code> is a symlink into the dump, so its files resolve outside fs/lang.) */
 /* The firmware probe mounts system resources at vs0 and sa0. */
-static char ro_pre[5][PATH_MAX]; static int ro_have[5];
+static char ro_pre[6][PATH_MAX]; static int ro_have[6];
 static pthread_once_t ro_once = PTHREAD_ONCE_INIT;
 static void ro_init(void) {
 	const char *root = getenv("RECOMP_FS") ? getenv("RECOMP_FS") : "fs", *code = host_lang();
@@ -150,10 +156,11 @@ static void ro_init(void) {
 	snprintf(p, sizeof p, "%s/lang/%s", root, code); ro_have[2] = *code && realpath(p, ro_pre[2]) != 0;
 	snprintf(p, sizeof p, "%s/vs0", root); ro_have[3] = realpath(p, ro_pre[3]) != 0;
 	snprintf(p, sizeof p, "%s/sa0", root); ro_have[4] = realpath(p, ro_pre[4]) != 0;
+	snprintf(p, sizeof p, "%s/lang/%.*s", root, (int)strcspn(code, "-"), code); ro_have[5] = strchr(code, '-') && *code != '-' && realpath(p, ro_pre[5]) != 0;   /* (the language's own folder, for "en-fan") */
 }
 int guest_path_readonly(const char *hp) {
 	pthread_once(&ro_once, ro_init);
-	if (!ro_have[0] && !ro_have[1] && !ro_have[2] && !ro_have[3] && !ro_have[4]) return 0;
+	if (!ro_have[0] && !ro_have[1] && !ro_have[2] && !ro_have[3] && !ro_have[4] && !ro_have[5]) return 0;
 	char rp[PATH_MAX];
 	if (!realpath(hp, rp)) {
 		char dir[1024]; snprintf(dir, sizeof dir, "%s", hp);

@@ -1,7 +1,7 @@
 
 #include "../../../runtime/ui/nova_save_display.h"
 #include <cassert>
-extern "C" const char *host_lang(void) { return "en"; }
+extern "C" int host_lang_english(void) { return 1; }
 int main() {
     assert(nova_save_english());
     assert(nova_save_subtitle(u8"Nova/ハンターLv1/0:02", true) == "Nova/HunterLv1/0:02");
