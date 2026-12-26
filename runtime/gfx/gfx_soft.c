@@ -1706,6 +1706,27 @@ int gfx_draw_ndc(const GfxDraw *d, float (*xy)[2], int max) {
 	}
 	return (int)d->count;
 }
+/* 1: a 2D quad over the whole screen that shows at least half of its texture each way -- a still picture; a fill or a fade,
+ * drawn with the same programs, takes one spot of its texture. The vertex program run for its six corners, as gfx_draw_ndc */
+int gfx_draw_picture(const GfxDraw *d) {
+	const UsseProgram *vp = d->vprog ? usse_get(d->vprog) : 0;
+	if (!vp || !usse_supported(vp) || d->count != 6 || gfx_prim_kind(d->prim) == GFX_PRIM_POINTS) return 0;
+	const UsseVertexLayout *vl = usse_vertex_layout(vp);
+	if (vl->o_tex[0] < 0 || vl->o_tex[0] + 1 >= 160 || vl->ncomp_tex[0] < 2) return 0;
+	static UsseDraw vd; UsseInst inst;   /* (static: big; the render thread's only) */
+	memset(&vd, 0, sizeof vd);
+	usse_setup_registers(vp, &vd, d->vuniforms, d->vubuf);
+	memset(&inst, 0, sizeof inst); usse_run_secondary(vp, &inst, &vd);
+	float b[4][2] = { { 1e30f, -1e30f }, { 1e30f, -1e30f }, { 1e30f, -1e30f }, { 1e30f, -1e30f } };   /* x, y, u, v */
+	for (uint32_t k = 0; k < d->count; k++) {
+		gfx_fetch_vertex_pa(d, vl, index_at(d, k), &inst);
+		usse_run_primary(vp, &inst, &vd, (void *)d->vtex, usse_texfn);
+		if (!(fabsf(inst.o[3].f - 1.0f) < 0.001f)) return 0;
+		const float v[4] = { inst.o[0].f, inst.o[1].f, inst.o[vl->o_tex[0]].f, inst.o[vl->o_tex[0] + 1].f };
+		for (int i = 0; i < 4; i++) { if (!isfinite(v[i])) return 0; b[i][0] = fminf(b[i][0], v[i]); b[i][1] = fmaxf(b[i][1], v[i]); }
+	}
+	return b[0][0] < -0.99f && b[0][1] > 0.99f && b[1][0] < -0.99f && b[1][1] > 0.99f && b[2][1] - b[2][0] >= 0.5f && b[3][1] - b[3][0] >= 0.5f;
+}
 struct GfxBoundsJob {
 	const UsseProgram *vp; UsseDraw vd; GfxTexture vtex[16];
 	uint32_t *pa; int cap, nv, npa;   /* nv distinct vertices' first npa PA words */

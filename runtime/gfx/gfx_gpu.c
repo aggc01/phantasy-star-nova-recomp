@@ -2789,17 +2789,28 @@ int gfx_gpu_hud_moves(void) { return hud_moves(); }
  * as usual, its 2D is stretched k times; shown at the native shape (window_frame_flat: the window pillarboxes it, black
  * bars) the stretch is undone exactly, at the full render scale. Such a frame lays out no HUD (that would narrow it
  * twice). A world frame: a scene into a target that is never presented, with a depth surface, the screen's full
- * width (960 for Nova) and at least 20 draws. Flat after 6 frames in a row without one (a loading frame or two in
+ * width (960 for Nova) and at least 20 draws. Flat after 3 frames in a row without one (a loading frame or two in
  * the middle of play keep the world's shape), back to wide at the first world frame. The decision for a frame is made
- * at the present before it, so its HUD layout and its picture's shape agree. */
+ * at the present before it, so its HUD layout and its picture's shape agree.
+ * A world behind a loading picture is no world yet: Nova draws its world for about 50 frames under the picture that was up
+ * while it loaded, until a fade to black, and the picture stood stretched across the wide screen that long (issue 30). So
+ * a frame stays flat while the picture of the frames without a world (its texture) is drawn over the whole screen. */
 static int flat_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_ASPECT_FLAT_2D"); v = e && *e == '1'; } return v; }
 static int frame_flat, frame_world, frame_noworld, scene_ndraws;
 /* a frame without the world while a movie plays (video.c decoded a picture 640 wide or more within the last 15 presented
- * frames) is flat at once: waiting the 6 frames, a movie that starts straight after play showed its first frames stretched
+ * frames) is flat at once: waiting for the third frame, a movie that starts straight after play showed its first frames stretched
  * across the wide screen. A world frame still turns it wide at once: put first, the movie's pictures held the world flat
  * (squeezed into 16:9) for up to 15 frames after a movie that ends straight into play, or while one buffers during play */
 static volatile uint32_t movie_pictures; static uint32_t movie_seen; static int movie_ago = 1000;
 void gfx_gpu_movie_picture(void) { __atomic_add_fetch(&movie_pictures, 1, __ATOMIC_RELAXED); }
+static uint32_t flat_pic, flat_pic_prev;   /* the picture over the whole screen in this frame and in the last one: its texture, 0 none */
+static int flat_held;                      /* frames with a world behind it so far (at most FLAT_HELD_MAX: never for good) */
+enum { FLAT_AFTER = 3, FLAT_HELD_MAX = 1200 };
+static void flat_note_draw(const GfxDraw *d) {   /* a draw into the displayed buffer; looked at while frames are flat only */
+	if (!frame_still || d->count != 6 || !d->tex[0].data || d->tex[0].width < 480 || d->tex[0].height < 256 || !gfx_draw_picture(d)) return;
+	int drawn = 0; for (int i = 0; i < ntargets && !drawn; i++) drawn = targets[i].addr == d->tex[0].data;
+	flat_pic = drawn ? 0 : d->tex[0].data;   /* (a texture the game rendered itself is its world: a picture under it is not seen) */
+}
 static void flat_note_scene(void) {   /* gfx_gpu_end_scene */
 	if (!scene_hud && scene_target.depth && scene_entry && scene_target.width >= 960 && scene_ndraws >= 20) frame_world = 1;
 	scene_ndraws = 0;
@@ -2808,10 +2819,12 @@ static void flat_next_frame(void) {   /* gfx_gpu_present, after this frame went 
 	const int wide = aspect_off();
 	if (!flat_on() || (!wide && hud_size_cur >= 1)) { frame_flat = 0; frame_still = 0; frame_world = 0; frame_noworld = 0; return; }
 	{ const uint32_t m = __atomic_load_n(&movie_pictures, __ATOMIC_RELAXED); if (m != movie_seen) { movie_seen = m; movie_ago = 0; } else if (movie_ago < 1000) movie_ago++; }
-	if (frame_world) { frame_noworld = 0; frame_still = 0; }
-	else if (movie_ago < 15) { frame_still = 1; frame_noworld = 6; }
-	else if (++frame_noworld >= 6) frame_still = 1;
-	frame_flat = wide && frame_still;
+	const int covered = frame_world && frame_still && flat_pic && flat_pic == flat_pic_prev && flat_held++ < FLAT_HELD_MAX;
+	if (!frame_world) flat_held = 0;
+	if (frame_world && !covered) { frame_noworld = 0; frame_still = 0; }
+	else if (movie_ago < 15) { frame_still = 1; frame_noworld = FLAT_AFTER; }
+	else if (++frame_noworld >= FLAT_AFTER) frame_still = 1;
+	frame_flat = wide && frame_still; flat_pic_prev = flat_pic; flat_pic = 0;
 	{	/* RECOMP_HUD_TRACE=1: every change of the still-frame rule, and each spell without a world however short (ms, frames) */
 		static int tr = -1, was; static uint32_t spell; static uint64_t t0, n; if (tr < 0) tr = getenv("RECOMP_HUD_TRACE") != 0;
 		if (tr) { const uint64_t t = SDL_GetTicksNS() / 1000000; n++;
@@ -4882,7 +4895,7 @@ int gfx_gpu_hud_touch_unmap(float xn, float yn, float *xw, float *yw) {   /* the
  * Anchored by edges instead, Nova's Player menu came apart at 32:9: its panels at the left edge, its list in the middle,
  * three of its four bottom tabs at the right edge (issue 4, 2026-12-14). A frame's flushes and the frame after the last
  * one with a panel count (hud_menu_present): the tabs drawn in another flush than the panel, and the frame the menu
- * closes, keep the same placement. */
+ * closes, keep the same placement. (The HUD that was there before the panel keeps its own: hud_kept, below.) */
 static int hud_menu_cur, hud_menu_prev;
 static float hud_menu_area(void) { static float v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_MENU_AREA"); v = e && *e ? (float)atof(e) : 0; } return v; }
 /* markers that follow the world (RECOMP_HUD_MARKER_H=<NDC height>, a game's RUN_ENV): a HUD group shorter than that is a
@@ -4891,19 +4904,23 @@ static float hud_menu_area(void) { static float v = -1; if (v < 0) { const char 
  * pinned to that edge and slid off its character at 32:9 (issue 4). Nova's fixed panels are all taller (0.06 and up).
  * By motion instead (a tag moves, a panel stands still) it failed: Nova's panels slide in after a menu closes. */
 static float hud_marker_h(void) { static float v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_MARKER_H"); v = e && *e ? (float)atof(e) : 0; } return v; }
-/* hud_size while a menu panel is up: a dialogue box in a mission counts as one, and the HUD behind it went back to its full
- * size until the box closed (issue 9). The panels drawn small in the last frame are kept (their boxes, and the edges they
- * shrink towards); under a menu a group of the same size near the same place is one of them and stays small, the menu's own
- * panels keep their size. Panels that stood still while small are remembered for good (hud_known), for a HUD that comes in
- * while a menu is up. A title band across the screen (an area's or a mission's name) is no menu here: the HUD came in under it at
- * full size and shrank when it went. */
-enum { HUD_KEPT = 32, HUD_KNOWN = 48 };
-typedef struct { float b[4]; int edge, vert; } HudKept;
+/* the HUD while a menu panel is up: a dialogue box in a mission counts as one, and the HUD behind it went back to its full
+ * size (hud_size, issue 9) and, on a wide screen, from the edges to the middle (issue 30) until the box closed. The last
+ * frame's groups are kept (their boxes, the edges they are at, whether they were small); under a menu a group of the same
+ * size near the same place is one of them and stays as it was, the menu's own panels go to the middle at their full size. A
+ * marker, or a group at no edge (a label over a character), must match in size more closely: it moves, and a menu's text
+ * is that small too. A group first seen less than HUD_KEPT_MS before the panel is the menu's own, sliding in ahead of it.
+ * Edge panels that stood still are remembered for good (hud_known), for a HUD that comes in while a menu is up. A title band
+ * across the screen (an area's or a mission's name) is no menu here: the HUD came in under it at full size and shrank when it went.
+ * Without a menu, a panel at an edge only because of its neighbour (Nova's item palette, beside the buttons) keeps it for
+ * HUD_EDGE_MS while it stands still: in a fight the neighbour's draws group differently for a frame, and the palette jumped inwards. */
+enum { HUD_KEPT = 64, HUD_KNOWN = 48, HUD_KEPT_MS = 300, HUD_EDGE_MS = 100 };
+typedef struct { float b[4]; int edge, edge_y, vert, small, loose; uint64_t t0, te; } HudKept;   /* loose: a panel at an edge; t0: when it was first seen, te: last found at its edge, ms */
 static HudKept hud_kept[2][HUD_KEPT]; static int hud_kept_n[2], hud_kept_w;   /* [hud_kept_w]: this frame's, the other: the last one's */
 static int hud_kept_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_KEEP"); v = !e || *e != '0'; } return v; }   /* 0: as 0.3.0, to compare */
 static HudKept hud_known[HUD_KNOWN]; static int hud_known_n;
 static int hud_same_box(const float *a, const float *b, float tol) { return fabsf(a[0] - b[0]) < tol && fabsf(a[1] - b[1]) < tol && fabsf(a[2] - b[2]) < tol && fabsf(a[3] - b[3]) < tol; }
-static void hud_know(const HudKept *k) {   /* k was small in this frame and, at the same place, in the last one */
+static void hud_know(const HudKept *k) {   /* k was at its edge in this frame and, at the same place, in the last one */
 	const HudKept *o = hud_kept[!hud_kept_w]; int still = 0;
 	for (int i = 0; i < hud_kept_n[!hud_kept_w] && !still; i++) still = hud_same_box(o[i].b, k->b, 0.001f);
 	for (int i = 0; i < HUD_KNOWN && i < hud_known_n && still; i++) if (hud_same_box(hud_known[i].b, k->b, 0.005f)) still = 0;
@@ -4911,23 +4928,27 @@ static void hud_know(const HudKept *k) {   /* k was small in this frame and, at 
 }
 static const HudKept *hud_kept_find(const float *b) {
 	const HudKept *k = hud_kept[!hud_kept_w];
-	for (int i = 0; i < hud_kept_n[!hud_kept_w]; i++)
-		if (fabsf((b[1] - b[0]) - (k[i].b[1] - k[i].b[0])) < 0.03f && fabsf((b[3] - b[2]) - (k[i].b[3] - k[i].b[2])) < 0.03f
+	for (int i = 0; i < hud_kept_n[!hud_kept_w]; i++) {
+		const float tol = k[i].loose ? 0.03f : 0.004f;
+		if (fabsf((b[1] - b[0]) - (k[i].b[1] - k[i].b[0])) < tol && fabsf((b[3] - b[2]) - (k[i].b[3] - k[i].b[2])) < tol
 		    && fabsf(b[0] - k[i].b[0]) < 0.12f && fabsf(b[2] - k[i].b[2]) < 0.12f) return &k[i];
+	}
 	for (int i = 0; i < HUD_KNOWN && i < hud_known_n; i++) if (hud_same_box(hud_known[i].b, b, 0.005f)) return &hud_known[i];
 	return 0;
 }
-/* RECOMP_HUD_TRACE=1: a panel that stands still and is drawn small in one frame and full in the next, or the reverse; a menu panel that comes or goes */
-static struct { float b[4]; int small; } hud_tr[2][256]; static int hud_tr_n[2], hud_tr_w;
+/* RECOMP_HUD_TRACE=1: a panel that stands still and is drawn small in one frame and full in the next, or the reverse, or changes its place on a wide screen; a menu panel that comes or goes */
+static struct { float b[4], anc; int small; } hud_tr[2][256]; static int hud_tr_n[2], hud_tr_w;
 static int hud_trace_on(void) { static int v = -1; if (v < 0) v = getenv("RECOMP_HUD_TRACE") != 0; return v; }
-static void hud_trace_group(const float *b, int small) { if (hud_tr_n[hud_tr_w] < 256) { const int i = hud_tr_n[hud_tr_w]++; memcpy(hud_tr[hud_tr_w][i].b, b, sizeof hud_tr[0][0].b); hud_tr[hud_tr_w][i].small = small; } }
+static void hud_trace_group(const float *b, int small, float anc) { if (hud_tr_n[hud_tr_w] < 256) { const int i = hud_tr_n[hud_tr_w]++; memcpy(hud_tr[hud_tr_w][i].b, b, sizeof hud_tr[0][0].b); hud_tr[hud_tr_w][i].small = small; hud_tr[hud_tr_w][i].anc = anc; } }
 static void hud_trace_present(void) {
 	if (!hud_trace_on()) return;
 	extern uint64_t display_frames(void); static int menu; const int w = hud_tr_w, o = !w;
 	if (menu != hud_menu_cur) { menu = hud_menu_cur; fprintf(stderr, "    hud trace: frame %llu: a menu panel is %s\n", (unsigned long long)display_frames(), menu & 1 ? "up" : menu ? "only a title band" : "gone"); }
 	for (int i = 0; i < hud_tr_n[w]; i++) for (int k = 0; k < hud_tr_n[o]; k++) {
 		const float *a = hud_tr[w][i].b, *b = hud_tr[o][k].b;
-		if (hud_tr[w][i].small == hud_tr[o][k].small || !hud_same_box(a, b, 0.004f)) continue;
+		if (!hud_same_box(a, b, 0.004f)) continue;
+		if (fabsf(hud_tr[w][i].anc - hud_tr[o][k].anc) > 0.05f) fprintf(stderr, "    hud trace: frame %llu: panel x %.2f..%.2f y %.2f..%.2f MOVED, anchor %.2f -> %.2f (menu %d)\n", (unsigned long long)display_frames(), a[0], a[1], a[2], a[3], hud_tr[o][k].anc, hud_tr[w][i].anc, hud_menu_cur | hud_menu_prev);
+		if (hud_tr[w][i].small == hud_tr[o][k].small) break;
 		fprintf(stderr, "    hud trace: frame %llu: panel x %.2f..%.2f y %.2f..%.2f now %s (menu %d)\n", (unsigned long long)display_frames(), a[0], a[1], a[2], a[3], hud_tr[w][i].small ? "small" : "FULL", hud_menu_cur | hud_menu_prev);
 		break;
 	}
@@ -4992,22 +5013,32 @@ static void hud_layout(void) {
 	hud_edges(n, par, g, 0, edge); if (tall) hud_edges(n, par, g, 2, edge_y);
 	if (hud_menu_area() > 0 && scene_hud) for (int a = 0; a < n; a++) if (par[a] == a && g[a][0] < 1 && g[a][1] > -1 && g[a][2] < 1 && g[a][3] > -1   /* (on the screen; a panel sliding off counts until it is gone) */
 		&& (g[a][1] - g[a][0]) * (g[a][3] - g[a][2]) >= hud_menu_area()) hud_menu_cur |= g[a][1] - g[a][0] >= 1.9f && g[a][3] - g[a][2] < 0.6f ? 2 : 1;
-	const int menu = hud_menu_area() > 0 ? hud_menu_cur | hud_menu_prev : 0;   /* 1 a panel, 2 a band across the whole screen (an area's or a mission's title): no menu to hud_size */
+	const int menu = hud_menu_area() > 0 ? hud_menu_cur | hud_menu_prev : 0;   /* 1 a panel, 2 a band across the whole screen (an area's or a mission's title): the HUD stays as it is under it */
+	const int mid = hud_kept_on() ? menu & 1 : menu;   /* a menu: what was not there before it goes to the middle */
+	const uint64_t now = SDL_GetTicksNS() / 1000000; const HudKept *kept[256] = {0}; int held[256] = {0};
 	int marker[256] = {0};
 	if (hud_marker_h() > 0) for (int a = 0; a < n; a++) if (par[a] == a) marker[a] = g[a][3] - g[a][2] < hud_marker_h();
+	if (scene_hud && hud_kept_on()) for (int a = 0; a < n; a++) if (par[a] == a) {
+		kept[a] = hud_kept_find(g[a]);
+		if (!kept[a]) continue;
+		if (!mid) {
+			if (now - kept[a]->te >= HUD_EDGE_MS || !hud_same_box(kept[a]->b, g[a], 0.004f)) continue;
+			if (!edge[a] && kept[a]->edge) { edge[a] = kept[a]->edge; held[a] = 1; }
+			if (tall && !edge_y[a] && kept[a]->edge_y) { edge_y[a] = kept[a]->edge_y; held[a] = 1; }
+			continue;
+		}
+		if (now - kept[a]->t0 < HUD_KEPT_MS) kept[a] = 0; else { edge[a] = kept[a]->edge; edge_y[a] = kept[a]->edge_y; }
+	}
 	for (int a = 0; a < n; a++) if (par[a] == a) {
 		const int x = tall ? 2 : 0, e = tall ? edge_y[a] : edge[a]; const float cx = 0.5f * (g[a][x] + g[a][x + 1]), w = g[a][x + 1] - g[a][x];
-		anc[a] = menu ? 0.0f : marker[a] ? cx : e ? (hud_mode_cur == 1 ? 0.0f : (float)e) : (fabsf(cx) < 0.15f && w < 0.5f) ? 0.0f : cx;
+		anc[a] = mid && !kept[a] ? 0.0f : marker[a] ? cx : e ? (hud_mode_cur == 1 ? 0.0f : (float)e) : (fabsf(cx) < 0.15f && w < 0.5f) ? 0.0f : cx;
 	}
 	/* hud_size: a panel at an edge shrinks towards it. Its edge up or down: the screen's top or bottom when it reaches the
 	 * outer 6%, or a neighbour's over or under it at the same side (the party's bars over your own; Nova's Subpalette, under
 	 * the radar and over the buttons, goes with the buttons); else it shrinks about its own middle */
 	int small[256] = {0}, vert[256] = {0};
-	if (z < 1 && (menu & 1) && hud_kept_on()) for (int a = 0; a < n; a++) if (par[a] == a) {
-		const HudKept *k = hud_kept_find(g[a]);
-		if (k) { small[a] = 1; edge[a] = k->edge; vert[a] = k->vert; }
-	}
-	if (z < 1 && !(hud_kept_on() ? menu & 1 : menu)) {
+	if (mid) for (int a = 0; a < n; a++) if (par[a] == a && kept[a]) { small[a] = z < 1 && kept[a]->small; vert[a] = kept[a]->vert; }
+	if (!mid) {   /* (at the full size too: hud_kept, for a size chosen while a menu is up) */
 		for (int a = 0; a < n; a++) if (par[a] == a) {
 			vert[a] = g[a][2] < -0.88f && g[a][3] < 0.5f ? -1 : g[a][3] > 0.88f && g[a][2] > -0.5f ? 1 : 0;
 			small[a] = !marker[a] && g[a][1] - g[a][0] < 1.2f && (edge[a] || vert[a]);
@@ -5020,11 +5051,13 @@ static void hud_layout(void) {
 			}
 		}
 	}
-	if (scene_hud) for (int a = 0; a < n; a++) if (small[a] && hud_kept_n[hud_kept_w] < HUD_KEPT) {
-		HudKept *k = &hud_kept[hud_kept_w][hud_kept_n[hud_kept_w]++]; memcpy(k->b, g[a], sizeof k->b); k->edge = edge[a]; k->vert = vert[a];
-		if (!(menu & 1)) hud_know(k);
+	if (scene_hud) for (int a = 0; a < n; a++) if (par[a] == a && (!mid || kept[a]) && hud_kept_n[hud_kept_w] < HUD_KEPT) {
+		HudKept *k = &hud_kept[hud_kept_w][hud_kept_n[hud_kept_w]++]; memcpy(k->b, g[a], sizeof k->b); k->edge = edge[a]; k->edge_y = tall ? edge_y[a] : 0; k->vert = vert[a];
+		k->small = small[a]; k->loose = small[a] || (!marker[a] && g[a][1] - g[a][0] < 1.2f && (k->edge || k->edge_y)); k->t0 = kept[a] ? kept[a]->t0 : now; k->te = held[a] || mid ? kept[a]->te : now;
+		if (!mid && k->loose && now - k->t0 >= HUD_KEPT_MS) hud_know(k);
 	}
-	if (scene_hud && z < 1 && hud_trace_on()) for (int a = 0; a < n; a++) if (par[a] == a && !marker[a]) hud_trace_group(g[a], small[a]);
+	if (z >= 1) memset(small, 0, sizeof small);
+	if (scene_hud && hud_trace_on()) for (int a = 0; a < n; a++) if (par[a] == a && !marker[a]) hud_trace_group(g[a], small[a], anc[a]);
 	float mx[256], bx[256], my[256], by[256];   /* per group root: where NDC (x, y) lands: x * mx + bx, y * my + by */
 	for (int a = 0; a < n; a++) if (par[a] == a) {
 		mx[a] = 1.0f / k; bx[a] = anc[a] * (1.0f - 1.0f / k); my[a] = 1; by[a] = 0;
@@ -6792,6 +6825,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
 	b->hud = scene_hud && d->viewport_set && !d->viewport_disabled && vp2.w > 0 ? hud_window(d, b->hud_b) : 0;
 	if (!b->hud) b->hud = scene_hud && d->viewport_set && !d->viewport_disabled && vp2.w > 0 && hud_classify(d, b->hud_b);   /* the HUD at its native shape (hud_layout, at the flush) */
 	if (b->hud) disp_note(DISP_HUD);
+	if (scene_hud && flat_on()) flat_note_draw(d);
 	scene_ndraws++;
 	b->mv = 0;
 	TargetEntry *mvt = lit_after ? (TargetEntry *)mv_main_entry : scene_entry;   /* (whose motion target: the main target's for a deferred renderer's later surfaces) */

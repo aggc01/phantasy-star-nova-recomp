@@ -13,7 +13,7 @@ and below. Nothing is stretched.
   a screen that isn't wide. On a 16:9 screen it gives a 4:3 picture with black bars at the sides.
 - **HUD**: Edges (the default) moves the side parts of the HUD to the real screen edges. 16:9 keeps the whole HUD in the
   middle. Stretched spreads it across the width. With 4:3 the same goes for the top and bottom: Edges keeps the panels at the
-  real top and bottom of the screen.
+  real top and bottom of the screen. The HUD stays there while a message or a menu is up; the menu itself sits in the middle.
 
 ## Field of view (F10 > the game's page)
 
@@ -30,8 +30,8 @@ right already fills the height of the screen. For one run, set `RECOMP_HUD_SIZE`
 
 ## What stays 16:9
 
-The title screen, menus over a still picture (such as the planet map), movies and black transitions keep their 16:9
-shape, with black bars at the sides (above and below on a 4:3 screen).
+The title screen, loading pictures, menus over a still picture (such as the planet map), movies and black transitions keep
+their 16:9 shape, with black bars at the sides (above and below on a 4:3 screen).
 
 A wider or taller view draws more pixels. If your fps drops, lower Resolution on the Graphics page.
 
