@@ -28,6 +28,22 @@ Thank you to everyone at Arks-Layer who worked on it.
 Your original archives stay untouched. **F10 → Game → Language** switches between English and the original Japanese;
 the change applies the next time you start the game. A later run only rebuilds what changed.
 
+## Adding a translation made by others
+
+**Languages** in Setup adds a translation you downloaded yourself, such as [Arks-Layer's English
+patch](https://arks-layer.com/nova.php), beside the English and the Japanese. Choose the ZIP, folder or `.cpk` file as its
+makers packed it. Setup:
+
+1. recognises the game archives in it by their contents, not their file names. Nearly all the files of the game's own
+   archive must be there, so a patch for another game, or a damaged one, is refused;
+2. keeps it in `NovaData\Languages`, puts it into the installed game as a language of its own (`lang\<code>`), and does so
+   again after every update, repair or return to an earlier version;
+3. lists it under the name you give it in **F10 → Game → Language**.
+
+A file that an English translation does not have comes from this project's English. In another language it stays
+Japanese. This project includes no such translation and changes nothing in the one you add; its makers' own terms
+apply to it.
+
 ## Copies that already carry a fan translation
 
 If your copy already has a fan translation in its files (such as Arks-Layer's patch, often found merged into a
@@ -48,5 +64,5 @@ Japanese copy.
 
 The English is drawn with Noto Sans ExtraCondensed Medium (SIL Open Font License), which comes with the release and
 the repository ([attribution](../../packs/PCSG00351/english/fonts/ATTRIBUTION.md)). You can pick another in Setup
-(**Use Segoe UI**, or any `.ttf` or `.otf`): each font gets its own size, and a line that would be wider than the
+(**Text font**: Segoe UI, or any `.ttf` or `.otf`): each font gets its own size, and a line that would be wider than the
 original layout is drawn smaller so it fits. The font is part of the build, so a new font means running Setup again.

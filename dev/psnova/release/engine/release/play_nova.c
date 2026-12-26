@@ -68,7 +68,7 @@ static void start_report(void) {
         CloseHandle(process.hThread);
         CloseHandle(process.hProcess);
     } else {
-        MessageBoxW(NULL, L"Setup Phantasy Star Nova.exe was not found next to this program. Run it and choose Export support report.",
+        MessageBoxW(NULL, L"Setup Phantasy Star Nova.exe was not found next to this program. Run it and choose Support report.",
                     title, MB_OK | MB_ICONINFORMATION);
     }
 }
@@ -79,7 +79,7 @@ static void offer_report(const wchar_t *message) {
     swprintf(text, sizeof text / sizeof *text,
              L"%ls\n\nCreate a support report now? It is a ZIP in NovaData\\Reports with no saves, game files or file paths. "
              L"Nothing is sent: you choose whether to share it. You can also open Setup Phantasy Star Nova.exe and choose "
-             L"Export support report.", message);
+             L"Support report.", message);
     if (MessageBoxW(NULL, text, title, MB_YESNO | MB_ICONERROR) == IDYES) start_report();
 }
 

@@ -77,14 +77,15 @@ You need:
 Then:
 
 1. Extract the ZIP to a folder such as `C:\Games\Phantasy Star Nova`.
-2. Open **Setup Phantasy Star Nova.exe** and choose your files.
-3. Click **Build and install**. It takes about 30 minutes.
+2. Open **Setup Phantasy Star Nova.exe** and choose the folder your files are in, or drop them on the window.
+3. Click **Install**. It takes about 30 minutes.
 4. Click **Play**. Later, open **Phantasy Star Nova.exe**.
 
 Windows may warn you because the programs aren't signed. Your saves and settings are in `NovaData\Player`.
 
-**Updates** appear in Setup's **Updates** panel. They are signed, and **Roll back** returns to your previous build.
-They use the installed game, so you don't have to keep your game files on the PC (a backup elsewhere is still wise).
+**Updates** appear on Setup's first page, with what is new in them. They are signed, and **Go back to an earlier
+version** returns to your previous build. They use the installed game, so you don't have to keep your game files on
+the PC (a backup elsewhere is still wise).
 
 More help: the [release guide](dev/psnova/release/README.md) (it is also `README.md` in the download).
 

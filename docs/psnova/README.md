@@ -17,7 +17,7 @@
 | Add-ons (DLC) | From 0.2.0 Beta, Setup installs them. From 0.3.0 Beta, their quests and items are in English. Not every add-on's story and costume has been seen in the game yet. |
 
 Known problems are in the [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues). If something goes
-wrong, export a support report from Setup (**Export support report**) and attach it to an issue.
+wrong, save a support report from Setup (**Support report**) and attach it to an issue.
 
 ## Pages
 
