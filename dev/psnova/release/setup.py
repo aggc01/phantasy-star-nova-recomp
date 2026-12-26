@@ -14,11 +14,14 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import setup_generations as G  # noqa: E402
+import setup_languages as L  # noqa: E402
+import setup_news  # noqa: E402
 import setup_reports as R  # noqa: E402
 import setup_sources  # noqa: E402
 import setup_updates as U  # noqa: E402
@@ -27,6 +30,7 @@ ENGINE = ROOT / "engine"
 DATA = ROOT / "NovaData"
 PLAYER = DATA / "Player"
 ADDONS = DATA / "Addons"   # the add-ons (DLC) setup installed: outside the builds, so a rebuild or an update keeps them
+LANGUAGES = DATA / "Languages"   # the translations you added, kept the same way (setup_languages.py)
 PYTHON = ENGINE / "python/python.exe"
 LOCALIZATION = ROOT / "localization"
 BRIDGE = ENGINE / "release/Play Nova.exe"
@@ -68,6 +72,7 @@ STAGES = ("firmware", "base", "update", "import", "analyze", "recompile", "build
 NATIVE_STAGES = STAGES[:7]
 DATA_STAGES = STAGES[:3]
 UPDATE_HEADROOM = 1_500_000_000
+BUILD_SPACE = 14 * 1024**3
 
 
 def digest(path):
@@ -165,11 +170,55 @@ def stage_environment(library, engine=ENGINE):
     return env
 
 
+def look_places():
+    """[(folder, how many levels deep)] where the window looks for your game files by itself, before you choose any: beside the
+    release folder and in Downloads."""
+    downloads = Path.home() / "Downloads"
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
+            downloads = Path(os.path.expandvars(winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")[0]))
+    except (ImportError, OSError):
+        pass
+    return [(ROOT, 0), (ROOT.parent, 1), (downloads, 1)]
+
+
+class Stopped(SetupError):
+    """You stopped setup. What it finished is kept."""
+
+    def __init__(self):
+        super().__init__("Stopped. The finished steps are kept, and the next start goes on from there.")
+
+
+STOP = threading.Event()
+
+
+def stop():
+    """End the running setup soon: the tool it runs now is ended, and nothing new is started. From another thread."""
+    STOP.set()
+
+
+def end_with_children(process):
+    """End a tool this setup started, and what that tool started."""
+    subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
+    process.kill()
+    process.wait()
+
+
 def run_logged(log, argv, env, cwd):
-    """Run one build step with its output in `log`. A failure raises SetupError with the log's last lines."""
+    """Run one build step with its output in `log`. A failure raises SetupError with the log's last lines; `stop` ends it."""
     with log.open("w", encoding="utf-8") as output:
-        result = subprocess.run([str(x) for x in argv], cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT,
-                                creationflags=subprocess.CREATE_NO_WINDOW)
+        with subprocess.Popen([str(x) for x in argv], cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT,
+                              creationflags=subprocess.CREATE_NO_WINDOW) as result:
+            while True:
+                try:
+                    result.wait(0.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    if STOP.is_set():
+                        end_with_children(result)
+                        raise Stopped() from None
     if result.returncode:
         tail = "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-16:])
         raise SetupError(f"{log.stem} failed (exit {result.returncode}).\nLog: {log}\n\n{tail}")
@@ -277,6 +326,7 @@ class Build:
     donor: str = None                  # a build whose files this one may reuse, if they verify
     holds_game_lock: bool = False
     seeded: dict = field(default_factory=dict)
+    version: str = ""                  # the name of the release an update brings
 
     @property
     def generation(self):
@@ -437,8 +487,8 @@ def reopen_damaged_stages(b, library, completed, report):
     return [path for paths in damaged.values() for path in paths]
 
 
-NEEDS_SOURCES = ("The {name} game files are needed again to make this build. Choose your Game PKG or ZIP, Update PKG, "
-                 "game license, and firmware in Setup, then click Build and install. The installed game is untouched.")
+GAME_FILES = "your game files (the game, the update, its license and the Vita firmware)"
+NEEDS_SOURCES = "The {name} files are needed again to make this build. Choose " + GAME_FILES + " in Setup again. The installed game is untouched."
 
 
 def run_build(b):
@@ -512,7 +562,7 @@ def run_build(b):
         completed.sort(key=STAGES.index)   # (a repair does a stage in the middle again)
         atomic_text(state, json.dumps(journal, indent=2) + "\n")
 
-    if "firmware" not in completed and free_bytes(ROOT) < 14 * 1024**3:
+    if "firmware" not in completed and free_bytes(ROOT) < BUILD_SPACE:
         raise SetupError("Setup needs 14 GB of available space on the release drive to build the game.")
     fw = library / "firmware/3.74"
 
@@ -619,6 +669,13 @@ def run_build(b):
         report(f"The add-ons could not be copied into the new build ({error}). Run Setup again to add them.")
     english_addons(recomp / "fs", text_root, (b.ids["inputs"], b.sourceset.hashes["text"], b.font_sha, b.fallback_sha),
                    b.font, command, report)
+    try:
+        L.sync(LANGUAGES, recomp / "fs", report)
+        active = G.read_generation(DATA / "current.txt")
+        if active and active != generation:
+            L.keep_placed(G.recomp_dir(DATA, active) / "fs", recomp / "fs", report)
+    except OSError as error:
+        report(f"The translations you added could not be put into the new build ({error}). Run Setup again to add them.")
     (PLAYER / "savedata0").mkdir(parents=True, exist_ok=True)
     (PLAYER / "captures").mkdir(exist_ok=True)
     settings = PLAYER / "settings.ini"
@@ -634,10 +691,22 @@ def run_build(b):
     return generation
 
 
+def version_name(release):
+    """What a release number is called: the release folder's own version, or the one a build made from an update was given."""
+    own = R.release_info(ROOT)
+    if release == own["release"] or not release:
+        return own["version"]
+    for name in G.generations(DATA):
+        record = G.read_provenance(DATA, name)
+        if record and record.get("release") == release and record.get("version"):
+            return record["version"]
+    return own["version"]
+
+
 def write_provenance(b, library):
     groups = library_outputs(library)
     record = {"schema": G.PROVENANCE_SCHEMA, "generation": b.generation, "release": b.sourceset.release,
-              "version": R.release_info(ROOT)["version"], "built": R.now_iso(), "ids": b.ids,
+              "version": b.version or version_name(b.sourceset.release), "built": R.now_iso(), "ids": b.ids,
               "sources": {kind: {"content": b.sourceset.hashes[kind], "origin": b.sourceset.origins[kind],
                                  "release": b.sourceset.releases[kind]} for kind in U.KINDS},
               "fonts": {"font": b.font_sha, "fallback": b.fallback_sha}, "tools": {"ffmpeg": b.ffmpeg_sha},
@@ -649,6 +718,7 @@ def write_provenance(b, library):
 def activate_generation(b, generation, report):
     """Replace GAME_EXE if needed, then make the generation the one the game launches. Needs the game closed: the new build is
     complete either way, and a later run only repeats this step."""
+    STOP.clear()      # (too late to stop: from here on it is only switched on)
     if not GAME_EXE.is_file() or digest(GAME_EXE) != digest(BRIDGE):
         tmp = GAME_EXE.with_suffix(".exe.tmp")
         shutil.copyfile(BRIDGE, tmp)
@@ -866,8 +936,8 @@ def active_context():
 
 def check_font(font):
     if not font.is_file():
-        raise SetupError(f"The English text font was not found:\n{font}\n\nChoose a TrueType or OpenType font in the Font field "
-                         f"of Setup, or leave it empty for the font that comes with the release ({FONT_NAME}).\n"
+        raise SetupError(f"The English text font was not found:\n{font}\n\nChoose another TrueType or OpenType font in "
+                         f"Setup, or go back to the font that comes with the release ({FONT_NAME}).\n"
                          "The installed game is untouched.")
     from PIL import ImageFont
     try:
@@ -921,8 +991,7 @@ def prepare_from_installed(args, gone, report, attempt):
     missing = ", ".join(names[key] for key in gone)
     if not record:
         raise SetupError(f"Setup needs your game files for this (not there: {missing}). The installed build was made before build "
-                         "records were kept, so it cannot be used instead. Choose your Game PKG or ZIP, Update PKG, license and "
-                         "firmware. The installed game still works.")
+                         f"records were kept, so it cannot be used instead. Choose {GAME_FILES}. The installed game still works.")
     font = args.font.resolve() if args.font else DEFAULT_FONT
     check_font(font)
     check_paths([PYTHON, ENGINE / "pipeline/vitarecomp.py", ENGINE / "version.txt", FALLBACK_FONT, BRIDGE, FFMPEG,
@@ -932,6 +1001,9 @@ def prepare_from_installed(args, gone, report, attempt):
                                           for key in INPUT_KEYS}))
     remove_unpacked_game(report)
     report(f"Not there: {missing}. Setup does not need them: it takes the game and the firmware from the installed build {current[:8]}.")
+    if getattr(args, "addons_from", None):      # (add-ons you chose without the game)
+        attempt.stage("installing add-ons")
+        install_addons(args.addons_from, report, attempt)
     font_sha, fallback_sha = digest(font), digest(FALLBACK_FONT)
     ids, ffmpeg_sha = make_ids(sourceset, font_sha, fallback_sha, record["ids"]["inputs"])
     generation = ids["full"][:24]
@@ -948,8 +1020,7 @@ def prepare_from_installed(args, gone, report, attempt):
         donor, reuse = verified_donor(candidates, ids, "installed", report)
         if not donor:
             raise SetupError(f"Setup needs your game files for this (not there: {missing}). Files of the installed build are missing "
-                             "or have changed, so it cannot be used instead. Choose your Game PKG or ZIP, Update PKG, license and "
-                             "firmware, then click Build and install.")
+                             f"or have changed, so it cannot be used instead. Choose {GAME_FILES}.")
     return run_build(Build("setup", sourceset, ids, font, font_sha, fallback_sha, ffmpeg_sha, report, attempt, donor=donor,
                            seeded={"reuse": reuse} if donor else {}))
 
@@ -972,7 +1043,7 @@ def prepare_install(args, report, attempt):
     if gone and (generation := prepare_from_installed(args, gone, report, attempt)):
         return generation
     if not args.game:
-        raise SetupError("Select the Japanese Phantasy Star Nova game: its base-game PKG, or one ZIP that holds the "
+        raise SetupError("Choose the Japanese Phantasy Star Nova game: its base-game PKG, or one ZIP that holds the "
                          "base game and the update.")
     remember_inputs(args)
     unzipped = remove_unpacked_game(report)
@@ -1003,15 +1074,14 @@ def unpack_game_zip(args, report, attempt, unzipped):
     if free_bytes(ROOT) < need:
         raise SetupError(f"{game} holds extracted game folders, not PKG files. Setup unpacks them before it builds, and "
                          f"needs {setup_sources.human(need)} of available space on the release drive for that. Free some "
-                         "space, or extract the ZIP yourself and choose the extracted folder that holds app and patch in "
-                         "the Game PKG or ZIP field (its Folder… button).")
+                         "space, or extract the ZIP yourself and choose the extracted folder that holds app and patch.")
     report(f"The ZIP holds extracted game folders, not PKG files: unpacking them ({setup_sources.human(layout['size'])})")
     folder = setup_sources.unpack_folder_zip(game, layout, unzipped, report)
     return argparse.Namespace(**{**vars(args), "game": folder})
 
 
 def prepare_from_folders_or_packages(args, report, attempt, unzipped):
-    chosen = (args.game, args.update)   # (where add-ons are looked for: the ZIP itself, not its unpacked game folders)
+    chosen = (args.game, args.update, *(getattr(args, "addons_from", None) or ()))   # (where add-ons are looked for: the ZIP itself, not its unpacked game folders)
     args = unpack_game_zip(args, report, attempt, unzipped)
     sources = setup_sources.resolve(args.game, args.update, getattr(args, "license", None))
     attempt.private(*[p.path.name for p in (sources.base, sources.update)], *[p.member for p in (sources.base, sources.update)],
@@ -1028,7 +1098,7 @@ def prepare_from_folders_or_packages(args, report, attempt, unzipped):
     if not font.is_file():
         which = f"The selected font file was not found:\n{font}" if args.font else (
             f"The English font that comes with the release is missing:\n{font}")
-        raise SetupError(f"{which}\n\nChoose a TrueType or OpenType font in the Font field (Segoe UI from Windows works), "
+        raise SetupError(f"{which}\n\nChoose another TrueType or OpenType font (Segoe UI from Windows works), "
                          "or extract the release again to restore the bundled font.")
     required = [PYTHON, ENGINE / "pipeline/vitarecomp.py", ENGINE / "version.txt", firmware, font, FALLBACK_FONT]
     required.extend((BRIDGE, FFMPEG, LOCALIZATION / "build_text.py", LOCALIZATION / "build_movies.py"))
@@ -1070,12 +1140,17 @@ def prepare_from_folders_or_packages(args, report, attempt, unzipped):
 def install(args, report, progress=None):
     with setup_lock():
         selected = [getattr(args, key) for key in ("game", "update", "license", "firmware", "font") if getattr(args, key, None)]
+        selected += getattr(args, "addons_from", None) or []
         attempt = R.Attempt(DATA, "setup", private_names=[p.name for p in selected], private_paths=[*map(str, selected), *map(resolved_text, selected)])
         attempt.progress = progress
 
         def say(message):
+            if STOP.is_set():
+                raise Stopped()
             attempt.line(message)
             report(message)
+
+        STOP.clear()
 
         try:
             prepare_install(args, say, attempt)
@@ -1093,11 +1168,17 @@ def update_status():
     current, record, sourceset = active_context()
     state = U.read_state(DATA)
     previous = G.read_generation(DATA / "previous.txt")
+    before = G.read_provenance(DATA, previous) if previous else None
+    made_from = {kind: item.get("content") for kind, item in ((record or {}).get("sources") or {}).items()}
     return {"enabled": config.enabled, "problem": config.problem, "state": state, "current": current, "previous": previous,
             "can_roll_back": bool(previous and previous != current and previous in G.generations(DATA)),
             "release": sourceset.release, "highest": U.highest_release(ROOT, DATA), "has_record": bool(record),
             "needs_files": not record,       # (with a record, Build and install can take the game from the installed build)
-            "game_running": G.game_is_running(PLAYER) if PLAYER.exists() else False}
+            "game_running": G.game_is_running(PLAYER) if PLAYER.exists() else False,
+            "installed": bool(current and G.launchable(DATA, current)[0] and GAME_EXE.is_file()),
+            "installed_version": (record or {}).get("version") or "", "previous_version": (before or {}).get("version") or "",
+            # the release folder holds newer files than the installed game was made from (a new ZIP over the old folder)
+            "behind": bool(record) and made_from != dict(sourceset.hashes)}
 
 
 def check_updates(force=False):
@@ -1115,13 +1196,34 @@ def read_pending(config):
         return None
 
 
+def installed_news():
+    """The patch notes that came with this release, or None."""
+    return setup_news.read(ENGINE / "release" / "news")
+
+
+def update_news():
+    """The patch notes of the update the last check found: with pictures when its signed manifest names them, else its plain
+    text. None when there is no update. Downloads the pictures the first time."""
+    config = U.load_config(ROOT)
+    manifest = read_pending(config) if config.enabled else None
+    if not manifest or manifest["release"] <= U.highest_release(ROOT, DATA):
+        return None
+    try:
+        folder = U.fetch_news(DATA, config, manifest)
+        news = setup_news.read(folder) if folder else None
+    except U.UpdateError:
+        news = None
+    notes = manifest["notes"]
+    return news or setup_news.from_text(manifest["version"], manifest["published"], "\n".join(notes) if isinstance(notes, list) else notes)
+
+
 def prepare_update(args, report, attempt):
     config = U.load_config(ROOT)
     if not config.enabled:
         raise SetupError(f"Updates are not available: {config.problem}.")
     current, record, active = active_context()
     if not current or not G.launchable(DATA, current)[0]:
-        raise SetupError("There is no installed game to update. Run Build and install first.")
+        raise SetupError("There is no installed game to update. Install it first.")
     attempt.stage("checking the update")
     manifest = read_pending(config)
     try:
@@ -1143,9 +1245,8 @@ def prepare_update(args, report, attempt):
         report("This release has the same files as the installed build, so nothing was rebuilt.")
         return None
     if not record:
-        raise SetupError("The installed build was made before build records were kept, so an update cannot reuse it. Run Build and "
-                         "install once with your game files (Game PKG or ZIP, Update PKG, license and firmware); after that, "
-                         "updates are quick. The installed game still works.")
+        raise SetupError("The installed build was made before build records were kept, so an update cannot reuse it. Install once "
+                         f"more with {GAME_FILES}; after that, updates are quick. The installed game still works.")
     # what the new build would be made of, known from the signed manifest before anything is downloaded
     provisional = U.SourceSet(roots=dict(active.roots), hashes={**active.hashes, **{k: manifest["components"][k]["content_sha256"] for k in plan["components"]}})
     font = (args.font.resolve() if getattr(args, "font", None) else None) or Path(
@@ -1195,11 +1296,10 @@ def prepare_update(args, report, attempt):
         if not (DATA / "installs" / generation / "progress.json").is_file():
             donor, reuse = verified_donor([current], ids, "update", report)
             if not donor:
-                raise SetupError("The installed build could not be reused: its files no longer verify. Run Build and install with "
-                                 "your game files (Game PKG or ZIP, Update PKG, license and firmware) to rebuild it. The installed "
-                                 "game is untouched.")
+                raise SetupError("The installed build could not be reused: its files no longer verify. Install again with "
+                                 f"{GAME_FILES} to rebuild it. The installed game is untouched.")
         build = Build("update", sourceset, ids, font, font_sha, fallback_sha, ffmpeg_sha, report, attempt, donor=donor,
-                      seeded={"reuse": reuse} if donor else {}, holds_game_lock=True)
+                      seeded={"reuse": reuse} if donor else {}, holds_game_lock=True, version=manifest["version"])
         return run_build(build)
     finally:
         lock.__exit__(None, None, None)
@@ -1211,8 +1311,12 @@ def install_update(args, report, progress=None):
         attempt.progress = progress
 
         def say(message):
+            if STOP.is_set():
+                raise Stopped()
             attempt.line(message)
             report(message)
+
+        STOP.clear()
 
         try:
             prepare_update(args, say, attempt)
@@ -1235,6 +1339,10 @@ def roll_back(report):
                 except OSError as error:
                     report(f"The add-ons could not be copied into the earlier build ({error}). Run Setup again to add them.")
                 english_addons_after_rollback(now, say)
+                try:
+                    L.sync(LANGUAGES, G.recomp_dir(DATA, now) / "fs", say)
+                except OSError as error:
+                    report(f"The translations you added could not be put into the earlier build ({error}). Run Setup again to add them.")
             attempt.set(generation=now)
         except G.GameRunning as error:
             attempt.finish("failed", 1, str(error))
@@ -1268,6 +1376,99 @@ def english_addons_after_rollback(generation, report):
                           lambda name, argv: run_logged(install / "logs" / f"{name}.log", argv, env, ENGINE), report)
 
 
+# ---- languages: the translations you add (setup_languages.py), and the one the game uses
+
+LANGUAGE_SCRATCH = DATA / "scratch-language"
+
+
+def languages():
+    """{"use": the code the game uses at its next start, "list": [{"code", "name", "about", "added"}]}. The list is what F10, Game,
+    Language offers: Setup's English, the translations that were added, and the original."""
+    about = {"code": L.OWN, "name": "English", "about": "Built by Setup from your game", "added": False}
+    items = [about]
+    for item in L.added(LANGUAGES):
+        items.append({"code": item["code"], "name": item["name"], "added": True, "about": f"Added by you: {L.contents(item['targets'])}"})
+    items.append({"code": L.ORIGINAL, "name": "Japanese", "about": "The game as it was released", "added": False})
+    code = L.in_use(PLAYER / "settings.ini")
+    return {"use": code if any(item["code"] == code for item in items) else L.ORIGINAL, "list": items}
+
+
+def installed_fs():
+    """The active build's game files; a translation is checked against them and added to them."""
+    current = G.read_generation(DATA / "current.txt")
+    if not current or not G.launchable(DATA, current)[0]:
+        raise SetupError("Install the game first: a translation is checked against the game's own files.")
+    return G.recomp_dir(DATA, current) / "fs"
+
+
+@contextmanager
+def language_change():
+    """Setup alone, with the game closed: its files and its settings are about to change."""
+    with setup_lock():
+        try:
+            with G.game_lock(PLAYER):
+                yield
+        except G.GameRunning as error:
+            raise SetupError(str(error)) from error
+
+
+def forget_translation():
+    """Remove what look_at_translation unpacked."""
+    if LANGUAGE_SCRATCH.exists():
+        G.remove_tree(LANGUAGE_SCRATCH)
+
+
+def look_at_translation(path, report):
+    """What a chosen ZIP, folder or .cpk holds (setup_languages.Translation). A ZIP stays unpacked until add_translation or
+    forget_translation."""
+    fs = installed_fs()
+    forget_translation()
+    try:
+        return L.look(ENGINE, fs, Path(path), LANGUAGE_SCRATCH, report)
+    except BaseException:
+        forget_translation()
+        raise
+
+
+def add_translation(found, name, english, report):
+    """Keep a translation that look_at_translation found, put it into the installed game and make it the game's language. Returns
+    its code."""
+    try:
+        with language_change():
+            fs = installed_fs()
+            code = L.keep(LANGUAGES, found, name, english, report)
+            L.sync(LANGUAGES, fs)
+            L.use(PLAYER / "settings.ini", code)
+            report("Added. The game uses it from its next start.")
+            return code
+    finally:
+        forget_translation()
+
+
+def remove_translation(code, report):
+    """Take a translation out again. When the game used it, it goes back to Setup's English."""
+    if not any(item["code"] == code for item in L.added(LANGUAGES)):
+        raise SetupError("That translation is not there any more.")
+    with language_change():
+        used = L.in_use(PLAYER / "settings.ini") == code
+        G.remove_tree(LANGUAGES / code)
+        for generation in G.generations(DATA):
+            if (G.recomp_dir(DATA, generation) / "fs/lang").is_dir():
+                L.sync(LANGUAGES, G.recomp_dir(DATA, generation) / "fs")
+        if used:
+            L.use(PLAYER / "settings.ini", L.OWN)
+        report("Removed.")
+
+
+def use_language(code, report):
+    """Make a language the one the game starts in."""
+    if not any(item["code"] == code for item in languages()["list"]):
+        raise SetupError("That language is not there any more.")
+    with language_change():
+        L.use(PLAYER / "settings.ini", code)
+        report("The game uses it from its next start.")
+
+
 def export_report():
     return R.export_report(ROOT)
 
@@ -1276,7 +1477,7 @@ class Backend:
     """What the setup window calls."""
     root, data, game_exe = ROOT, DATA, GAME_EXE
     sony_firmware, default_font, windows_font = SONY_FIRMWARE, DEFAULT_FONT, WINDOWS_FONT
-    setup_error = SetupError
+    setup_error, stopped = SetupError, Stopped
     install = staticmethod(install)
     install_update = staticmethod(install_update)
     roll_back = staticmethod(roll_back)
@@ -1284,6 +1485,21 @@ class Backend:
     update_status = staticmethod(update_status)
     export_report = staticmethod(export_report)
     remembered_inputs = staticmethod(remembered_inputs)
+    firmware_sha256 = PUP_SHA256
+    space_needed = BUILD_SPACE
+    free_space = staticmethod(lambda: free_bytes(ROOT))
+    release_info = staticmethod(lambda: R.release_info(ROOT))
+    check_font = staticmethod(check_font)
+    installed_news = staticmethod(installed_news)
+    update_news = staticmethod(update_news)
+    languages = staticmethod(languages)
+    look_at_translation = staticmethod(look_at_translation)
+    add_translation = staticmethod(add_translation)
+    forget_translation = staticmethod(forget_translation)
+    remove_translation = staticmethod(remove_translation)
+    use_language = staticmethod(use_language)
+    look_places = staticmethod(look_places)
+    stop = staticmethod(stop)
 
 
 def main():
@@ -1303,6 +1519,13 @@ def main():
     parser.add_argument("--force", action="store_true", help="with --check-updates: ask now")
     parser.add_argument("--install-update", action="store_true", help="install the update --check-updates found")
     parser.add_argument("--rollback", action="store_true", help="go back to the earlier build")
+    parser.add_argument("--add-translation", type=Path, metavar="FILE", help="add a translation made by others to the installed "
+                        "game: its ZIP, its folder or a .cpk")
+    parser.add_argument("--translation-name", help="with --add-translation: its name in the game's menu")
+    parser.add_argument("--not-english", action="store_true", help="with --add-translation: it is not in English")
+    parser.add_argument("--remove-translation", metavar="CODE", help="take a translation out again")
+    parser.add_argument("--language", metavar="CODE", help="the language the game starts in: en, original, or a translation's code")
+    parser.add_argument("--languages", action="store_true", help="list the languages and their codes")
     parser.add_argument("--update-status", action="store_true", help="print the update and build status")
     parser.add_argument("--quiet", action="store_true", help="print nothing (for the launcher's background check)")
     args = parser.parse_args()
@@ -1332,6 +1555,20 @@ def main():
                 say(f"  {plan['version']} (release {plan['release']}), {plan['download_bytes'] / 1e6:.1f} MB, rebuild: {plan['rebuild']}")
         elif args.update_status:
             say(json.dumps(update_status(), indent=2, default=str))
+        elif args.add_translation:
+            found = look_at_translation(args.add_translation, say)
+            for note in found.notes:
+                say(note)
+            say(f"It has {found.contents}.")
+            say("Code: " + add_translation(found, args.translation_name or found.name, not args.not_english, say))
+        elif args.remove_translation:
+            remove_translation(args.remove_translation, say)
+        elif args.language:
+            use_language(args.language, say)
+        elif args.languages:
+            now = languages()
+            for item in now["list"]:
+                say(f"{'*' if item['code'] == now['use'] else ' '} {item['code']:<28} {item['name']}  ({item['about']})")
         elif args.install_update:
             install_update(args, say)
         elif args.rollback:

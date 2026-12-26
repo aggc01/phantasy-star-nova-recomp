@@ -1,8 +1,8 @@
-"""Player-facing Windows setup window.
+"""The Setup window: installing the game, updating it, its patch notes and its languages.
 
-Support reports, the update panel and Roll back were added alongside the original controls: Export support report and Check for
-updates sit beside the setup buttons, a failed setup offers the export, and the Updates panel shows what a newer release changes
-before anything is downloaded or installed.
+One window with one page at a time, and one thing to do next on each: the page for the game files, the build with its progress,
+the home page of an installed game, and what opens from there. How it looks is in setup_look.py; what it does is in setup.py,
+which it reaches only through the backend it is given. Everything slow runs on another thread; `poll` brings its news back.
 """
 
 from argparse import Namespace
@@ -14,27 +14,33 @@ import subprocess
 import threading
 import time
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox
 import traceback
 import webbrowser
 
-REBUILD_TEXT = {
-    "none": "no rebuild",
-    "full": "a full rebuild of the game (about 30 minutes)",
-    "english-text": "a rebuild of the English text only (a few minutes)",
-    "english-movies": "a rebuild of the English movie subtitles only (about ten minutes)",
-    "english-text+english-movies": "a rebuild of the English text and movie subtitles (about fifteen minutes)",
-}
+import setup_look as look_at
+from setup_look import C, Button, Row, Scroll
+from setup_sources import GameFiles
+
+ISSUES = "https://github.com/aggc01/phantasy-star-nova-recomp/issues"
+ARKS_LAYER = "https://arks-layer.com/nova.php"
+MARGIN, WIDE = 44, look_at.WINDOW[0] - 2 * 44
+REBUILD_TIME = {"none": "", "full": "about 30 minutes", "english-text": "a few minutes", "english-movies": "about 10 minutes",
+                "english-text+english-movies": "about 15 minutes"}
 
 # The steps of a build: what the window calls them, and about how many seconds each took in two measured
 # installs of 31 and 34 minutes. BuildProgress corrects them for the PC it runs on.
 STEPS = {
-    "copy": ("Copying the prepared game", 130), "firmware": ("Preparing the Vita firmware", 10),
-    "base": ("Importing the base game", 20), "update": ("Importing the update", 6), "import": ("Preparing the patched game", 6),
-    "analyze": ("Analyzing the game", 245), "recompile": ("Recompiling the game code", 390),
-    "build": ("Building the game program", 385), "english-text": ("Building the English text", 340),
-    "english-movies": ("Building the English movie subtitles", 530), "finishing": ("Finishing", 25),
+    "copy": ("Copying what is ready", 130), "firmware": ("Reading the Vita firmware", 10),
+    "base": ("Reading the game", 20), "update": ("Reading the update", 6), "import": ("Putting them together", 6),
+    "analyze": ("Reading the game's code", 245), "recompile": ("Translating the code for your PC", 390),
+    "build": ("Building the game program", 385), "english-text": ("Making the English text", 340),
+    "english-movies": ("Making the English movie subtitles", 530), "finishing": ("Finishing", 25),
 }
+# What the list on the build page shows.
+PHASES = (("Read your files", ("copy", "firmware", "base", "update", "import")), ("Read the game's code", ("analyze",)),
+          ("Translate the code for your PC", ("recompile",)), ("Build the game program", ("build",)),
+          ("English text", ("english-text",)), ("English movie subtitles", ("english-movies",)), ("Finish", ("finishing",)))
 
 
 class BuildProgress:
@@ -51,6 +57,7 @@ class BuildProgress:
         self.step, self.later, self.done = None, [], 0      # the running step, the ones after it, how many are finished
         self.work = self.spent = self.started = 0.0         # usual and real seconds of the finished steps
         self.shown = 0.0
+        self.planned = []                                   # every step it has had or will have
 
     def start(self, step, later):
         now = self.clock()
@@ -59,6 +66,7 @@ class BuildProgress:
             self.spent += now - self.started
             self.done += 1
         self.step, self.later, self.started = step, list(later), now
+        self.planned += [s for s in (step, *later) if s not in self.planned]
 
     def pace(self):
         """How much longer than usual this PC takes (2.0: twice as long). A step running over its time counts at once."""
@@ -99,9 +107,10 @@ class BuildProgress:
         words = f"{hours} h {rest} min" if hours and rest else f"{hours} h" if hours else f"{minutes} min"
         return f"{about} {words} left"
 
-    def text(self, stopped=False):
-        text = f"Step {self.done + 1} of {self.done + 1 + len(self.later)}: {STEPS[self.step][0]} - {int(self.percent())}%"
-        return f"Stopped. {text}" if stopped else f"{text}, {self.time_left()}"
+    def phases(self):
+        """[(name, "done", "now" or "todo")] for the parts this build has, as the window lists them."""
+        return [(name, "now" if self.step in steps else "todo" if any(s in self.later for s in steps) else "done")
+                for name, steps in PHASES if any(s in self.planned for s in steps)]
 
 
 def megabytes(count):
@@ -133,359 +142,887 @@ def remembered_paths(backend, data):
 
 
 def files_needed(backend):
-    """Whether Build and install needs the game files, or can take the game from the installed build."""
+    """Whether an install needs the game files, or can take the game from the installed build."""
     try:
         return backend.update_status().get("needs_files", True)
     except Exception:   # (a damaged state file must not stop the window)
         return True
 
 
-def missing_note(text, remembered, needed=True):
-    """The note under a path field whose file or folder is not there, or "" when it is (or the field is empty). Not `needed`:
-    the installed game can stand in for the files of the last setup."""
-    text = text.strip().strip('"')
-    if not text:
+def gone_note(memory):
+    """A line about files of the last setup that are not where they were, or ""."""
+    names = {"game": "the game", "update": "the update", "license": "the license", "firmware": "the firmware"}
+
+    def there(path):
+        try:
+            return Path(path).exists()
+        except OSError:
+            return False
+
+    gone = [name for key, name in names.items() if memory.get(key) and not there(memory[key])]
+    if not gone:
         return ""
-    try:
-        if Path(text).exists():
-            return ""
-    except OSError:
-        pass
-    if remembered and not needed:
-        return "Not found, and not needed: Setup can use the installed game instead."
-    if remembered:
-        return "Not found: this path is from your last setup. Browse to the file again, or clear the field."
-    return "Not found: check the path or use Browse."
+    words = gone[0] if len(gone) == 1 else ", ".join(gone[:-1]) + " and " + gone[-1]
+    return f"From your last setup, {words} {'is' if len(gone) == 1 else 'are'} not in the same place any more."
 
 
-def update_summary(status):
-    """(headline, details) for the Updates panel from setup.update_status()."""
-    state = status["state"]
+def advice(text, building):
+    """What to do about an error, as steps."""
+    low, steps = text.lower(), []
+    if building:
+        if "space" in low or "winerror 112" in low:
+            steps.append("Free some space on the drive this folder is on. An install needs 14 GB.")
+        if any(sign in low for sign in ("denied", "winerror 5]", "winerror 32]", "being used", "quarantine", "virus")):
+            steps.append("Open Windows Security, or your antivirus, and allow this folder. Some of them stop programs that were just built.")
+        if "memory" in low:
+            steps.append("Close other programs, so that more memory is free.")
+    steps.append("Press Try again. It goes on from the last finished step." if building else "Press Try again when that is done.")
+    steps.append("If it happens again, save a support report and attach it to a new issue on GitHub.")
+    return steps
+
+
+def version_words(version):
+    """0.3.0-beta: 0.3.0 Beta."""
+    number, dash, rest = str(version).partition("-")
+    return f"{number} {rest.replace('-', ' ').title()}".strip() if dash else number
+
+
+def update_card(status):
+    """What the home page says about updates: (kind, title, text). kind: "update" (one is there), "behind" (this Setup is newer
+    than the installed game), "newest", "off" or "problem"."""
+    if status.get("behind"):
+        return "behind", "This Setup is newer than your installed game", "Bring the game up to date. Your saves and settings stay as they are."
     if not status["enabled"]:
-        return "Update checks are off in this release.", ""
+        return "off", "", "Update checks are off in this release."
+    state = status["state"]
     plan = state.get("available")
     if plan:
-        what = REBUILD_TEXT.get(plan["rebuild"], plan["rebuild"])
-        head = (f"Update available: {plan['version']} (release {plan['release']}). Download {megabytes(plan['download_bytes'])}, "
-                f"needs {what}.")
-        return head, plan.get("notes", "")
+        size, rebuild = megabytes(plan["download_bytes"]), REBUILD_TIME.get(plan["rebuild"], "")
+        return "update", f"{version_words(plan['version'])} is ready", (f"{size} to download" + (f", then {rebuild} to build it" if rebuild else "")
+                                                                       + ".")
     if state.get("last_error"):
-        return state["last_error"], ""
-    if state.get("last_result"):
-        return f"You have the newest release ({status['highest']}). Last check: {state['last_result']}.", ""
-    return "Updates have not been checked yet.", ""
+        return "problem", "", state["last_error"]
+    return ("newest", "", "You have the newest version.") if state.get("last_result") else ("newest", "", "Updates have not been checked yet.")
 
 
-def show(backend):
-    root, data, game_exe = backend.root, backend.data, backend.game_exe
-    window = tk.Tk()
-    window.title("Phantasy Star Nova Recomp Setup")
-    window.minsize(700, 700)
-    panel = ttk.Frame(window, padding=18)
-    panel.grid(sticky="nsew")
-    window.columnconfigure(0, weight=1)
-    window.rowconfigure(0, weight=1)
-    panel.columnconfigure(1, weight=1)
-    panel.rowconfigure(9, weight=1)
+class Window:
+    """The window. `page` is the name of the page it shows."""
 
-    ttk.Label(panel, text="Phantasy Star Nova Recomp", font=("Segoe UI", 17, "bold")).grid(
-        row=0, columnspan=3, sticky="w")
-    ttk.Label(panel, justify="left", text="Japanese PS Vita game (PCSG00351), base 1.00 and update 1.05. Choose the "
-              "base-game PKG and the update PKG,\nor one ZIP that contains both. English installs automatically.").grid(
-        row=1, columnspan=3, sticky="w", pady=(4, 14))
+    def __init__(self, backend, window):
+        self.backend, self.window = backend, window
+        C.use(look_at.windows_is_light())
+        self.look = look_at.Look(window, look_at.fonts_folder(backend.root))
+        self.motion = look_at.wants_motion()
+        self.messages = Queue()
+        self.page, self.frame, self.horizons = "", None, {}
+        self.status, self.notice = None, ""
+        self.job = None                         # the running work: see `work`
+        self.memory = remembered_paths(backend, backend.data)
+        font = self.memory.get("font")
+        self.font = Path(font) if font and Path(font).is_file() else None
+        self.files = GameFiles(backend.firmware_sha256)
+        self.found = self.snapshot()
+        self.looks, self.looking, self.looked = [], False, False        # lists of paths to look through; one thread does it
+        self.closing = False
+        window.title("Phantasy Star Nova Setup")
+        window.geometry(f"{self.look(look_at.WINDOW[0])}x{self.look(look_at.WINDOW[1])}")
+        window.resizable(False, False)
+        look_at.window_icon(window)
+        look_at.title_bar(window)
+        look_at.keyboard_ring(window)
+        look_at.accept_drops(window, self.dropped)
+        window.protocol("WM_DELETE_WINDOW", self.close)
+        window.bind("<Escape>", lambda _e: self.escape())
+        self.show_waiting()
+        window.after(100, self.poll)
+        self.refresh(then=self.first_page, check=True)
 
-    previous = remembered_paths(backend, data)
-    needs_files = files_needed(backend)
-    fields = {}
-    controls = []
+    # ---- pieces every page is made of
 
-    def path_row(row, key, label, filetypes=None, folder=False):
-        # A path from your last setup is filled in again. If it is no longer there it stays visible with a note, so a
-        # moved or deleted file is never dropped or used without you seeing it.
-        value = tk.StringVar(value=previous.get(key, ""))
-        fields[key] = value
-        ttk.Label(panel, text=label).grid(row=row, column=0, sticky="nw", pady=4, padx=(0, 12))
-        cell = ttk.Frame(panel)
-        cell.grid(row=row, column=1, sticky="ew", pady=4)
-        cell.columnconfigure(0, weight=1)
-        entry = ttk.Entry(cell, textvariable=value)
-        entry.grid(row=0, column=0, sticky="ew")
-        warning = tk.Label(cell, fg="#b00020", anchor="w", justify="left", font=("Segoe UI", 9))
+    def begin_page(self, name, top=0, share=0.0, glow=0.6, star=None, back=None, title=""):
+        """An empty page. `top`: the height of the picture along it, else a plain line with a way back and a title."""
+        if self.frame:
+            self.frame.destroy()
+        self.page, self.back = name, back
+        self.frame = tk.Frame(self.window, bg=C.ground)
+        self.frame.place(x=0, y=0, relwidth=1, relheight=1)
+        look = self.look
+        if top:
+            self.top = tk.Canvas(self.frame, width=look(look_at.WINDOW[0]), height=look(top), bg=C.ground, highlightthickness=0, bd=0)
+            self.top.place(x=0, y=0)
+            self.sky = self.horizon(top).render(share, glow, star)
+            self.sky = look_at.ImageTk.PhotoImage(self.sky, master=self.window)
+            self.top.create_image(0, 0, image=self.sky, anchor="nw")
+            self.y = top
+        else:
+            if back:
+                self.put(Button(self.frame, look, "Back", back, kind="quiet", icon="left", align="left", height=32), MARGIN - 6, 20)
+            self.text(title, MARGIN, 56, 28, display=True)
+            self.y = 106
 
-        def show_warning(*_):
-            remembered = value.get().strip() == previous.get(key, "")
-            needed = needs_files or key == "font"     # (the installed game does not hold the font)
-            text = missing_note(value.get(), remembered, needed)
-            if text:
-                warning.configure(text=text, fg="#b00020" if needed or not remembered else "#555555")
-                warning.grid(row=1, column=0, sticky="w")
-            else:
-                warning.grid_remove()
+    def horizon(self, height):
+        if height not in self.horizons:
+            self.horizons[height] = look_at.Horizon(self.look(look_at.WINDOW[0]), self.look(height), self.look.scale)
+        return self.horizons[height]
 
-        value.trace_add("write", show_warning)
-        show_warning()
+    def put(self, widget, x, y, anchor="nw", parent=None):
+        widget.place(x=self.look(x), y=self.look(y), anchor=anchor)
+        return widget
 
-        def browse():
-            if filetypes:
-                choice = filedialog.askopenfilename(parent=window, title=label, filetypes=filetypes)
-            else:
-                choice = filedialog.askdirectory(parent=window, title=label, mustexist=True)
-            if choice:
-                value.set(choice)
+    def text(self, text, x, y, size=15, colour=None, display=False, wrap=None, parent=None, anchor="nw"):
+        parent = parent or self.frame
+        label = tk.Label(parent, text=text, font=self.look.font(size, display), fg=colour or C.text, bg=parent["bg"], bd=0, padx=0, pady=0,
+                         justify="left", anchor="w", wraplength=self.look(wrap) if wrap else 0)
+        return self.put(label, x, y, anchor)
 
-        def browse_folder():
-            choice = filedialog.askdirectory(parent=window, title=f"{label}: the extracted folder", mustexist=True)
-            if choice:
-                value.set(choice)
+    def box(self, y, height, rim=None):
+        """A panel across the page."""
+        look = self.look
+        box = tk.Canvas(self.frame, width=look(WIDE), height=look(height), bg=C.panel, highlightthickness=0, bd=0)
+        box.create_image(0, 0, image=look.panel(look(WIDE), look(height), C.panel, rim or C.line, C.ground), anchor="nw")
+        return self.put(box, MARGIN, y)
 
-        # (a row with file types picks files; `folder` adds a second button for an extracted game folder)
-        side = ttk.Frame(panel)
-        side.grid(row=row, column=2, padx=(8, 0), sticky="n", pady=4)
-        button = ttk.Button(side, text="Browse…", command=browse)
-        button.pack(side="left")
-        controls.extend((entry, button))
-        if folder:
-            folder_button = ttk.Button(side, text="Folder…", command=browse_folder)
-            folder_button.pack(side="left", padx=(4, 0))
-            controls.append(folder_button)
+    def words(self, x, y, text, size, colour=None, display=False):
+        """Text on the picture."""
+        return self.top.create_text(self.look(x), self.look(y), text=text, font=self.look.font(size, display), fill=colour or C.text, anchor="nw")
 
-    path_row(2, "game", "Game PKG or ZIP", [("Game package or ZIP", "*.pkg *.zip"), ("All files", "*.*")], folder=True)
-    path_row(3, "update", "Update PKG (optional)", [("Update package", "*.pkg"), ("All files", "*.*")])
-    path_row(4, "license", "Game license (if required)", [("Game license", "*.rif work.bin"), ("All files", "*.*")])
-    path_row(5, "firmware", "Vita firmware 3.74", [("Vita update", "*.pup"), ("All files", "*.*")])
-    # empty: the release's own font (backend.default_font: Noto Sans ExtraCondensed Medium); any .ttf or .otf works
-    path_row(6, "font", "English font (optional)", [("Fonts", "*.ttf *.otf"), ("All files", "*.*")])
+    def bottom(self, *buttons, quiet=()):
+        """The bar along the bottom. `buttons`: (text, command, kind), from the right; `quiet`: (text, command), from the left. Returns
+        them by their text."""
+        look, wide = self.look, look_at.WINDOW[0]
+        bar = tk.Frame(self.frame, bg=C.panel, width=look(wide), height=look(72))
+        bar.place(x=0, rely=1.0, anchor="sw")
+        tk.Frame(bar, bg=C.line, width=look(wide), height=1).place(x=0, y=0)
+        made, x = {}, wide - MARGIN
+        for text, command, kind in buttons:
+            made[text] = self.put(Button(bar, look, text, command, kind=kind, back=C.panel, height=42), x, 15, "ne")
+            x -= made[text].wide / look.scale + 12
+        x = MARGIN - 4
+        for text, command in quiet:
+            made[text] = self.put(Button(bar, look, text, command, kind="quiet", back=C.panel, size=14), x, 16)
+            x += made[text].wide / look.scale + 18
+        self.bar = bar
+        return made
 
-    buttons = ttk.Frame(panel)
-    buttons.grid(row=7, columnspan=3, sticky="ew", pady=(10, 6))
-    ttk.Button(buttons, text="Get firmware from Sony", command=lambda: webbrowser.open(backend.sony_firmware)).pack(side="left")
-    if Path(backend.windows_font).is_file():
-        ttk.Button(buttons, text="Use Segoe UI", command=lambda: fields["font"].set(str(backend.windows_font))).pack(
-            side="left", padx=(8, 0))
-    ttk.Button(buttons, text="Open setup logs", command=lambda: os.startfile(os.environ.get("NOVA_SETUP_LOGS", str(root)))).pack(
-        side="left", padx=8)
-    export_button = ttk.Button(buttons, text="Export support report")
-    export_button.pack(side="left")
+    def escape(self):
+        if self.back:
+            self.back()
 
-    updates = ttk.LabelFrame(panel, text="Updates", padding=8)
-    updates.grid(row=8, columnspan=3, sticky="ew", pady=(4, 8))
-    updates.columnconfigure(0, weight=1)
-    headline = tk.StringVar(value="Checking for updates…")
-    # (two lines are always reserved, so the buttons below do not move when a long message wraps)
-    tk.Label(updates, textvariable=headline, wraplength=640, justify="left", anchor="nw", height=2).grid(row=0, column=0, columnspan=4, sticky="w")
-    notes = tk.Text(updates, height=3, width=70, wrap="word", state="disabled", font=("Segoe UI", 9))
-    notes.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(4, 6))
-    check_button = ttk.Button(updates, text="Check for updates")
-    check_button.grid(row=2, column=1, padx=(0, 6))
-    install_button = ttk.Button(updates, text="Install update", state="disabled")
-    install_button.grid(row=2, column=2, padx=(0, 6))
-    rollback_button = ttk.Button(updates, text="Roll back", state="disabled")
-    rollback_button.grid(row=2, column=3)
+    def focus(self, widget):
+        """The keyboard starts at the one thing to do (the ring shows only once a key was pressed)."""
+        widget.focus_set()
 
-    activity = ttk.Frame(panel)
-    activity.grid(row=9, columnspan=3, sticky="nsew")
-    activity.columnconfigure(0, weight=1)
-    activity.rowconfigure(0, weight=1)
-    log = tk.Text(activity, height=9, width=72, wrap="word", state="disabled", font=("Segoe UI", 10))
-    log.grid(row=0, column=0, sticky="nsew")
-    scroll = ttk.Scrollbar(activity, command=log.yview)
-    scroll.grid(row=0, column=1, sticky="ns")
-    log.configure(yscrollcommand=scroll.set)
+    # ---- waiting, questions, messages
 
-    status = ttk.Frame(panel)
-    status.grid(row=10, columnspan=3, sticky="ew", pady=(12, 0))
-    bar = ttk.Frame(status)
-    bar.pack(side="left", fill="x", expand=True)
-    step_text = tk.StringVar()
-    ttk.Label(bar, textvariable=step_text).pack(anchor="w")
-    progress = ttk.Progressbar(bar, mode="indeterminate", maximum=100)
-    progress.pack(fill="x")
-    tracker = None                 # a BuildProgress, once a build has said which steps it has
+    def show_waiting(self):
+        self.begin_page("waiting", top=212, share=0.5, glow=0.35)
+        self.words(MARGIN, 44, "Phantasy Star Nova", 40, display=True)
+        self.text("Looking at what is installed…", MARGIN, 236, 16, C.soft)
 
-    def start_game():
-        try:
-            subprocess.Popen([str(game_exe)], cwd=root, creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB)
-        except OSError as error:
-            messagebox.showerror("Could not start the game", str(error), parent=window)
+    def tell(self, title, text, *buttons, back=None):
+        """A page that says one thing. `buttons` as in `bottom`."""
+        self.begin_page("tell", title=title, back=back)
+        self.text(text, MARGIN, self.y + 4, 16, C.soft, wrap=640)
+        made = self.bottom(*buttons)
+        if buttons:
+            self.focus(made[buttons[0][0]])
 
-    play = ttk.Button(status, text="Play", command=start_game)
-    play.pack(side="right", padx=(8, 0))
+    # ---- work on another thread
 
-    def append(text):
-        log.configure(state="normal")
-        log.insert("end", text + "\n")
-        log.see("end")
-        log.configure(state="disabled")
-
-    messages = Queue()
-    worker = None
-    failure = False
-    busy_controls = [*controls, export_button, check_button, install_button, rollback_button]
-
-    def set_notes(text):
-        notes.configure(state="normal")
-        notes.delete("1.0", "end")
-        notes.insert("1.0", text)
-        notes.configure(state="disabled")
-
-    def refresh_updates():
-        """Show the stored update state (no network). Buttons follow what is possible right now."""
-        try:
-            info = backend.update_status()
-        except Exception as error:   # (a damaged state file must not stop the window)
-            headline.set(f"Update state could not be read: {error}")
-            return
-        text, detail = update_summary(info)
-        headline.set(text)
-        set_notes(detail)
-        idle = worker is None
-        check_button.configure(state="normal" if idle and info["enabled"] else "disabled")
-        install_button.configure(state="normal" if idle and info["enabled"] and info["state"].get("available") else "disabled")
-        rollback_button.configure(state="normal" if idle and info["can_roll_back"] else "disabled")
-
-    def run(label, function, then=None, check=False):
-        """Run `function` on a worker thread with the controls locked. Errors go to the log and offer the support report."""
-        nonlocal worker
-        if worker is not None:
-            return
-        os.environ.pop("NOVA_SETUP_LOGS", None)
-        for control in (*busy_controls, build, play):
-            control.configure(state="disabled")
-        progress.configure(mode="indeterminate")   # (until the first step: checking the files has no known length)
-        progress.start(20)
-        step_text.set(label)
-        append(label)
-
-        def work():
+    def refresh(self, then=None, check=False):
+        """Read what is installed again (no network), then `then()`. `check`: also ask for updates, once a day at most."""
+        def look():
             try:
-                messages.put(("result", function()))
-            except (backend.setup_error, OSError, RuntimeError) as error:
-                messages.put(("error", str(error)))
-            except Exception:
-                messages.put(("error", traceback.format_exc()))
-            finally:
-                messages.put(("finished", then))
+                status = self.backend.update_status()
+            except Exception as error:   # noqa: BLE001 -- (a damaged state file must not stop the window)
+                status = {"enabled": False, "state": {}, "can_roll_back": False, "installed": self.backend.game_exe.is_file(), "needs_files": True,
+                          "behind": False, "installed_version": "", "previous_version": "", "unreadable": str(error)}
+            self.messages.put(("status", (status, then)))
+            if check:
+                try:
+                    self.backend.check_updates(force=False)
+                    self.messages.put(("status", (self.backend.update_status(), None)))
+                except Exception:   # noqa: BLE001
+                    pass
+        threading.Thread(target=look, daemon=True).start()
 
-        worker = threading.Thread(target=work, daemon=True)
-        worker.start()
-
-    def paths():
-        return {key: Path(value.get().strip().strip('"')) if value.get().strip() else None for key, value in fields.items()}
-
-    def say(text):
-        messages.put(("status", text))
-
-    def step(name, later):
-        messages.put(("step", (name, later)))
-
-    def begin():
-        options = Namespace(**paths())
-        run("Starting setup…", lambda: backend.install(options, say, step))
-
-    def install_update():
-        options = Namespace(font=paths()["font"])
-        run("Installing the update…", lambda: backend.install_update(options, say, step))
-
-    def roll_back():
-        if messagebox.askyesno("Roll back", "Go back to the earlier build of the game? Your saves and settings are not changed.",
-                               parent=window):
-            run("Rolling back…", lambda: backend.roll_back(say))
-
-    def check_now():
-        run("Checking for updates…", lambda: backend.check_updates(force=True))
-
-    def export_report():
-        try:
-            path = backend.export_report()
-        except (OSError, RuntimeError) as error:
-            messagebox.showerror("Support report", f"The report could not be created.\n\n{error}", parent=window)
+    def work(self, title, function, then, again=None, building=False, back=None):
+        """Run `function(say, step)` on a worker thread behind the build page (`building`) or a page that waits. `then(result)` comes
+        after it; an error opens the page for problems, where `again` is Try again and `back` the way out."""
+        if self.job:
             return
-        append(f"Support report saved: {path}")
-        messagebox.showinfo("Support report saved", f"Your support report was saved here:\n\n{path}\n\nIt holds no saves, game "
-                            "files, licenses or file paths. Nothing was sent: share the file yourself if you want help.", parent=window)
+        self.job = {"title": title, "then": then, "again": again, "building": building, "back": back or self.first_page, "log": [], "progress": None,
+                    "stopping": False, "details": False}
+        messages = self.messages
 
-    build = ttk.Button(status, text="Build and install", command=begin)
-    build.pack(side="right", padx=(12, 0))
-    export_button.configure(command=export_report)
-    check_button.configure(command=check_now)
-    install_button.configure(command=install_update)
-    rollback_button.configure(command=roll_back)
-    if not game_exe.is_file():
-        play.configure(state="disabled")
-    append("Select your game package (or ZIP) and firmware, then choose Build and install." if needs_files else
-           "The game is installed. Build and install brings it up to this release; if your game files or the firmware are no "
-           "longer there, Setup uses the installed game instead.")
+        def run():
+            try:
+                messages.put(("done", function(lambda text: messages.put(("say", str(text))), lambda name, later: messages.put(("step", (name, later))))))
+            except self.backend.stopped:
+                messages.put(("stopped", None))
+            except (self.backend.setup_error, OSError, RuntimeError) as error:
+                messages.put(("failed", str(error)))
+            except Exception:   # noqa: BLE001
+                messages.put(("failed", traceback.format_exc()))
+        self.show_work()
+        threading.Thread(target=run, daemon=True).start()
 
-    def failed(text):
-        append("Setup could not finish.\n" + text)
-        summary = "\n".join(text.strip().splitlines()[:4])[:600]
-        if messagebox.askyesno("Setup could not finish", f"{summary}\n\nCreate a support report you can share? It holds no saves, "
-                               "game files, licenses or file paths.", parent=window):
-            export_report()
-
-    def poll():
-        nonlocal worker, tracker, failure
+    def poll(self):
         try:
             while True:
-                kind, message = messages.get_nowait()
-                if kind == "finished":
-                    progress.stop()
-                    # full after a finished build; after an error the bar and its text stay where the build stopped
-                    if not failure:
-                        progress.configure(mode="determinate", value=100 if tracker else 0)
-                        step_text.set("Finished" if tracker else "")
-                    elif tracker:
-                        step_text.set(tracker.text(stopped=True))
-                    else:
-                        progress.configure(mode="determinate", value=0)
-                        step_text.set("")
-                    tracker = None
-                    failure = False
-                    worker = None
-                    for control in (*controls, export_button, build):
-                        control.configure(state="normal")
-                    if game_exe.is_file():
-                        play.configure(state="normal")
-                    refresh_updates()
-                elif kind == "refresh":
-                    refresh_updates()
+                kind, value = self.messages.get_nowait()
+                if kind == "status":
+                    self.status, then = value
+                    if then:
+                        then()
+                    elif self.page == "home":
+                        self.show_home()
+                elif kind == "found":
+                    self.looking, self.looked = False, True
+                    self.found = value
+                    self.look_through()
+                    if self.page == "files":
+                        self.show_files()
+                elif kind == "news":
+                    if self.page == "waiting-news":
+                        self.show_news(value, update=True)
+                elif kind == "say":
+                    self.job["log"].append(value)
+                    self.said()
                 elif kind == "step":
-                    if tracker is None:
-                        tracker = BuildProgress()
-                        progress.stop()
-                        progress.configure(mode="determinate", value=0)
-                    tracker.start(*message)
-                elif kind == "error":
-                    failure = True
-                    failed(message)
-                elif kind == "result":
-                    if isinstance(message, dict) and "last_result" in message:
-                        append("Updates: " + message["last_result"] + (f" - {message['last_error']}" if message.get("last_error") else ""))
+                    if self.job["progress"] is None:
+                        self.job["progress"] = BuildProgress()
+                    self.job["progress"].start(*value)
+                    if self.page == "work":
+                        self.show_work()
                 else:
-                    append(message)
+                    self.ended(kind, value)
         except Empty:
             pass
-        if tracker:
-            progress.configure(value=tracker.percent())
-            step_text.set(tracker.text())
-        window.after(100, poll)
+        if self.closing and not self.job:
+            self.window.destroy()
+            return
+        if self.page == "work":
+            self.move()
+        self.window.after(100, self.poll)
 
-    def close():
-        if worker is None or messagebox.askyesno("Stop setup?", "Completed stages are saved. Stop the current stage?", parent=window):
-            window.destroy()
+    def ended(self, kind, value):
+        job, self.job = self.job, None
+        if self.closing:            # (`poll` closes the window now that nothing runs any more)
+            return
+        if kind == "done":
+            job["then"](value)
+        elif kind == "stopped":
+            self.notice = "Stopped. What was finished is kept: the next start goes on from there."
+            self.refresh(then=job["back"])
+        else:
+            self.refresh()
+            self.show_problem(job, value)
 
-    def background_check():
-        """Once a day at most (the check itself is throttled): never blocks the window and never raises."""
-        def work():
+    def stop(self):
+        self.job["stopping"] = True
+        self.backend.stop()
+        self.show_work()
+
+    def close(self):
+        if not self.job:
+            self.window.destroy()
+            return
+        if self.page == "closing":
+            return
+
+        def leave():
+            self.closing = True
+            self.stop()
+        self.tell("Stop and close Setup?", "What is finished so far is kept. Start Setup again to go on from there.",
+                  ("Stop and close", leave, "main"), ("Keep going", self.show_work, "side"))
+        self.page = "closing"
+
+    # ---- the build page (also the page of shorter work)
+
+    def show_work(self):
+        job, look = self.job, self.look
+        if not job:
+            return
+        progress = job["progress"]
+        self.begin_page("work", top=228, share=(progress.percent() / 100) if progress else 0.0, glow=1.0)
+        self.shown = progress.percent() if progress else 0.0
+        self.big = self.words(MARGIN, 30, "", 76 if progress else 36, display=True)
+        self.left = self.words(MARGIN + 2, 122 if progress else 80, "", 17, C.soft)
+        self.icons, self.turn, self.log = [], 0, None
+        if job["building"] or progress:
+            made = self.bottom(("Stopping…" if job["stopping"] else "Stop", self.ask_stop, "side"),
+                               quiet=((("Hide details" if job["details"] else "Show details"), self.details),))
+            made["Stopping…" if job["stopping"] else "Stop"].set(enabled=not job["stopping"])
+        if job["details"]:
+            self.show_log(job["log"], self.y + 16, look_at.WINDOW[1] - 72 - 16)
+        elif progress:
+            self.text(STEPS[progress.step][0], MARGIN, self.y + 12, 24, display=True)
+            phases = progress.phases()
+            tall = 32
+            box = self.box(self.y + 50, len(phases) * tall + 6)
+            for i, (name, state) in enumerate(phases):
+                y, back = 3 + i * tall, C.panel
+                if state == "now":
+                    back = look_at.mix(C.panel, C.accent, .14)
+                    self.put(tk.Frame(box, bg=back, width=look(WIDE) - 2, height=look(tall)), 0, y).place(x=1)
+                icon = tk.Label(box, bg=back, bd=0, image=look.icon(state, C.accent if state != "todo" else C.faint, back, 18))
+                self.put(icon, 18, y + tall / 2, "w")
+                label = self.text(name, 50, y + tall / 2, 15, {"done": C.soft, "now": C.text, "todo": C.faint}[state], parent=box, anchor="w")
+                label.configure(bg=back)
+                if state == "now":
+                    self.icons.append(icon)
+                    self.icon_back = back
+            self.text("You can keep using your PC. If you stop or close Setup, the next start goes on from the last finished step.", MARGIN,
+                      self.y + 50 + len(phases) * tall + 20, 14, C.soft)
+        else:
+            self.latest = self.text(job["log"][-1] if job["log"] else "", MARGIN, self.y + 18, 15, C.soft, wrap=WIDE)
+        self.move()
+
+    def move(self):
+        """What changes while the work goes on: the star, the percent, the time left."""
+        job = self.job
+        progress = job["progress"] if job else None
+        if job and not progress:
+            self.top.itemconfigure(self.big, text="Stopping…" if job["stopping"] else job["title"])
+        elif job:
+            percent = progress.percent()
+            self.top.itemconfigure(self.big, text=f"{int(percent)}%")
+            left = "Stopping…" if job["stopping"] else progress.time_left()
+            self.top.itemconfigure(self.left, text=left[0].upper() + left[1:])
+            if abs(percent - self.shown) >= 0.12:
+                self.shown = percent
+                self.sky.paste(self.horizon(228).render(percent / 100, 1.0))
+        if self.motion and self.icons:
+            self.turn = (self.turn + 24) % 360
+            for icon in self.icons:
+                icon.configure(image=self.look.icon("now", C.accent, self.icon_back, 18, self.turn))
+
+    def said(self):
+        if self.page != "work":
+            return
+        if self.log:
+            self.log.configure(state="normal")
+            self.log.insert("end", self.job["log"][-1] + "\n")
+            self.log.see("end")
+            self.log.configure(state="disabled")
+        elif not self.job["progress"]:
+            self.latest.configure(text=self.job["log"][-1])
+
+    def details(self):
+        self.job["details"] = not self.job["details"]
+        self.show_work()
+
+    def show_log(self, lines, top, bottom, parent=None):
+        area = tk.Frame(self.frame, bg=C.panel, highlightthickness=1, highlightbackground=C.line)
+        self.put(area, MARGIN, top)
+        area.configure(width=self.look(WIDE), height=self.look(bottom - top))
+        area.pack_propagate(False)
+        self.log = tk.Text(area, wrap="word", bg=C.panel, fg=C.soft, bd=0, relief="flat", highlightthickness=0, font=self.look.font(13), padx=self.look(12),
+                           pady=self.look(10), selectbackground=C.accent, selectforeground=C.ink, cursor="arrow")
+        bar = look_at.ttk.Scrollbar(area, command=self.log.yview, style="Nova.Vertical.TScrollbar")
+        self.log.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        self.log.pack(side="left", fill="both", expand=True)
+        self.log.insert("end", "\n".join(lines) + ("\n" if lines else ""))
+        self.log.see("end")
+        self.log.configure(state="disabled")
+
+    def ask_stop(self):
+        def leave():
+            if self.job:
+                self.stop()
+        self.tell("Stop for now?", "What is finished so far is kept. The next start goes on from there.",
+                  ("Stop", leave, "main"), ("Keep going", self.show_work, "side"), back=self.show_work)
+
+    # ---- when something went wrong
+
+    def show_problem(self, job, text, details=False):
+        progress = job["progress"]
+        share = progress.shown / 100 if progress else 0.5
+        self.begin_page("problem", top=150, share=share, glow=0.25, star=C.wrong, back=job["back"])
+        self.words(MARGIN, 34, "Setup could not finish" if job["building"] else "That did not work", 36, display=True)
+        if progress:
+            self.words(MARGIN + 2, 84, f"It stopped at {int(progress.shown)}%: {STEPS[progress.step][0].lower()}.", 15, C.soft)
+        if details:
+            self.show_log([*job["log"], "", *text.strip().splitlines()], self.y + 16, look_at.WINDOW[1] - 72 - 16)
+        else:
+            lines = text.strip().splitlines() or ["No reason was given."]
+            short = "\n".join(lines[:7] if not lines[0].startswith("Traceback") else lines[-1:])[:760]
+            box = self.text(short, MARGIN, self.y + 18, 16, wrap=WIDE - 40)
+            self.window.update_idletasks()
+            y = self.y + 18 + box.winfo_reqheight() / self.look.scale + 20
+            steps = advice(text, job["building"]) if job["building"] or job["again"] else []
+            if steps:
+                self.text("What to do", MARGIN, y, 20, display=True)
+                y += 34
+            for i, step in enumerate(steps):
+                self.text(f"{i + 1}.", MARGIN, y, 15, C.accent)
+                label = self.text(step, MARGIN + 24, y, 15, C.soft, wrap=WIDE - 60)
+                self.window.update_idletasks()
+                y += label.winfo_reqheight() / self.look.scale + 8
+            if (self.status or {}).get("installed"):
+                self.text("Your saves are not touched, and the installed game still works.", MARGIN, y + 8, 15, C.soft)
+        buttons = [("Try again", job["again"], "main")] if job["again"] else []
+        made = self.bottom(*buttons, ("Save a support report", self.report, "side"), ("Back", job["back"], "side"),
+                           quiet=(("Hide details" if details else "Show details", lambda: self.show_problem(job, text, not details)),
+                                  ("Ask on GitHub", lambda: webbrowser.open(ISSUES))))
+        self.focus(next(iter(made.values())))
+
+    def report(self):
+        back = self.first_page
+
+        def saved(path):
+            self.tell("Support report saved", f"{path}\n\nIt holds no saves, game files, licenses or file paths, and nothing was sent. Attach the "
+                      "file to your issue on GitHub if you want help.", ("Show the file", lambda: self.show_file(path), "main"),
+                      ("Back", back, "side"), back=back)
+        self.work("Saving a support report", lambda say, step: self.backend.export_report(), saved, back=back)
+
+    def show_file(self, path):
+        subprocess.Popen(f'explorer /select,"{path}"')
+
+    # ---- the page for the game files
+
+    def first_page(self):
+        if (self.status or {}).get("installed"):
+            self.show_home()
+        else:
+            self.show_files()
+
+    def snapshot(self):
+        """What the finder has now, in the window's own terms (the finder belongs to its thread)."""
+        files = self.files
+        base, update = files.pick()
+        return {"game": base and base.package.path, "update": update and update.package.path, "license": files.license,
+                "own_license": files.has_own_license, "firmware": files.firmware, "addons": files.addons, "missing": files.missing,
+                "problems": list(files.problems), "paths": files.paths(), "addon_places": list(files.addon_places), "early": files.stopped_early}
+
+    def look_through(self, places=None, careful=True):
+        """Look for game files in `places` ([(path, depth)]), one look after the other, off the window's thread."""
+        if places:
+            self.looks.append((places, careful))
+        if self.looking or not self.looks:
+            return
+        self.looking = True
+        places, careful = self.looks.pop(0)
+
+        def look():
+            for depth in sorted({depth for _path, depth in places}):
+                try:
+                    self.files.add([path for path, d in places if d == depth], depth=depth, seconds=30.0 if careful else 5.0, careful=careful)
+                except Exception:   # noqa: BLE001 -- (a strange file must not end the look for good)
+                    self.files.problems = ["Some files could not be read."] if careful else []
+            self.messages.put(("found", self.snapshot()))
+        threading.Thread(target=look, daemon=True).start()
+
+    def show_files(self):
+        """Choose the game files. Also opened from the home page, where the installed game stands in for files that are not there."""
+        installed = (self.status or {}).get("installed", False)
+        stands_in = installed and not (self.status or {}).get("needs_files", True)
+        if not self.looked and not self.looking:
+            known = [(Path(self.memory[key]), 0) for key in ("game", "update", "license", "firmware") if self.memory.get(key)]
+            self.look_through([place for place in known if place[0].exists()] + ([] if installed else list(self.backend.look_places())), careful=False)
+            if not self.looks and not self.looking:
+                self.looked = True
+        found, look = self.found, self.look
+        ready = not found["missing"]
+        if installed:
+            self.begin_page("files", title="Add-ons and game files", back=self.show_home)
+            y = self.y
+            intro = ("Choose add-ons to put into the game, or your game files to install it again." if stands_in else
+                     "The installed game was made by an early version of Setup, so installing again needs your game files.")
+        else:
+            self.begin_page("files", top=132, share=0.12, glow=0.6)
+            self.words(MARGIN, 26, "Phantasy Star Nova", 38, display=True)
+            self.words(MARGIN + 2, 76, f"Version {version_words(self.backend.release_info()['version'])} for Windows", 15, C.soft)
+            self.text("Choose your game files", MARGIN, self.y + 10, 24, display=True)
+            y = self.y + 47
+            intro = "You need your own copy of the Japanese PS Vita game. Point Setup at the folder, and it finds what it needs."
+        self.text(intro, MARGIN, y, 15, C.soft, wrap=WIDE)
+        y += 33
+        choose = self.put(Button(self.frame, look, "Choose a folder…", self.choose_folder, kind="side" if ready or found["addons"] and installed else "main"), MARGIN, y)
+        files = self.put(Button(self.frame, look, "Choose files…", self.choose_files), MARGIN + choose.wide / look.scale + 12, y)
+        note, colour = "or drop them anywhere on this window", C.faint
+        if self.looking:
+            note, colour = "Looking through your files…" if self.found["game"] or installed else "Looking beside Setup and in Downloads…", C.soft
+        self.text(note, MARGIN + (choose.wide + files.wide) / look.scale + 30, y + 20, 14, colour, anchor="w")
+        y += 54
+        box = self.box(y, 5 * 39 + 2)
+
+        def detail(key):
+            path = found[key] if key != "addons" else None
+            if key == "addons":
+                return (f"{found['addons']} found" if found["addons"] else "None found. You can add them later"), "done" if found["addons"] else "todo"
+            if path:
+                return str(path), "done"
+            if key == "license" and found["game"] and found["own_license"]:
+                return "Not needed: your game files have it inside", "done"
+            if stands_in:
+                return "Not needed: the installed game has it", "todo"
+            return {"game": "A PKG file, a ZIP, or a folder copied from a Vita", "update": "A PKG file, or in the same ZIP or folder as the game",
+                    "license": "This PKG needs its work.bin or .rif file" if found["game"] else "A work.bin or .rif file. Not every copy needs one",
+                    "firmware": "PSVUPDAT.PUP, free from Sony"}[key], "warn" if found["game"] or found["firmware"] else "todo"
+
+        for i, (key, name) in enumerate((("game", "Game, version 1.00"), ("update", "Update 1.05"), ("license", "Game license"),
+                                         ("firmware", "PS Vita firmware 3.74"), ("addons", "Add-ons (optional)"))):
+            text, state = detail(key)
+            top = 1 + i * 39
+            middle = top + 19.5
+            if i:
+                self.put(tk.Frame(box, bg=C.line, width=look(WIDE) - 2 * look(18), height=1), 18, top)
+            colour = {"done": C.accent, "warn": C.attention, "todo": C.faint}[state]
+            self.put(tk.Label(box, bg=C.panel, bd=0, image=look.icon(state, colour, C.panel, 20)), 18, middle, "w")
+            self.text(name, 52, middle, 15, anchor="w", parent=box)
+            room = WIDE - 260 - 18
+            if key == "firmware" and not found["firmware"] and not stands_in:
+                get = self.put(Button(box, look, "Get it from Sony", lambda: webbrowser.open(self.backend.sony_firmware), kind="quiet", size=14, height=32,
+                                      back=C.panel), WIDE - 14, middle, "e")
+                room -= get.wide / look.scale + 12
+            self.text(look.shorten(text, look.font(14), look(room), middle=bool(key != "addons" and found[key])), 260, middle, 14,
+                      C.soft if state == "done" else C.attention if state == "warn" else C.faint, anchor="w", parent=box)
+        y += 5 * 39 + 12
+        notes = [self.notice] if self.notice else []
+        self.notice = ""
+        notes += found["problems"][:2]
+        if not notes and self.looked and not installed and found["missing"]:
+            notes = [gone_note(self.memory)]
+        if notes and notes[0]:
+            self.text(look.shorten("  ".join(notes), look.font(14), 2 * look(WIDE) - look(80)), MARGIN, y, 14, C.attention, wrap=WIDE)
+
+        label = "Install again" if installed else "Install"
+        chosen = ready or found["addons"] or not installed         # (one main button: the next thing to do)
+        made = self.bottom((label, self.install_files, "main" if chosen else "side"), quiet=() if installed else (("Text font", self.show_font),))
+        enough = self.backend.free_space() >= self.backend.space_needed
+        made[label].set(enabled=(ready or stands_in) and not self.looking)
+        free = f"{self.backend.free_space() / 1024**3:.0f} GB free"
+        need = f"{self.backend.space_needed / 1024**3:.0f} GB needed"
+        line = f"{need}, {free}" if enough else f"{need}, only {free} on this drive"
+        if stands_in and not ready:         # (most of it is taken from the installed game: less is needed)
+            line, enough = f"{free} on this drive", True
+        x = MARGIN if installed else MARGIN + made["Text font"].wide / look.scale + 14
+        self.text(line, x, 36, 14, C.soft if enough else C.attention, parent=self.bar, anchor="w")
+        if found["missing"] and not stands_in and not self.looking and (found["game"] or found["firmware"]):
+            names = {"game": "the game", "update": "the update 1.05", "license": "the license", "firmware": "the Vita firmware"}
+            still = [names[key] for key in found["missing"]]
+            self.text("Still needed: " + (", ".join(still[:-1]) + " and " if still[1:] else "") + still[-1], look_at.WINDOW[0] - MARGIN - made[label].wide / look.scale - 16,
+                      36, 14, C.attention, parent=self.bar, anchor="e")
+        self.focus(made[label] if made[label].enabled else choose)
+
+    def choose_folder(self):
+        start = {"initialdir": str(Path.home() / "Downloads")} if not self.found["game"] else {}
+        choice = filedialog.askdirectory(parent=self.window, title="The folder with your game files", mustexist=True, **start)
+        if choice:
+            self.add_files([Path(choice)])
+
+    def choose_files(self):
+        choice = filedialog.askopenfilenames(parent=self.window, title="Your game files",
+                                             filetypes=[("Game files", "*.pkg *.zip *.pup *.rif *.bin"), ("All files", "*.*")])
+        if choice:
+            self.add_files([Path(path) for path in choice])
+
+    def add_files(self, paths):
+        self.look_through([(path, 4) for path in paths])
+        self.show_files()
+
+    def dropped(self, paths):
+        if self.job or not self.status or not paths:
+            return
+        if self.page == "languages" or (self.page == "home" and all(path.suffix.lower() == ".cpk" for path in paths)):
+            self.read_translation(paths[0])
+        elif self.page in ("files", "home"):
+            self.add_files(paths)
+
+    def install_files(self):
+        found = self.found
+        chosen = found["paths"] if not found["missing"] else dict.fromkeys(("game", "update", "license", "firmware"))
+        self.install(Namespace(**chosen, font=self.font, addons_from=found["addon_places"]), self.show_files)
+
+    def install(self, options, back=None):
+        def installed(_result):
+            self.memory = remembered_paths(self.backend, self.backend.data)
+            self.notice = "The game is ready."
+            self.refresh(then=self.first_page)
+        self.work("Checking your files", lambda say, step: self.backend.install(options, say, step), installed,
+                  again=lambda: self.install(options, back), building=True, back=back or self.first_page)
+
+    # ---- the font of the English text
+
+    def show_font(self, problem=""):
+        installed = (self.status or {}).get("installed", False)
+        back = self.show_home if installed else self.show_files
+        self.begin_page("font", title="Text font", back=back)
+        self.text("The font of the English text in the game.", MARGIN, self.y, 15, C.soft)
+        y, windows = self.y + 38, Path(self.backend.windows_font)
+        choices = [("Noto Sans", "Comes with Setup, made to fit the game's menus", None)]
+        if windows.is_file():
+            choices.append(("Segoe UI", "From Windows", windows))
+        if self.font and self.font != windows:
+            choices.append((self.font.stem, str(self.font), self.font))
+
+        def pick(font):
+            self.font = font
+            self.show_font()
+        for name, about, font in choices:
+            self.put(Row(self.frame, self.look, name, about, lambda font=font: pick(font), WIDE, on=self.font == font), MARGIN, y)
+            y += 62
+        self.put(Button(self.frame, self.look, "Choose a font file…", self.choose_font), MARGIN, y + 10)
+        if problem:
+            self.text(problem, MARGIN, y + 66, 14, C.wrong, wrap=WIDE)
+        remembered = Path(self.memory["font"]) if self.memory.get("font") else None
+        if installed and self.font != remembered:
+            made = self.bottom(("Use it in the game", lambda: self.repair(), "main"), ("Cancel", self.keep_font, "side"))
+            self.text("Makes the English text and subtitles again: about 15 minutes.", MARGIN, 36, 14, C.soft, parent=self.bar, anchor="w")
+            self.focus(made["Use it in the game"])
+
+    def keep_font(self):
+        self.font = Path(self.memory["font"]) if self.memory.get("font") else None
+        self.show_home()
+
+    def choose_font(self):
+        choice = filedialog.askopenfilename(parent=self.window, title="A font for the English text", filetypes=[("Fonts", "*.ttf *.otf"), ("All files", "*.*")])
+        if not choice:
+            return
+        try:
+            self.backend.check_font(Path(choice))
+        except self.backend.setup_error:
+            self.show_font("That file is not a font Setup can use. Choose a .ttf or .otf file.")
+            return
+        self.font = Path(choice)
+        self.show_font()
+
+    # ---- the home page
+
+    def show_home(self):
+        status, look = self.status, self.look
+        self.begin_page("home", top=206, share=0.60, glow=1.0)
+        self.words(MARGIN, 40, "Phantasy Star Nova", 42, display=True)
+        version = version_words(status.get("installed_version") or self.backend.release_info()["version"])
+        self.words(MARGIN + 2, 96, f"Version {version}", 16, C.soft)
+        y = self.y + 16
+        play = self.put(Button(self.frame, look, "Play", self.play, kind="main", icon="play", width=188, height=54, size=20), MARGIN, y)
+        kind, title, text = update_card(status)
+        card = kind in ("update", "behind")
+        line, self.notice = self.notice or ("" if card else text), ""
+        if line:
+            self.text(look.shorten(line, look.font(15), look(WIDE - 400)), MARGIN + 212, y + 27, 15, C.soft if kind != "problem" else C.attention, anchor="w")
+        if status["enabled"] and not card:
+            self.put(Button(self.frame, look, "Check for updates", self.check, kind="quiet", size=14), MARGIN + WIDE, y + 27, "e")
+        y += 70
+        if card:
+            box = self.box(y, 76, look_at.mix(C.panel, C.accent, .55))
+            self.text(title, 18, 14, 18, display=True, parent=box)
+            act = Button(box, look, "Update" if kind == "update" else "Update the game", self.update if kind == "update" else self.repair, back=C.panel)
+            self.put(act, WIDE - 18, 37, "e")
+            x = WIDE - 18 - act.wide / look.scale - 14
+            news = Button(box, look, "See what's new", self.update_news if kind == "update" else self.installed_news, kind="quiet", back=C.panel, size=14)
+            self.put(news, x, 37, "e")
+            room = x - news.wide / look.scale - 36
+            self.text(look.shorten(text, look.font(14), look(room)), 18, 42, 14, C.soft, parent=box)
+            y += 88
+        try:
+            languages = self.backend.languages()
+            language = next((item["name"] for item in languages["list"] if item["code"] == languages["use"]), "")
+        except Exception:   # noqa: BLE001
+            language = ""
+        earlier = version_words(status["previous_version"]) if status.get("previous_version") else "the build before"
+        rows = [("What's new", "Pictures and fixes in this version", self.installed_news, True),
+                ("Languages", f"In use: {language}" if language else "English, Japanese, or a translation you add", self.show_languages, True),
+                ("Add-ons and game files", "Put add-ons into the game, or install it again", self.show_files, True),
+                ("Text font", self.font.stem if self.font else "Noto Sans", self.show_font, True),
+                ("Repair the game", "Checks every file and makes the damaged ones again", self.ask_repair, True),
+                ("Go back to an earlier version", f"{earlier[0].upper() + earlier[1:]} is kept on this PC" if status["can_roll_back"] else "None is kept on this PC",
+                 self.ask_roll_back, bool(status["can_roll_back"])),
+                ("Support report", "A file to share when something does not work", self.report, True),
+                ("Game folder", "Saves, screenshots and logs are in NovaData", lambda: look_at.open_folder(self.backend.root), True)]
+        y += 0 if card else 14
+        for i, (name, about, command, enabled) in enumerate(rows):
+            column, row = divmod(i, 4)
+            self.put(Row(self.frame, look, name, about, command, 398, enabled=enabled, tall=54), MARGIN - 14 + column * 428, y + row * (56 if card else 64))
+        self.focus(play)
+
+    def play(self):
+        try:
+            subprocess.Popen([str(self.backend.game_exe)], cwd=self.backend.root, creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB)
+        except OSError as error:
+            self.tell("The game did not start", str(error), ("Back", self.show_home, "side"), back=self.show_home)
+            return
+        self.notice = "The game is starting."
+        self.show_home()
+
+    def check(self):
+        def checked(_result):
+            self.refresh(then=self.show_home)
+        self.work("Checking for updates", lambda say, step: self.backend.check_updates(force=True), checked, again=self.check, back=self.show_home)
+
+    def update(self):
+        def updated(_result):
+            self.notice = "The game is up to date."
+            self.refresh(then=self.show_home)
+        self.work("Getting the update", lambda say, step: self.backend.install_update(Namespace(font=self.font), say, step), updated,
+                  again=self.update, building=True, back=self.show_home)
+
+    def repair(self):
+        """Install again from the files of the last setup, or from the installed game when they are gone."""
+        paths = {key: Path(self.memory[key]) if self.memory.get(key) else None for key in ("game", "update", "license", "firmware")}
+        if self.status.get("needs_files") and not (paths["game"] and paths["game"].exists()):
+            self.show_files()
+            return
+        self.install(Namespace(**paths, font=self.font, addons_from=[]), self.show_home)
+
+    def ask_repair(self):
+        self.tell("Repair the game?", "Setup checks the installed game and makes only what is damaged again. Checking takes a few minutes; making a part "
+                  "again can take up to half an hour.\n\nYour saves and settings are not touched.",
+                  ("Repair", self.repair, "main"), ("Cancel", self.show_home, "side"), back=self.show_home)
+
+    def ask_roll_back(self):
+        def go():
+            def gone_back(_result):
+                self.notice = "The earlier version is back."
+                self.refresh(then=self.show_home)
+            self.work("Going back", lambda say, step: self.backend.roll_back(say), gone_back, again=go, back=self.show_home)
+        name = version_words(self.status["previous_version"]) if self.status.get("previous_version") else "the earlier version"
+        self.tell(f"Go back to {name}?", "Setup kept it on this PC, so this takes a moment. The version you have now is kept too: you can come back to it "
+                  "the same way.\n\nYour saves and settings are not touched.", ("Go back", go, "main"), ("Cancel", self.show_home, "side"), back=self.show_home)
+
+    # ---- what's new
+
+    def installed_news(self):
+        self.show_news(self.backend.installed_news())
+
+    def update_news(self):
+        self.begin_page("waiting-news", title="What's new", back=self.show_home)
+        self.text("Getting the patch notes…", MARGIN, self.y, 15, C.soft)
+
+        def get():
             try:
-                backend.check_updates(force=False)
-            except Exception:
-                pass
-            messages.put(("refresh", None))
-        threading.Thread(target=work, daemon=True).start()
+                news = self.backend.update_news()
+            except Exception:   # noqa: BLE001
+                news = None
+            self.messages.put(("news", news))
+        threading.Thread(target=get, daemon=True).start()
 
-    window.protocol("WM_DELETE_WINDOW", close)
-    window.after(100, poll)
-    refresh_updates()
-    background_check()
+    def show_news(self, news, update=False):
+        look = self.look
+        self.begin_page("news", title=f"What's new in {news.version}" if news else "What's new", back=self.show_home)
+        if update:
+            self.bottom(("Update", self.update, "main"))
+        if not news:
+            self.text("There are no notes for this version.", MARGIN, self.y, 15, C.soft)
+            return
+        area = Scroll(self.frame, look, look_at.WINDOW[0] - MARGIN, look_at.WINDOW[1] - self.y - (72 if update else 0))
+        self.put(area, MARGIN, self.y)
+        inside, gap = area.inside, look(30)
+        for item in news.items:
+            picture = look.photo(item.picture, look(WIDE), look(390)) if item.picture else None
+            if item.title != "What's new":      # (an update without pictures: its text under the page's own title)
+                tk.Label(inside, text=item.title, font=look.font(22, True), fg=C.text, bg=C.ground, justify="left", wraplength=look(WIDE), bd=0, padx=0).pack(anchor="w")
+            if item.text:
+                tk.Label(inside, text=item.text, font=look.font(15), fg=C.soft, bg=C.ground, justify="left", wraplength=look(700), bd=0, padx=0).pack(anchor="w", pady=(look(4), 0))
+            if picture:
+                tk.Label(inside, image=picture, bg=C.ground, bd=0).pack(anchor="w", pady=(look(12), 0))
+            tk.Frame(inside, bg=C.ground, height=gap).pack()
+        if news.fixes:
+            tk.Label(inside, text="Fixed", font=look.font(22, True), fg=C.text, bg=C.ground, bd=0, padx=0).pack(anchor="w", pady=(0, look(4)))
+            for fix in news.fixes:
+                line = tk.Frame(inside, bg=C.ground)
+                line.pack(anchor="w", pady=look(5))
+                tk.Label(line, image=look.icon("done", C.accent, size=16), bg=C.ground, bd=0).pack(side="left", anchor="n", pady=(look(3), 0))
+                tk.Label(line, text=fix, font=look.font(15), fg=C.soft, bg=C.ground, justify="left", wraplength=look(700), bd=0, padx=0).pack(side="left", padx=(look(12), 0))
+        tk.Frame(inside, bg=C.ground, height=gap).pack()
+        area.ready()
+
+    # ---- languages
+
+    def show_languages(self):
+        look = self.look
+        self.begin_page("languages", title="Languages", back=self.show_home)
+        self.text("The language the game starts in. In the game you change it in F10, Game, Language.", MARGIN, self.y, 15, C.soft)
+        now = self.backend.languages()
+        area = Scroll(self.frame, look, look_at.WINDOW[0] - MARGIN, 300)
+        self.put(area, MARGIN, self.y + 34)
+        for item in now["list"]:
+            line = tk.Frame(area.inside, bg=C.ground)
+            line.pack(anchor="w", pady=(0, look(6)))
+            added = item["added"]
+            Row(line, look, item["name"], item["about"], lambda code=item["code"]: self.use_language(code), WIDE - (110 if added else 0),
+                on=item["code"] == now["use"]).pack(side="left")
+            if added:
+                Button(line, look, "Remove", lambda item=item: self.ask_remove(item), kind="quiet", size=14, width=96).pack(side="left", padx=(look(14), 0))
+        area.ready()
+        y = self.y + 350
+        self.text("Add a translation you downloaded", MARGIN, y, 20, display=True)
+        self.text("For example the Arks-Layer English patch: its ZIP, folder or .cpk file, as its makers packed it.",
+                  MARGIN, y + 30, 14, C.soft, wrap=WIDE)
+        file = self.put(Button(self.frame, look, "Choose a file…", self.choose_translation), MARGIN, y + 64)
+        folder = self.put(Button(self.frame, look, "Choose a folder…", lambda: self.choose_translation(folder=True)), MARGIN + file.wide / look.scale + 12, y + 64)
+        self.put(Button(self.frame, look, "Open the Arks-Layer page", lambda: webbrowser.open(ARKS_LAYER), kind="quiet", size=14),
+                 MARGIN + (file.wide + folder.wide) / look.scale + 34, y + 64)
+
+    def use_language(self, code):
+        if code == self.backend.languages()["use"]:
+            return
+        self.work("Changing the language", lambda say, step: self.backend.use_language(code, say), lambda _r: self.show_languages(),
+                  again=lambda: self.use_language(code), back=self.show_languages)
+
+    def ask_remove(self, item):
+        def go():
+            self.work("Removing it", lambda say, step: self.backend.remove_translation(item["code"], say), lambda _r: self.show_languages(), again=go,
+                      back=self.show_languages)
+        self.tell(f"Remove {item['name']}?", "It is taken out of the game. The file you downloaded is not touched, so you can add it again.",
+                  ("Remove", go, "main"), ("Cancel", self.show_languages, "side"), back=self.show_languages)
+
+    def choose_translation(self, folder=False):
+        if folder:
+            choice = filedialog.askdirectory(parent=self.window, title="The folder of the translation", mustexist=True)
+        else:
+            choice = filedialog.askopenfilename(parent=self.window, title="The translation you downloaded",
+                                                filetypes=[("Translations", "*.zip *.cpk"), ("All files", "*.*")])
+        if choice:
+            self.read_translation(Path(choice))
+
+    def read_translation(self, path):
+        self.work("Reading the translation", lambda say, step: self.backend.look_at_translation(path, say), self.show_translation,
+                  again=lambda: self.read_translation(path), back=self.show_languages)
+
+    def forget_translation(self):
+        self.work("Cancelling", lambda say, step: self.backend.forget_translation(), lambda _r: self.show_languages(), back=self.show_languages)
+
+    def show_translation(self, found, name=None, english=None):
+        """Name what was found and add it."""
+        look = self.look
+        english = found.english if english is None else english
+        self.begin_page("translation", title="Add this translation?", back=self.forget_translation)
+        self.text(f"It has {found.contents}.", MARGIN, self.y, 15, C.soft)
+        y = self.y + 40
+        self.text("Name in the game's menu", MARGIN, y, 15)
+        field = tk.Label(self.frame, bg=C.ground, bd=0, image=look.panel(look(440), look(42), C.panel, C.accent, C.ground))
+        self.put(field, MARGIN, y + 26)
+        entry = tk.Entry(self.frame, font=look.font(16), bg=C.panel, fg=C.text, insertbackground=C.text, relief="flat", bd=0, highlightthickness=0,
+                         selectbackground=C.accent, selectforeground=C.ink)
+        entry.insert(0, found.name if name is None else name)
+        entry.place(x=look(MARGIN) + look(12), y=look(y + 26) + look(4), width=look(440) - look(24), height=look(34))
+        entry.bind("<Return>", lambda _e: add())
+        y += 88
+        for text, about, value in (("It is in English", "What it does not translate comes from Setup's English", True),
+                                   ("It is in another language", "What it does not translate stays Japanese", False)):
+            self.put(Row(self.frame, look, text, about, lambda value=value: self.show_translation(found, entry.get(), value), WIDE, on=english == value), MARGIN, y)
+            y += 62
+        if found.notes:
+            self.text("\n".join(found.notes[:3]), MARGIN, y + 10, 14, C.attention, wrap=WIDE)
+
+        def add():
+            chosen = entry.get()
+            self.work("Adding the translation", lambda say, step: self.backend.add_translation(found, chosen, english, say), lambda _r: self.show_languages(),
+                      again=lambda: self.read_translation(found.source), back=self.show_languages)
+        self.bottom(("Add", add, "main"), ("Cancel", self.forget_translation, "side"))
+        entry.focus_set()
+
+
+def show(backend, ready=None):
+    """Open the window until it is closed. `ready(window)` is for tests."""
+    look_at.sharp_on_every_screen()
+    window = tk.Tk()
+    page = Window(backend, window)
+    if ready:
+        window.after(0, lambda: ready(page))
     window.mainloop()

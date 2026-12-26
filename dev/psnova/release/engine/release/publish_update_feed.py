@@ -3,6 +3,7 @@
   keygen   --private KEY --public KEY.pub        a new Ed25519 key pair (the private key is a hex seed: keep it out of the release)
   publish  --private KEY --out FEED --release N --version V (--notes TEXT | --notes-file FILE)
            [--channel stable] [--engine-root DIR] [--localization-root DIR] [--min-updater 1] [--components engine,text,movies]
+           [--news NEWS.zip]    patch notes with pictures (made by setup_news.py pack), shown before the update is installed
   verify   --public KEY.pub --feed FEED [--channel stable]       check a feed the way Setup does
 
 A feed is plain files, so any static host serves it:  <feed>/<channel>/manifest.json, manifest.sig (hex) and
@@ -17,12 +18,14 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "engine" / "decrypt"))
+import setup_news  # noqa: E402
 import setup_updates as U  # noqa: E402
 from Crypto.PublicKey import ECC  # noqa: E402
 from Crypto.Signature import eddsa  # noqa: E402
@@ -62,6 +65,18 @@ def build_payload(kind, root, out_dir):
             "files": len(files), "rebuild": U.REBUILD[kind]}
 
 
+def add_news(archive, out_dir):
+    """Copy the packed patch notes into the feed and return their manifest entry. They are unpacked once here the way Setup does it."""
+    data = Path(archive).read_bytes()
+    entry = {"payload": f"news-{hashlib.sha256(data).hexdigest()[:16]}.zip", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    if U.news_entry({"news": entry}) != entry:
+        raise SystemExit(f"{archive} is too large for patch notes ({len(data):,} bytes, at most {U.MAX_NEWS:,})")
+    with tempfile.TemporaryDirectory() as folder:
+        setup_news.unpack(Path(archive), Path(folder) / "news")
+    (out_dir / entry["payload"]).write_bytes(data)
+    return entry
+
+
 def publish(args):
     key = load_private(args.private)
     engine_root = Path(args.engine_root or ROOT / "engine")
@@ -78,6 +93,8 @@ def publish(args):
     manifest = {"schema": 1, "app": U.APP_ID, "channel": args.channel, "release": args.release, "version": args.version,
                 "published": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "min_updater": args.min_updater,
                 "notes": notes.strip(), "components": {k: build_payload(k, roots[k], out_dir / "payloads") for k in kinds}}
+    if args.news:
+        manifest["news"] = add_news(args.news, out_dir / "payloads")
     manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
     signature = eddsa.new(key, "rfc8032").sign(U.SIGN_PREFIX + manifest_bytes)
     (out_dir / "manifest.json").write_bytes(manifest_bytes)
@@ -93,7 +110,11 @@ def verify(args):
     manifest = U.verify_manifest((base / "manifest.json").read_bytes(), bytes.fromhex((base / "manifest.sig").read_text().strip()), config)
     for kind, item in manifest["components"].items():
         U.verify_payload(base / "payloads" / item["payload"], item["size"], item["sha256"])
-    print(f"feed OK: release {manifest['release']} ({manifest['version']}), components {', '.join(manifest['components'])}")
+    news = U.news_entry(manifest)
+    if news:
+        U.verify_payload(base / "payloads" / news["payload"], news["size"], news["sha256"])
+    print(f"feed OK: release {manifest['release']} ({manifest['version']}), components {', '.join(manifest['components'])}"
+          + (", patch notes with pictures" if news else ""))
 
 
 def main():
@@ -109,6 +130,7 @@ def main():
     p.add_argument("--version", required=True)
     p.add_argument("--notes")
     p.add_argument("--notes-file")
+    p.add_argument("--news")
     p.add_argument("--channel", default="stable")
     p.add_argument("--engine-root")
     p.add_argument("--localization-root")

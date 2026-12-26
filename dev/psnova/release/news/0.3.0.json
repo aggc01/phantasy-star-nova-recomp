@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "version": "0.3.0 Beta",
+  "date": "2026-12-24",
+  "items": [
+    {
+      "title": "Play together",
+      "picture": "01-coop.jpg",
+      "text": "Co-op, a first version: play quests together, each on your own PC. It is off until you turn it on in F10, Game, Play online. Choose a Party code with your friends and you meet only each other.\n\nIt has been tried between two players on one local network. Play over the internet is built in but untested: tell us how it goes.",
+      "crop": [
+        40,
+        178,
+        1560,
+        604
+      ]
+    },
+    {
+      "title": "4:3 screens",
+      "picture": "02-four-three.jpg",
+      "text": "More of the world above and below, nothing stretched. F10, Display, Widescreen.",
+      "crop": [
+        291,
+        178,
+        1309,
+        1044
+      ]
+    },
+    {
+      "title": "Wide screens show more",
+      "picture": "05-widescreen.jpg",
+      "text": "21:9 and 32:9 now show more at the sides instead of stretching. Menus stay in one piece, name tags stay on their characters, and the minimap stays in its frame.",
+      "crop": [
+        40,
+        178,
+        1560,
+        833
+      ]
+    },
+    {
+      "title": "A smaller HUD",
+      "picture": "03-hud-size.jpg",
+      "text": "Make the HUD as small as you like in F10, Display, HUD size.",
+      "crop": [
+        40,
+        178,
+        1560,
+        604
+      ]
+    },
+    {
+      "title": "Field of view",
+      "picture": "04-field-of-view.jpg",
+      "text": "From 0.75× to 1.5×, in F10, Game.",
+      "crop": [
+        40,
+        178,
+        1560,
+        604
+      ]
+    },
+    {
+      "title": "Faster",
+      "text": "On NVIDIA cards the graphics work of a frame takes about 40% less time at 6x. With the frame rate unlocked, the base at 6x went from about 130 FPS to over 200 on an RTX 5060 Ti. The game also uses less of the processor, on every card."
+    },
+    {
+      "title": "Add-ons in English",
+      "text": "0.2.0 installed the add-ons (DLC) but their quests stayed in Japanese. Setup now builds their English text."
+    }
+  ],
+  "fixes": [
+    "Keyboard and mouse: dialogue choices can be confirmed when Confirm is Circle, with a click, C or Space.",
+    "Costume colours: your Move keys move the colour cursor.",
+    "The item slots' key names sit on the slots at 21:9 and 32:9.",
+    "Menus no longer scroll faster above 60 FPS, and an outside frame limiter no longer slows the start and the title.",
+    "F10, Controls: a switch for the pause while the weapon wheel is open.",
+    "AMD on Linux (RADV): characters are no longer black on one side.",
+    "Memory no longer grows while the game is minimized.",
+    "Saves are written beside the old file first, so a crash or a full disk can't damage the old save. If a save can't be written, the game says why."
+  ]
+}

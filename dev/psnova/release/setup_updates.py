@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "engine" / "decrypt"))
 from Crypto.Signature import eddsa  # noqa: E402 (the bundled PyCryptodome: the Ed25519 verifier)
 
 from setup_generations import atomic_json, read_json, remove_tree, sha256_file
+import setup_news
 
 UPDATER_VERSION = 1
 APP_ID = "phantasy-star-nova-recomp"
@@ -42,6 +43,7 @@ MAX_MANIFEST = 256 * 1024
 MAX_PAYLOAD = 2 * 1024**3
 MAX_UNPACKED = 3 * 1024**3
 MAX_FILES = 40000
+MAX_NEWS = 24 * 1024**2
 PAYLOAD_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.zip")
 
 
@@ -161,6 +163,20 @@ def manifest_problems(manifest, config: Config) -> str:
     return ""
 
 
+def news_entry(manifest: dict) -> dict | None:
+    """The manifest's patch notes with pictures: {"payload", "size", "sha256"}, or None. They are an extra: a Setup from before
+    them does not look at the entry, and one that is not well formed counts as none (the plain notes are still there)."""
+    item = manifest.get("news")
+    if not isinstance(item, dict):
+        return None
+    name, size, sha256 = item.get("payload"), item.get("size"), item.get("sha256")
+    if not isinstance(name, str) or not PAYLOAD_NAME.fullmatch(name) or not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        return None
+    if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= MAX_NEWS:
+        return None
+    return {"payload": name, "size": size, "sha256": sha256}
+
+
 # ---- the feed
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -224,6 +240,30 @@ def fetch_manifest(config: Config, fetch=http_get) -> tuple[bytes, bytes, dict]:
     except ValueError:
         raise UpdateError("The update signature is not readable, so the update was ignored.") from None
     return manifest_bytes, signature, verify_manifest(manifest_bytes, signature, config)
+
+
+def fetch_news(data: Path, config: Config, manifest: dict, download=http_download) -> Path | None:
+    """The folder with the patch notes and pictures of a verified manifest's update, downloaded once. None when it has none.
+    Raises UpdateError."""
+    entry = news_entry(manifest)
+    if not entry:
+        return None
+    root = data / "Updates" / "news"
+    folder = root / entry["sha256"][:16]
+    if setup_news.read(folder):
+        return folder
+    archive = root / entry["payload"]
+    try:
+        download(config.feed_url + config.channel + "/payloads/" + entry["payload"], archive, entry["size"], entry["sha256"])
+        verify_payload(archive, entry["size"], entry["sha256"])
+        for old in root.iterdir():          # (only the newest update's notes are kept)
+            if old.is_dir() and old != folder:
+                remove_tree(old)
+        return setup_news.unpack(archive, folder)
+    except (OSError, ValueError, zipfile.BadZipFile) as error:
+        raise UpdateError(f"The update's patch notes could not be read ({error}).") from None
+    finally:
+        archive.unlink(missing_ok=True)
 
 
 # ---- components: the files an update replaces, and the hash that names them

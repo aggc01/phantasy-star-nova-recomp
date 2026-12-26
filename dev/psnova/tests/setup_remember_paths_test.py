@@ -114,13 +114,10 @@ class Backend:
 
 check(UI.remembered_paths(Backend, SU.DATA)["game"] == str(game), "the window reads the remembered paths from the backend")
 check(UI.remembered_paths(object, SU.DATA)["update"] == str(update), "and from the file when the backend has no helper")
-check(UI.missing_note(str(game), True) == "" and UI.missing_note("", True) == "" and UI.missing_note(str(gamedir), False) == "",
-      "no note for a file or folder that is there, or an empty field")
+check(UI.gone_note({"game": str(game), "update": str(update)}) == "" and UI.gone_note({}) == "", "no note for files that are there, or none")
 gone = str(files / "moved-4417.pkg")
-check("last setup" in UI.missing_note(gone, True), "a remembered path that is gone: a note that says it is from the last setup")
-check(UI.missing_note(f'"{gone}"', False).startswith("Not found"), "a typed path that is not there: a plain note")
-check("not needed" in UI.missing_note(gone, True, False) and UI.missing_note(gone, False, False).startswith("Not found: check"),
-      "    with a game installed, a remembered path that is gone is not needed; a typed one still has the plain note")
+check(UI.gone_note({"game": gone}) == "From your last setup, the game is not in the same place any more.", "a remembered file that is gone: a note that says so")
+check("the game and the firmware are not" in UI.gone_note({"game": gone, "update": str(update), "firmware": gone}), "    or two")
 
 # 5. support report: no remembered path or file name, and setup-inputs.json is not in it
 (root / "engine" / "release").mkdir(parents=True)

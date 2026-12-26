@@ -4,7 +4,7 @@ Checks what Setup does when it is run again over a finished build: a file that i
 when it was built) and only the stages that made it, and what came from it, are done again; an undamaged build does nothing
 again. Also a build copied from an earlier one, which has no generated code, whose program must be built again; add-ons copied
 by hand into the build before; Build and install without the game files and the firmware, which takes the game from the
-installed build (issue 28); and the support report's redaction for an account called "User".
+installed build (issue 28); Stop, and going on from there; and the support report's redaction for an account called "User".
 
 No game data: the stages are stand-ins that write small files. <work folder> is emptied first. Prints PASS/FAIL per check;
 exit 1 on any failure."""
@@ -14,6 +14,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 import types
 from pathlib import Path
 
@@ -48,7 +50,7 @@ S.BASE_FILES = {n: sha(d) for n, d in BASE_DATA.items()}
 S.PATCH_FILES = {n: sha(d) for n, d in PATCH_DATA.items()}
 S.LAYERED_FILES = {"disc1/f00000.bin": sha(b"disc")}
 S.free_bytes = lambda path: 10**12
-S.R.release_info = lambda root: {"version": "test"}
+S.R.release_info = lambda root: {"version": "test", "release": 1}
 ran = []
 
 
@@ -100,7 +102,32 @@ def fake_run(argv, cwd=None, env=None, stdout=None, stderr=None, creationflags=0
     return types.SimpleNamespace(returncode=0)
 
 
-S.subprocess = types.SimpleNamespace(run=fake_run, STDOUT=subprocess.STDOUT, CREATE_NO_WINDOW=0)
+class FakeTool:
+    """subprocess.Popen as setup uses it. `stuck` names a step that never ends by itself."""
+    stuck, ended = None, []
+
+    def __init__(self, argv, **how):
+        self.pid, self.argv = 0, [str(a) for a in argv]
+        self.returncode = None if FakeTool.stuck in self.argv else fake_run(argv, **how).returncode
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return None
+
+    def wait(self, timeout=None):
+        if self.returncode is None:
+            raise subprocess.TimeoutExpired(self.argv, timeout)
+        return self.returncode
+
+    def kill(self):
+        FakeTool.ended.append(FakeTool.stuck)
+        self.returncode = 1
+
+
+S.subprocess = types.SimpleNamespace(run=lambda *_a, **_k: None, Popen=FakeTool, TimeoutExpired=subprocess.TimeoutExpired, STDOUT=subprocess.STDOUT,
+                                     DEVNULL=subprocess.DEVNULL, CREATE_NO_WINDOW=0)
 source = types.SimpleNamespace
 sources = source(base=source(path="base.pkg", form="pkg", label="base", role="base"),
                  update=source(path="update.pkg", form="pkg", label="update", role="update"), license=None)
@@ -238,7 +265,7 @@ def refused(words, what, **given):
         check(all(w in str(error) for w in words) and G.read_generation(S.DATA / "current.txt") == active and ran == [], f"{what}: {str(error).splitlines()[0]}")
 
 
-refused(["Select the Japanese"], "no game installed and no files: setup asks for them")
+refused(["Choose the Japanese"], "no game installed and no files: setup asks for them")
 put_files()
 release("e1")
 one = setup(**mine)
@@ -297,6 +324,24 @@ record = S.DATA / "installs" / G.read_generation(S.DATA / "current.txt") / G.PRO
 record.unlink()
 refused(["build records"], "an installed build without a record: setup asks for the files")
 check(S.update_status()["needs_files"], "    and the window says they are needed")
+
+# Stop: the running tool is ended, what is finished stays, and the next setup goes on from there
+put_files()
+release("e7")
+FakeTool.stuck = "recompile"
+threading.Timer(0.3, S.stop).start()
+FakeTool.wait, waited = (lambda self, timeout=None, _wait=FakeTool.wait: (time.sleep(0.02), _wait(self, timeout))[1]), FakeTool.wait
+was = G.read_generation(S.DATA / "current.txt")
+try:
+    setup(**mine)
+    check(False, "Stop while the code is recompiled")
+except S.Stopped as error:
+    check(ran[-1] == "analyze" and "kept" in str(error), f"Stop while the code is recompiled: {error}")
+check(FakeTool.ended == ["recompile"], "    the tool was ended")
+check(G.read_generation(S.DATA / "current.txt") == was, "    the installed game is still the one before")
+FakeTool.stuck, FakeTool.wait = None, waited
+setup(**mine)
+check(ran[0] == "recompile" and "analyze" not in ran and G.read_generation(S.DATA / "current.txt") != was, f"    the next setup goes on from there ({ran})")
 
 # the report's redaction
 os.environ["USERNAME"] = "User"

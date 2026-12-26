@@ -1,9 +1,10 @@
-"""Find the Phantasy Star Nova base game, update and license in what the player selected.
+"""Find the Phantasy Star Nova base game, update, license and firmware in what the player pointed at.
 
 The player can give setup a base-game PKG and an update PKG, one ZIP that holds both, or extracted folders. This
 module reads each selection's own metadata, decides which package is the 1.00 base and which is the 1.05 update, and
 checks the license, all before setup writes anything. It also streams ZIP members to scratch files for the importer, and
-finds the game's add-ons (DLC) in and beside the same selections.
+finds the game's add-ons (DLC) in and beside the same selections. GameFiles, at the end, does the finding for the setup
+window: any files and folders, in any order, sorted into what setup needs.
 Nothing here decrypts a game: a PKG's identity comes from its header and an unencrypted file table.
 """
 
@@ -17,6 +18,7 @@ import re
 import shutil
 import struct
 import sys
+import time
 import zipfile
 import zlib
 
@@ -31,8 +33,8 @@ CONTENT = "JP0177-PCSG00351_00-NOVAAPPLICATION0"
 BASE_VERSION = "1.00"
 UPDATE_VERSION = "1.05"
 NAME = "Phantasy Star Nova"
-GAME_FIELD = "Game PKG or ZIP"
-UPDATE_FIELD = "Update PKG"
+GAME_FIELD = "Game"
+UPDATE_FIELD = "Update"
 LICENSE_FIELD = "Game license"
 NoNpDrm_AID = 0x0123456789ABCDEF   # the account id of a license that decrypts away from a console (pipeline/licenses.py)
 PKG_MAGIC = b"\x7fPKG"
@@ -281,7 +283,7 @@ def folder_zip(path: Path) -> dict | None:
 def folder_zip_error(path: Path) -> SetupError:
     return SetupError(f"{path} holds extracted game folders (app\\{TITLE} and patch\\{TITLE}), not PKG files, and setup "
                       "could not unpack them. Extract the ZIP yourself, then choose the extracted folder that holds app and "
-                      "patch in the Game PKG or ZIP field (its Folder… button).")
+                      "patch.")
 
 
 def safe_member_path(destination: Path, name: str) -> Path:
@@ -369,8 +371,8 @@ def select_folders(game: Path, explicit_update):
     for path, role in ((base, "base"), (update, "update")):
         if path is None:
             expected = update_paths[0] / "sce_sys/param.sfo"
-            raise SetupError(f"Missing the Japanese {TITLE} update 1.05. Select the folder containing patch\\{TITLE} "
-                             f"or browse for the update separately.\nExpected metadata: {expected}")
+            raise SetupError(f"Missing the Japanese {TITLE} update 1.05. Choose the folder containing patch\\{TITLE}, "
+                             f"or the update on its own.\nExpected metadata: {expected}")
         verify_folder(path, role)
     return base, update
 
@@ -432,9 +434,9 @@ def assign(founds: list) -> tuple:
     if not base:
         only = (f"The update {UPDATE_VERSION} was found ({describe(update[0])}) but the base game was not. " if update else "")
         raise SetupError(f"{only}Setup needs the Japanese {NAME} base game {BASE_VERSION} ({TITLE}). Choose its PKG, or a "
-                         f"ZIP that contains it, in the {GAME_FIELD} field." + (f"\nNot usable:{extra}" if extra else ""))
+                         "ZIP that contains it." + (f"\nNot usable:{extra}" if extra else ""))
     raise SetupError(f"Only the base game {BASE_VERSION} was found ({describe(base[0])}). Setup also needs the update "
-                     f"{UPDATE_VERSION}: choose the update PKG in the {UPDATE_FIELD} field, or choose a ZIP that "
+                     f"{UPDATE_VERSION}: choose the update PKG too, or choose a ZIP that "
                      "contains both packages." + (f"\nNot usable:{extra}" if extra else ""))
 
 
@@ -475,7 +477,7 @@ def check_license(license_path: Path | None, base: Package) -> tuple:
         return license_path.resolve(), hashlib.sha256(data).hexdigest(), notes
     if base.form in ("pkg", "zip") and not base.embedded_license:
         raise SetupError(f"The base game package {base.label} does not contain a game license. Choose your game's "
-                         f"work.bin (or its .rif) in the {LICENSE_FIELD} field.")
+                         "work.bin (or its .rif) too.")
     return None, "", []
 
 
@@ -483,7 +485,7 @@ def resolve(game, update, license_path) -> Sources:
     """The checked base, update and license for a selection. Raises SetupError, naming the file, for a wrong title,
     wrong version, damaged package, repeated package or missing license. Nothing is written."""
     if not game:
-        raise SetupError(f"Select the Japanese {NAME} game: its base-game PKG ({GAME_FIELD}), or one ZIP that holds the "
+        raise SetupError(f"Choose the Japanese {NAME} game: its base-game PKG, or one ZIP that holds the "
                          "base game and the update.")
     game = game.resolve() if hasattr(game, "resolve") else Path(game)
     update = update.resolve() if update else None
@@ -805,6 +807,7 @@ def stage_addon(addon: AddOn, scratch: Path) -> tuple:
     except (RuntimeError, NotImplementedError, OSError, *DAMAGED) as error:
         raise SetupError(f"it could not be unpacked from the ZIP ({error})") from error
 
+
 # ---- reading and unpacking the packages
 
 def copy_hash(source, destination, total: int, report, label: str) -> str:
@@ -872,3 +875,283 @@ def stage_member(package: Package, destination: Path, report) -> Path:
         raise SetupError(f"{package.label} changed while setup was running. Run setup again.")
     partial.replace(destination)
     return destination
+
+
+# ---- finding the files in whatever the player points at
+
+PUP_MAGIC = b"SCEUF"
+SKIP_FOLDERS = {"windows", "program files", "program files (x86)", "programdata", "appdata", "novadata", "node_modules",
+                "system volume information", "$recycle.bin"}
+
+
+@dataclass
+class License:
+    path: Path
+    chosen: bool                    # this very file was pointed at (not met in a folder)
+
+
+def file_kind(path: Path) -> str:
+    """"pkg", "zip", "license", "firmware" or "", from a file's first bytes and size."""
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as stream:
+            head = stream.read(8)
+    except OSError:
+        return ""
+    if head[:4] == PKG_MAGIC:
+        return "pkg"
+    if head[:4] in ZIP_MAGICS:
+        return "zip"
+    if head[:5] == PUP_MAGIC:
+        return "firmware"
+    return "license" if size in (RIF.RIF_SIZE, 2 * RIF.RIF_SIZE) else ""
+
+
+def zip_may_hold_game(path: Path) -> bool:
+    """Whether a ZIP met in a folder is worth reading: its listing names a PKG or the game's folder."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return any(name.lower().endswith(".pkg") or TITLE.lower() in name.lower() for name in archive.namelist())
+    except (*DAMAGED, OSError):
+        return False
+
+
+def folder_zip_founds(path: Path) -> list:
+    """The game and the update in a ZIP of extracted folders, as Found with the form "folder-zip"."""
+    founds = []
+    layout = folder_zip(path)
+    if not layout:
+        return founds
+    with zipfile.ZipFile(path) as archive:
+        names = {name.replace("\\", "/"): name for name in archive.namelist()}
+        for root in layout["roots"]:
+            member = next((name for unix, name in names.items() if unix.lower() == (root + "sce_sys/param.sfo").lower()), None)
+            package = Package("", "folder-zip", path, root, field=GAME_FIELD)
+            try:
+                info = SFO.get_app_info(SFO.parse_sfo(archive.read(member)))
+            except (RuntimeError, NotImplementedError, *DAMAGED) as error:
+                founds.append(damaged(package, f"{path} ({root})", error))
+                continue
+            package.version = info.app_version
+            found = Found(package, explicit=False)
+            package.role = {"gd": "base", "gp": "update"}.get(info.category, "")
+            wanted = {"base": BASE_VERSION, "update": UPDATE_VERSION}.get(package.role)
+            if (info.title_id, info.content_id) != (TITLE, CONTENT) or not wanted:
+                found.problem, found.rank = f"{path} ({root}) is not {NAME}.", 3
+            elif info.app_version != wanted:
+                found.problem = (f"{path} holds the {'game' if package.role == 'base' else 'update'} in version "
+                                 f"{info.app_version or '(missing)'}. Setup needs version {wanted}.")
+                found.rank = 1
+            else:
+                found.ok = True
+            founds.append(found)
+    return founds
+
+
+class GameFiles:
+    """What setup needs, found in the files and folders the player points at: in any order, over several goes, with any names.
+    `add` looks through them; the properties say what there is now. What is pointed at later wins over what was found before.
+    `missing` names what is still needed, `problems` says what is wrong with a file that was pointed at."""
+
+    def __init__(self, firmware_sha256: str):
+        self.firmware_sha256 = firmware_sha256
+        self.founds = []            # usable Found objects, the newest go first
+        self.licenses = []          # License, the same way
+        self.firmware = None
+        self.addon_places = []      # folders and ZIPs that hold add-ons
+        self.addons = 0
+        self.problems = []
+        self.stopped_early = False  # the last look ended at its time limit
+
+    # -- looking
+
+    def add(self, paths, depth: int = 4, seconds: float = 30.0, careful: bool = True) -> "GameFiles":
+        """Look through files and folders (folders `depth` levels deep, for at most `seconds`). Not `careful`: a quick look in
+        a folder nobody pointed at, which reports no problems."""
+        self.end = time.monotonic() + seconds
+        self.stopped_early = False
+        self.problems = []
+        self.go = {"founds": [], "licenses": [], "firmware": None, "poor": []}
+        for path in paths:
+            path = Path(path)
+            try:
+                path = path.resolve()
+                if path.is_dir():
+                    self.look_in(path, depth)
+                elif path.is_file():
+                    self.look_at(path, file_kind(path), chosen=careful)
+                elif careful:
+                    self.problems.append(f"{path} is not there any more.")
+            except OSError as error:
+                if careful:
+                    self.problems.append(f"{path} cannot be read ({error.strerror or error}).")
+        go = self.go
+        self.founds = go["founds"] + [f for f in self.founds if all(f.package.label != g.package.label for g in go["founds"])]
+        self.licenses = go["licenses"] + [n for n in self.licenses if all(n.path != g.path for g in go["licenses"])]
+        self.firmware = go["firmware"] or self.firmware
+        if not careful:
+            self.problems = []
+        else:
+            roles = {found.package.role for found in self.founds}
+            for found in sorted(go["poor"], key=lambda f: f.rank):    # (one met in a folder matters only while its part is missing)
+                if found.explicit or (found.rank <= 2 and (found.package.role or "base") not in roles):
+                    if found.problem not in self.problems:
+                        self.problems.append(found.problem)
+        self.addons = len(find_addons(*self.addon_sources())[0])
+        return self
+
+    def look_in(self, top: Path, depth: int) -> None:
+        folders = [(top, depth)]
+        while folders:
+            folder, left = folders.pop(0)       # (nearest first: a copy deeper down does not win)
+            if time.monotonic() > self.end:
+                self.stopped_early = True
+                return
+            if (folder / "sce_sys/param.sfo").is_file():
+                self.game_folder(folder)
+                continue
+            for entry in entries_of(folder):
+                name = entry.name.lower()
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        if left and name not in SKIP_FOLDERS and not name.startswith((".", "$")) and not entry.is_junction():
+                            folders.append((Path(entry.path), left - 1))
+                        continue
+                    size = entry.stat().st_size
+                except OSError:
+                    continue
+                item = Path(entry.path)
+                if name.endswith(".pkg") or (name.endswith(".zip") and zip_may_hold_game(item)):
+                    self.look_at(item, file_kind(item), chosen=False)
+                elif name.endswith((".rif", ".bin")) and size in (RIF.RIF_SIZE, 2 * RIF.RIF_SIZE):
+                    self.look_at(item, "license", chosen=False)
+                elif name.endswith(".pup"):
+                    self.look_at(item, file_kind(item), chosen=False)
+
+    def game_folder(self, folder: Path) -> None:
+        try:
+            info = folder_info(folder)
+        except SetupError:
+            return
+        if info.category == "ac":
+            if info.title_id == TITLE and folder.parent not in self.addon_places:
+                self.addon_places.append(folder.parent)
+            return
+        try:
+            found = folder_found(folder, GAME_FIELD, "base" if info.category == "gd" else "update")
+        except SetupError:
+            return
+        found.explicit = False
+        self.go["founds" if found.ok else "poor"].append(found)
+
+    def look_at(self, path: Path, kind: str, chosen: bool) -> None:
+        if kind == "pkg":
+            try:
+                found = pkg_file_found(path, GAME_FIELD)
+            except SetupError as error:
+                self.say(chosen, str(error))
+                return
+            found.explicit = chosen
+            if found.rank == 4:                 # (an add-on)
+                if path.parent not in self.addon_places:
+                    self.addon_places.append(path.parent)
+                return
+            self.go["founds" if found.ok else "poor"].append(found)
+        elif kind == "zip":
+            try:
+                founds = folder_zip_founds(path) or zip_found(path, GAME_FIELD)
+            except SetupError as error:
+                self.say(chosen, str(error))
+                return
+            extra = [f for f in founds if f.rank == 4]
+            founds = [f for f in founds if f.rank != 4]
+            if (extra or not founds) and addons_in_zip(path)[0]:
+                self.addon_places.append(path)
+            elif not founds:
+                self.say(chosen, f"{path.name} holds nothing setup can use: no PKG files and no game folders.")
+            for found in founds:
+                found.explicit = chosen and not found.ok
+                self.go["founds" if found.ok else "poor"].append(found)
+        elif kind == "license":
+            try:
+                read_license(path)
+                self.go["licenses"].append(License(path, chosen))
+            except SetupError as error:
+                self.say(chosen, str(error))
+        elif kind == "firmware":
+            digest = hashlib.sha256()
+            try:
+                with path.open("rb") as stream:
+                    while chunk := stream.read(READ):
+                        digest.update(chunk)
+            except OSError as error:
+                self.say(chosen, f"{path} cannot be read ({error.strerror or error}).")
+                return
+            if digest.hexdigest() == self.firmware_sha256:
+                self.go["firmware"] = self.go["firmware"] or path
+            else:
+                self.say(True, f"{path.name} is a Vita firmware file, but not version 3.74, or its download is not complete.")
+        else:
+            self.say(chosen, f"{path.name} is not one of the files setup needs.")
+
+    def say(self, chosen: bool, text: str) -> None:
+        if chosen and text not in self.problems:
+            self.problems.append(text)
+
+    # -- what there is
+
+    def pick(self) -> tuple:
+        """(the base Found, the update Found) to build from, either None. A file that holds both is used alone, and a pair never
+        repeats a part, which setup would refuse."""
+        holds = {}                              # path -> the roles in it
+        for found in self.founds:
+            holds.setdefault(found.package.path, set()).add(found.package.role)
+        bases = [f for f in self.founds if f.package.role == "base"]
+        updates = [f for f in self.founds if f.package.role == "update"]
+        for base in bases:
+            inside = "update" in holds[base.package.path]
+            for update in updates:
+                if (update.package.path == base.package.path) if inside else (holds[update.package.path] == {"update"}):
+                    return base, update
+        return (bases[0], None) if bases else (None, updates[0] if updates else None)
+
+    @property
+    def base(self):
+        return self.pick()[0]
+
+    @property
+    def update(self):
+        return self.pick()[1]
+
+    @property
+    def has_own_license(self) -> bool:
+        """Whether the game that was found can be read without a license file beside it."""
+        base = self.base
+        if base is None:
+            return False
+        package = base.package
+        if package.form == "folder":
+            return not (package.path / "sce_pfs/files.db").is_file() or (package.path / PKG.LICENSE_NAME).is_file()
+        return package.form == "folder-zip" or package.embedded_license
+
+    @property
+    def license(self):
+        """The license file to use, or None: one that was pointed at, or one that was met and is needed."""
+        return next((n.path for n in self.licenses if n.chosen or (self.base and not self.has_own_license)), None)
+
+    @property
+    def missing(self) -> list:
+        """What is still needed, of "game", "update", "license" and "firmware"."""
+        base, update = self.pick()
+        return [name for name, there in (("game", base), ("update", update), ("license", not base or self.has_own_license or self.license),
+                                         ("firmware", self.firmware)) if not there]
+
+    def paths(self) -> dict:
+        """The selection in setup's own terms: {"game", "update", "license", "firmware"}, each a path or None."""
+        base, update = self.pick()
+        game, patch = base and base.package.path, update and update.package.path
+        return {"game": game, "update": None if patch == game else patch, "license": self.license, "firmware": self.firmware}
+
+    def addon_sources(self) -> list:
+        """Where setup looks for add-ons besides the game and the update themselves."""
+        return [p for p in (*(found.package.path for found in self.pick() if found), *self.addon_places) if p]
