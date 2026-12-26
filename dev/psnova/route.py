@@ -37,6 +37,8 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 import tomllib
 from pathlib import Path
 
@@ -127,6 +129,23 @@ def joined(v, sep):
     return sep.join(s.strip() for s in v if s.strip())
 
 
+def keep_behind(p):
+    """Windows: the run's window goes behind every other one as soon as it shows, without taking the keyboard"""
+    if os.name != "nt": return
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    each = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM); done = set()
+    def one(w, _):
+        pid = wintypes.DWORD(); u.GetWindowThreadProcessId(w, ctypes.byref(pid))
+        if pid.value == p.pid and w not in done and u.IsWindowVisible(w):
+            u.SetWindowPos(w, 1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); done.add(w)   # HWND_BOTTOM; no size, no move, no activate
+        return True
+    cb = each(one)
+    while p.poll() is None:
+        u.EnumWindows(cb, 0); time.sleep(0.05 if not done else 1.0)
+
 def shot_env(shots):
     """RECOMP_SHOT takes every n-th frame in a window: the gcd of the asked frames, extra shots deleted afterwards"""
     if not shots: return {}
@@ -173,6 +192,7 @@ def cmd_run(a):
     if a.end: r["end"] = a.end; r["windows"] = [w for w in r.get("windows", []) if int(w["to"]) <= a.end]
     end = int(r["end"]); shots = sorted(set(int(s) for s in r.get("shots", []) if int(s) <= end) | {end})
     if a.shot_every: shots = sorted(set(range(a.shot_every, end, a.shot_every)) | {end})
+    front = os.environ.get("ROUTE_FRONT") == "1"   # ROUTE_FRONT=1: with sound and in front, to watch a run
     env = {k: v for k, v in os.environ.items() if not k.startswith("RECOMP_")}
     env.update(w.split("=", 1) for w in g.RUN_ENV.split() if "=" in w)
     env.update(TELEMETRY)
@@ -195,6 +215,7 @@ def cmd_run(a):
     # (2000, 3000, 4400 would capture every 200 frames). Keep a nonzero
     # stride for an end-only run so the GPU syncs its last frame too.
     env.update(shot_env(shots[:-1] if len(shots) > 1 and shots[-2] > 0 else shots))
+    if not front: env.update({"RECOMP_VOLUME": "0", "SDL_WINDOW_ACTIVATE_WHEN_SHOWN": "0", "RECOMP_PRESENT_HIDDEN": "1"})   # silent, never in front, still presenting
     env.update({k: str(v) for k, v in r.get("env", {}).items()})
     env.update(kv.split("=", 1) for kv in (a.env or []))
     timeout = int(r.get("timeout", 90 + end / (20 if clock == "real" else 4)))
@@ -215,6 +236,7 @@ def cmd_run(a):
         with open(run / "game.log", "wb") as log:
             p = subprocess.Popen([str(exe), str(out / (g.BASE + ".img")), g.entry(), "100000000000"],
                                  cwd=run, env=env, stdout=log, stderr=log)
+            if not front: threading.Thread(target=keep_behind, args=(p,), daemon=True).start()
             try: rc = p.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 p.kill(); p.wait(); rc = "timeout"
