@@ -144,15 +144,17 @@ void recomp_ihook_psn_cursor_pad(Cpu *c, int reg) {
 }
 static void psn_cursor_frame(void) { window_item_cursor_offered = 1; window_ext_offered = 1; window_slot_direct = 1; }
 /*
- * A held direction in the menus above 60 fps (issue 9). The menus' input object (methods from fn_8190b870) repeats a held
- * button by counting frames: fn_8190b9ee adds 1 to the button's count (+0x38..) each frame it is held, and once that is the
- * first byte (+0x48, 8) the next frame reports a press and takes the second (+0x49, 2) off instead. So a list moves after
- * 8 frames and then every 3rd: 10 rows a second at 30 fps, 20 at 60, 40 at 120. Both bytes are copied from the game's
+ * A held direction in the menus above 30 fps (issues 9 and 29). The menus' input object (methods from fn_8190b870) repeats a
+ * held button by counting frames: fn_8190b9ee adds 1 to the button's count (+0x38..) each frame it is held, and once that is
+ * the first byte (+0x48, 8) the next frame reports a press and takes the second (+0x49, 2) off instead. So a list moves after
+ * 8 frames and then every 3rd: after 267 ms and 10 rows a second at the Vita's 30 fps, 133 ms and 20 at 60, 33 ms and 80 at
+ * 240. 133 ms is shorter than many presses of a button, so one press went down two rows. Both bytes are copied from the game's
  * settings (*0x82493e28, +0xc and +0xd) when a menu makes its object. Here, as the action dispatcher (fn_8196b874, its call
  * at 0x8196b9f8) is about to check an action of such an object (r9: the action's node, its callback at +0x18, the bound
- * method and object at +0x24), they become as many frames as the same waits last at 60. At 60 and below they are the game's.
+ * method and object at +0x24), the first becomes as many frames as 267 ms are at every rate, the second as many as at 60.
+ * At 30 both are the game's.
  */
-static int psn_fps(void); static float psn_fps_avg;
+static int psn_fps(void); static float psn_fps_avg; int display_frame_rate(void);
 static void psn_menu_repeat(Cpu *c) {
 	if (c->r[14] != 0x8196b9fdu || RD32(c->r[9] + 0x18) != 0x81b31ae1u) return;
 	const uint32_t bound = RD32(c->r[9] + 0x24), cfg = RD32(0x82493e28u);
@@ -160,7 +162,8 @@ static void psn_menu_repeat(Cpu *c) {
 	const uint32_t o = RD32(bound + 8); if (!o) return;
 	const float k = psn_fps() < 0 || psn_fps_avg < 60 ? 1.0f : psn_fps_avg / 60;
 	for (uint32_t i = 0; i < 2; i++) {
-		const int own = RD8(cfg + 0xc + i), v = (int)((own + i) * k + 0.5f) - (int)i;   /* (a repeat takes a frame of its own: 2 is every 3rd) */
+		const float w = i || display_frame_rate() < 60 ? k : 2 * k;   /* (the first wait: 30 fps's) */
+		const int own = RD8(cfg + 0xc + i), v = (int)((own + i) * w + 0.5f) - (int)i;   /* (a repeat takes a frame of its own: 2 is every 3rd) */
 		if (own && RD8(o + 0x48 + i) != (v > 255 ? 255 : v)) WR8(o + 0x48 + i, v > 255 ? 255 : v);
 	}
 }

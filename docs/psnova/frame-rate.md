@@ -18,8 +18,8 @@ Above 60 the game needs a faster CPU, and the picture only gets smoother if the 
   Vita's resolution.
 - When other programs keep every CPU core busy, the game can fall to about 45 FPS. A PC with two cores and four
   threads holds 60 when nothing else is running.
-- Holding a direction in a menu moves 20 rows a second at 60 and at every rate above it. The game itself counts frames
-  here, so at 30 it is 10 rows a second, as on the Vita.
+- Holding a direction in a menu starts to repeat after about a quarter of a second at every rate, as on the Vita. Then the
+  list moves 20 rows a second at 60 and above, and 10 at 30.
 
 ## If the game runs slow
 

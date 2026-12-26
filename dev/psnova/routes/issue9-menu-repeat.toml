@@ -1,5 +1,5 @@
 # Issue 9: the planet map's quest list with Down held from 4690, a picture of every frame. At 60 fps the lit row moves at
-# 4692, then from 4700 every 3rd frame (the rows wrap after the 4th); pictures some frames apart only show a slow-looking
+# 4692, then from 4708 every 3rd frame (the rows wrap after the 4th); pictures some frames apart only show a slow-looking
 # list. Only for 60 and below: a picture of every frame slows the game, and above 60 the repeat follows real time.
 description = "issue 9: the quest list with Down held, every frame"
 fixture = "base-2026-11-22"
