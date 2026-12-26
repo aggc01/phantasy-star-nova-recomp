@@ -1,0 +1,36 @@
+# Issue 9: with a smaller HUD (hud_size) the HUD must stay small while a dialogue box or a menu panel is up, and come in small at
+# a mission's start. The mission-field inputs up to the field. The trace names every panel that changes size where it stands:
+#   grep "hud trace" game.log        Compare: --env RECOMP_HUD_KEEP=0 (as 0.3.0: "now FULL" at 2348 and 3311, "now small" at 6755)
+description = "issue 9: the HUD keeps its chosen size under a dialogue box"
+fixture = "base-2026-11-22"
+save_row = 1          # the save list's row (0-based); the runtime's auto-answered picker takes it
+expect_slot = 1
+end = 7200
+shots = [2400, 6725, 7200]
+gfx = "gpu"
+clock = "real"
+
+# Title: Start pressed every ~260 frames until the menu takes it; Circle confirms Continue and the load.
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6150:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+]
+# lx,ly,rx,ry (128 centred, ly 0 = forward): walk forward, walk while turning right, walk, turn left, ...
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+  "7300-7520:128,0", "7570-7790:128,0,200,128", "7840-8060:128,0", "8110-8330:128,128,0,128", "8380-8600:128,0",
+  "8650-8870:128,0,200,128", "8920-9140:128,0", "9190-9410:128,128,0,128", "9460-9680:128,0",
+]
+
+[settings]
+frame_rate = 60
+
+[env]
+RECOMP_SHOT = "25"
+RECOMP_SHOT_FROM = "25"
+RECOMP_SHOT_TO = "7200"
+RECOMP_HUD_SIZE = "0.7"
+RECOMP_HUD_TRACE = "1"
