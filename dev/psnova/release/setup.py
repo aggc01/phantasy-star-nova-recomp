@@ -263,7 +263,7 @@ def make_ids(sourceset, font_sha, fallback_sha, inputs_sha):
 
 @dataclass
 class Build:
-    mode: str                          # "setup" (the player's own inputs) or "update" (inputs taken from the build being updated)
+    mode: str                          # "setup" (Build and install) or "update" (a signed update from the feed)
     sourceset: object
     ids: dict
     font: Path
@@ -272,7 +272,7 @@ class Build:
     ffmpeg_sha: str
     report: object
     attempt: object
-    sources: object = None             # setup_sources.Sources, for mode "setup"
+    sources: object = None             # setup_sources.Sources; None when the game comes from the installed build
     firmware: Path = None
     donor: str = None                  # a build whose files this one may reuse, if they verify
     holds_game_lock: bool = False
@@ -287,14 +287,16 @@ class Build:
 
 def verified_donor(candidates, ids, mode, report):
     """The first earlier build whose recorded files still verify and whose fingerprints match. Returns (id, what it can supply)
-    or (None, None). Anything that does not verify (no record, a changed file) just means this build is made the long way."""
+    or (None, None). Anything that does not verify (no record, a changed file) just means this build is made the long way.
+    Mode "setup" wants the same program; "update" and "installed" also take a build of the same game files with another
+    engine, for its decrypted game and firmware."""
     for name in candidates:
         record = G.read_provenance(DATA, name)
         if not record:
             continue
         reuse = {"native": record["ids"].get("native") == ids["native"], "text": record["ids"].get("text") == ids["text"],
                  "movies": record["ids"].get("movies") == ids["movies"]}
-        if not reuse["native"] and not (mode == "update" and record["ids"].get("inputs") == ids["inputs"]):
+        if not reuse["native"] and not (mode != "setup" and record["ids"].get("inputs") == ids["inputs"]):
             continue
         library = DATA / "installs" / name / "library"
         outputs = record["outputs"]
@@ -312,7 +314,7 @@ def verified_donor(candidates, ids, mode, report):
         for group in ("text", "movies"):
             reuse[group] = reuse[group] and not G.verify_outputs(library, outputs.get(group, {}))
         if problems:
-            report(f"Build {name[:8]} cannot be reused ({problems[0]}); making this build the long way.")
+            report(f"Build {name[:8]} cannot be reused ({problems[0]})" + ("; making this build the long way." if mode == "setup" else "."))
             continue
         return name, reuse
     return None, None
@@ -882,12 +884,79 @@ def resolved_text(path) -> str:
         return str(path)
 
 
-def prepare_install(args, report, attempt):
-    if not args.game:
-        raise SetupError("Select the Japanese Phantasy Star Nova game: its base-game PKG, or one ZIP that holds the "
-                         "base game and the update.")
-    remember_inputs(args)
-    unzipped = DATA / "unzipped-game"   # a ZIP of extracted folders, unpacked for this one setup run
+def files_not_there(args):
+    """The names of the files a build from the originals reads that are not there: the game or the firmware not chosen, or a
+    path from the last setup whose file is gone. Empty when you chose another game, update or license than the last setup's
+    (or typed a wrong firmware path): then you mean that file, and setup says what is wrong with it."""
+    memory = remembered_inputs()
+
+    def remembered(key, path):
+        return key in memory and resolved_text(path).lower() == resolved_text(memory[key]).lower()
+
+    gone = []
+    for key in GAME_INPUTS:
+        path = getattr(args, key, None)
+        if path is None:        # (the command line leaves out a remembered path that is gone)
+            missing = key == "game" or (key in memory and not Path(memory[key]).exists())
+        elif not remembered(key, path):
+            return []
+        else:
+            missing = not path.exists()
+        gone += [key] if missing else []
+    firmware = getattr(args, "firmware", None)
+    if firmware is None or (not firmware.exists() and (gone or remembered("firmware", firmware))):
+        gone.append("firmware")
+    return gone
+
+
+def prepare_from_installed(args, gone, report, attempt):
+    """Build from the installed game when the files it was made from are not there any more: a new release over the old folder,
+    a new font, new add-on text. The decrypted game and the firmware modules are copied from the installed build once their
+    hashes verify, and the inputs keep the fingerprint in its record, so the result is the build the original files give.
+    Returns the generation id, or None when there is no installed build to take them from."""
+    current, record, sourceset = active_context()
+    if not current:
+        return None
+    names = {"game": "the game", "update": "the update", "license": "the license", "firmware": "the firmware"}
+    missing = ", ".join(names[key] for key in gone)
+    if not record:
+        raise SetupError(f"Setup needs your game files for this (not there: {missing}). The installed build was made before build "
+                         "records were kept, so it cannot be used instead. Choose your Game PKG or ZIP, Update PKG, license and "
+                         "firmware. The installed game still works.")
+    font = args.font.resolve() if args.font else DEFAULT_FONT
+    check_font(font)
+    check_paths([PYTHON, ENGINE / "pipeline/vitarecomp.py", ENGINE / "version.txt", FALLBACK_FONT, BRIDGE, FFMPEG,
+                 LOCALIZATION / "build_text.py", LOCALIZATION / "build_movies.py"])
+    memory = remembered_inputs()    # (the paths stay remembered: the drive they are on may only be unplugged)
+    remember_inputs(argparse.Namespace(**{key: getattr(args, key, None) or (Path(memory[key]) if key in memory and key != "font" else None)
+                                          for key in INPUT_KEYS}))
+    remove_unpacked_game(report)
+    report(f"Not there: {missing}. Setup does not need them: it takes the game and the firmware from the installed build {current[:8]}.")
+    font_sha, fallback_sha = digest(font), digest(FALLBACK_FONT)
+    ids, ffmpeg_sha = make_ids(sourceset, font_sha, fallback_sha, record["ids"]["inputs"])
+    generation = ids["full"][:24]
+    started = DATA / "installs" / generation / "progress.json"
+    if generation != current and started.is_file() and not set(DATA_STAGES) <= set(json_file(started).get("stages", [])):
+        started.unlink()            # (a setup with the files stopped before it had read them all: begin again from the installed build)
+    donor, reuse = (None, None)
+    if not started.is_file():
+        attempt.stage("checking the installed build")
+        report("Checking the installed build's files")
+        candidates = [current, *(g for g in G.generations(DATA) if g not in (current, generation))]
+        # (a build whose program is the one wanted comes first: only its English is made again)
+        candidates.sort(key=lambda g: ((G.read_provenance(DATA, g) or {}).get("ids") or {}).get("native") != ids["native"])
+        donor, reuse = verified_donor(candidates, ids, "installed", report)
+        if not donor:
+            raise SetupError(f"Setup needs your game files for this (not there: {missing}). Files of the installed build are missing "
+                             "or have changed, so it cannot be used instead. Choose your Game PKG or ZIP, Update PKG, license and "
+                             "firmware, then click Build and install.")
+    return run_build(Build("setup", sourceset, ids, font, font_sha, fallback_sha, ffmpeg_sha, report, attempt, donor=donor,
+                           seeded={"reuse": reuse} if donor else {}))
+
+
+def remove_unpacked_game(report):
+    """The folder a ZIP of extracted folders is unpacked to, for one setup run; what an earlier run left there is removed."""
+    unzipped = DATA / "unzipped-game"
     if unzipped.exists():
         report("Removing game folders an earlier setup unpacked from a ZIP")
         try:
@@ -895,6 +964,18 @@ def prepare_install(args, report, attempt):
         except OSError as error:
             raise SetupError(f"Setup could not remove {unzipped}, left by an earlier setup: {error}. Close any window or "
                              "program using that folder, or delete it yourself, and run Setup again.") from error
+    return unzipped
+
+
+def prepare_install(args, report, attempt):
+    gone = files_not_there(args)
+    if gone and (generation := prepare_from_installed(args, gone, report, attempt)):
+        return generation
+    if not args.game:
+        raise SetupError("Select the Japanese Phantasy Star Nova game: its base-game PKG, or one ZIP that holds the "
+                         "base game and the update.")
+    remember_inputs(args)
+    unzipped = remove_unpacked_game(report)
     try:
         return prepare_from_folders_or_packages(args, report, attempt, unzipped)
     finally:
@@ -1015,6 +1096,7 @@ def update_status():
     return {"enabled": config.enabled, "problem": config.problem, "state": state, "current": current, "previous": previous,
             "can_roll_back": bool(previous and previous != current and previous in G.generations(DATA)),
             "release": sourceset.release, "highest": U.highest_release(ROOT, DATA), "has_record": bool(record),
+            "needs_files": not record,       # (with a record, Build and install can take the game from the installed build)
             "game_running": G.game_is_running(PLAYER) if PLAYER.exists() else False}
 
 

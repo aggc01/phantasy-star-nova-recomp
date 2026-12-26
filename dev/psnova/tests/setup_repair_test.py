@@ -3,7 +3,8 @@
 Checks what Setup does when it is run again over a finished build: a file that is damaged or gone is found (by the hash taken
 when it was built) and only the stages that made it, and what came from it, are done again; an undamaged build does nothing
 again. Also a build copied from an earlier one, which has no generated code, whose program must be built again; add-ons copied
-by hand into the build before; and the support report's redaction for an account called "User".
+by hand into the build before; Build and install without the game files and the firmware, which takes the game from the
+installed build (issue 28); and the support report's redaction for an account called "User".
 
 No game data: the stages are stand-ins that write small files. <work folder> is emptied first. Prints PASS/FAIL per check;
 exit 1 on any failure."""
@@ -178,6 +179,124 @@ third = build("c", donor=second, seeded={"reuse": {"native": False, "text": Fals
 other = S.DATA / "installs" / third / "library/decrypted" / S.TITLE / "recomp"
 check(ran == list(S.STAGES[3:]) and (other / "fs/addcont0/HANDPLACED000000/data.cpk").read_bytes() == b"dlc",
       "an update that remakes the program keeps the add-on placed by hand")
+
+# Build and install when the game files and the firmware are not there any more: the whole of setup.install, with stand-ins
+# for the packages and the tools
+shutil.rmtree(S.DATA)
+S.PLAYER.mkdir(parents=True)
+S.ENGINE, S.LOCALIZATION = work / "engine", work / "localization"
+S.PYTHON, S.FFMPEG, S.FALLBACK_FONT = S.ENGINE / "python.exe", S.ENGINE / "ffmpeg.exe", work / "segoeuib.ttf"
+S.DEFAULT_FONT = work / "noto.ttf"
+for path in (S.PYTHON, S.FFMPEG, S.FALLBACK_FONT, S.DEFAULT_FONT, S.ENGINE / "pipeline/vitarecomp.py", S.ENGINE / "version.txt",
+             S.LOCALIZATION / "build_text.py", S.LOCALIZATION / "build_movies.py"):
+    put(path, path.name.encode())
+S.check_font = lambda font: ("Test", "Regular")
+mine = {"game": work / "mine/base.pkg", "update": work / "mine/update.pkg", "license": work / "mine/work.bin",
+        "firmware": work / "mine/PSVUPDAT.PUP"}
+S.PUP_SHA256 = sha(b"firmware")
+
+
+def put_files():
+    for key, path in mine.items():
+        put(path, key.encode())
+
+
+def resolve(game, update, license_path):
+    for path in (game, update):
+        if not path or not path.is_file():
+            raise S.SetupError(f"{path} was not found.")
+    packages = [source(path=path, form="pkg", label=path.name, role=role, member="", version="1") for role, path in (("base", game), ("update", update))]
+    return source(base=packages[0], update=packages[1], license=license_path, license_sha256=sha(license_path.read_bytes()), notes=[])
+
+
+S.setup_sources = source(resolve=resolve, classify=lambda path, field: "pkg", find_addons=lambda *chosen: ({}, []),
+                         fingerprint=lambda package, report: sha(package.path.read_bytes()), GAME_FIELD="")
+
+
+def release(engine):
+    """The release folder's sources, as after a new ZIP was extracted over the old one."""
+    now = source(**{**vars(sourceset), "hashes": {k: engine if k == "engine" else "0" for k in S.U.KINDS}})
+    S.U.sources_from_provenance = lambda root, data, record: now
+
+
+def setup(cli=True, **given):
+    """Build and install: the command line (remembered paths that are gone are left out) or the window (they are passed on)."""
+    ran.clear()
+    said.clear()
+    options = {**dict.fromkeys(S.INPUT_KEYS), **({} if cli else {k: Path(v) for k, v in S.remembered_inputs().items()}), **given}
+    args = S.argparse.Namespace(**options)
+    S.install(S.fill_remembered(args, said.append) if cli else args, said.append)
+    return G.read_generation(S.DATA / "current.txt")
+
+
+def refused(words, what, **given):
+    active = G.read_generation(S.DATA / "current.txt")
+    try:
+        setup(**given)
+        check(False, what)
+    except S.SetupError as error:
+        check(all(w in str(error) for w in words) and G.read_generation(S.DATA / "current.txt") == active and ran == [], f"{what}: {str(error).splitlines()[0]}")
+
+
+refused(["Select the Japanese"], "no game installed and no files: setup asks for them")
+put_files()
+release("e1")
+one = setup(**mine)
+check(ran == list(S.STAGES), "installed from the game files")
+for engine, cli in (("e2", True), ("e3", False)):
+    shutil.rmtree(work / "mine")
+    release(engine)
+    new = setup(cli=cli)
+    check(new != one and ran == list(S.STAGES[3:7]) and any("does not need them" in line for line in said),
+          f"new release, no game files or firmware ({'command line' if cli else 'window'}): the program is made again from the installed game")
+    check(S.remembered_inputs() == {k: str(p) for k, p in mine.items()}, "    and the paths stay remembered")
+    put_files()
+    check(setup() == new and ran == [], "    the same build as with the files")
+    one = new
+for key in mine:
+    mine[key].unlink()
+    release("only " + key)
+    setup(cli=False)
+    check(ran == list(S.STAGES[3:7]) and any(line.startswith("Not there: the " + key + ".") for line in said), f"only the {key} gone (window): the same")
+    release("only " + key + " cli")
+    setup()
+    check(ran == list(S.STAGES[3:7]), "    and from the command line")
+    put_files()
+
+shutil.rmtree(work / "mine")
+put(work / "other.ttf", b"other font")
+setup(font=work / "other.ttf")
+check(ran == ["english-text", "english-movies"], "another font without the files: only the English is made again")
+current = setup()
+check(ran == [], "run again without the files: nothing is done again")
+here = S.DATA / "installs" / current / "library/decrypted" / S.TITLE
+(here / "recomp/game_host.exe").write_bytes(b"damaged")
+setup()
+check(ran == ["recompile", "build"], "    a damaged program is made again without them")
+
+refused(["was not found"], "another game that is not there: setup names it, it does not use the installed one", game=work / "typo.pkg", firmware=S.PYTHON)
+
+release("e4")
+wanted = S.make_ids(S.active_context()[2], sha(b"other font"), sha(b"segoeuib.ttf"), G.read_provenance(S.DATA, current)["ids"]["inputs"])[0]["full"]
+half = S.DATA / "installs" / wanted[:24]
+put(half / "progress.json", json.dumps({"inputs": wanted, "stages": ["firmware"]}).encode())
+check(setup() == wanted[:24] and ran == list(S.STAGES[3:7]), "a setup that stopped before it had read the files: begun again from the installed build")
+
+release("e5")
+now, before = (G.read_generation(S.DATA / f"{name}.txt") for name in ("current", "previous"))
+archive = {g: S.DATA / "installs" / g / "library/decrypted" / S.TITLE / "app0" / S.BASE for g in (now, before)}
+archive[now].write_bytes(b"torn")
+setup()
+check(ran == list(S.STAGES[3:7]) and any(f"from build {before[:8]}" in line for line in said), "the installed build's archive is damaged: the build before it is used")
+for name in ("current", "previous"):
+    path = S.DATA / "installs" / G.read_generation(S.DATA / f"{name}.txt") / "library/decrypted" / S.TITLE / "app0" / S.BASE
+    path.write_bytes(b"torn")
+release("e6")
+refused(["not there: the game", "have changed"], "both damaged: setup asks for the files")
+record = S.DATA / "installs" / G.read_generation(S.DATA / "current.txt") / G.PROVENANCE
+record.unlink()
+refused(["build records"], "an installed build without a record: setup asks for the files")
+check(S.update_status()["needs_files"], "    and the window says they are needed")
 
 # the report's redaction
 os.environ["USERNAME"] = "User"

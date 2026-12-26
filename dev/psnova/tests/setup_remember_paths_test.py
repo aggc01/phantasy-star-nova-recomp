@@ -119,6 +119,8 @@ check(UI.missing_note(str(game), True) == "" and UI.missing_note("", True) == ""
 gone = str(files / "moved-4417.pkg")
 check("last setup" in UI.missing_note(gone, True), "a remembered path that is gone: a note that says it is from the last setup")
 check(UI.missing_note(f'"{gone}"', False).startswith("Not found"), "a typed path that is not there: a plain note")
+check("not needed" in UI.missing_note(gone, True, False) and UI.missing_note(gone, False, False).startswith("Not found: check"),
+      "    with a game installed, a remembered path that is gone is not needed; a typed one still has the plain note")
 
 # 5. support report: no remembered path or file name, and setup-inputs.json is not in it
 (root / "engine" / "release").mkdir(parents=True)

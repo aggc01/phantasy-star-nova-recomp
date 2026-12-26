@@ -132,8 +132,17 @@ def remembered_paths(backend, data):
         return {k: v.strip() for k, v in record.items() if isinstance(v, str) and v.strip()} if isinstance(record, dict) else {}
 
 
-def missing_note(text, remembered):
-    """The note under a path field whose file or folder is not there, or "" when it is (or the field is empty)."""
+def files_needed(backend):
+    """Whether Build and install needs the game files, or can take the game from the installed build."""
+    try:
+        return backend.update_status().get("needs_files", True)
+    except Exception:   # (a damaged state file must not stop the window)
+        return True
+
+
+def missing_note(text, remembered, needed=True):
+    """The note under a path field whose file or folder is not there, or "" when it is (or the field is empty). Not `needed`:
+    the installed game can stand in for the files of the last setup."""
     text = text.strip().strip('"')
     if not text:
         return ""
@@ -142,6 +151,8 @@ def missing_note(text, remembered):
             return ""
     except OSError:
         pass
+    if remembered and not needed:
+        return "Not found, and not needed: Setup can use the installed game instead."
     if remembered:
         return "Not found: this path is from your last setup. Browse to the file again, or clear the field."
     return "Not found: check the path or use Browse."
@@ -184,6 +195,7 @@ def show(backend):
         row=1, columnspan=3, sticky="w", pady=(4, 14))
 
     previous = remembered_paths(backend, data)
+    needs_files = files_needed(backend)
     fields = {}
     controls = []
 
@@ -201,9 +213,11 @@ def show(backend):
         warning = tk.Label(cell, fg="#b00020", anchor="w", justify="left", font=("Segoe UI", 9))
 
         def show_warning(*_):
-            text = missing_note(value.get(), value.get().strip() == previous.get(key, ""))
+            remembered = value.get().strip() == previous.get(key, "")
+            needed = needs_files or key == "font"     # (the installed game does not hold the font)
+            text = missing_note(value.get(), remembered, needed)
             if text:
-                warning.configure(text=text)
+                warning.configure(text=text, fg="#b00020" if needed or not remembered else "#555555")
                 warning.grid(row=1, column=0, sticky="w")
             else:
                 warning.grid_remove()
@@ -398,7 +412,9 @@ def show(backend):
     rollback_button.configure(command=roll_back)
     if not game_exe.is_file():
         play.configure(state="disabled")
-    append("Select your game package (or ZIP) and firmware, then choose Build and install.")
+    append("Select your game package (or ZIP) and firmware, then choose Build and install." if needs_files else
+           "The game is installed. Build and install brings it up to this release; if your game files or the firmware are no "
+           "longer there, Setup uses the installed game instead.")
 
     def failed(text):
         append("Setup could not finish.\n" + text)

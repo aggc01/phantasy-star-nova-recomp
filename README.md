@@ -84,6 +84,7 @@ Then:
 Windows may warn you because the programs aren't signed. Your saves and settings are in `NovaData\Player`.
 
 **Updates** appear in Setup's **Updates** panel. They are signed, and **Roll back** returns to your previous build.
+They use the installed game, so you don't have to keep your game files on the PC (a backup elsewhere is still wise).
 
 More help: the [release guide](dev/psnova/release/README.md) (it is also `README.md` in the download).
 
