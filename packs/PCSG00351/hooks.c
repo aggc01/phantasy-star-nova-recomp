@@ -571,16 +571,25 @@ int recomp_phook_psn_count(Cpu *c) { psn_count(c, (float)(int)(c->vfp.f[0] - c->
 int recomp_phook_psn_count_held(Cpu *c) { psn_count(c, c->vfp.f[16]); return 0; }
 int recomp_phook_psn_count_span(Cpu *c) { psn_count(c, c->vfp.f[2]); return 0; }
 /*
- * A load that never ends (issue 19, one player; never seen here). A load makes the characters' textures: fn_812539ca steps 22
+ * A load that never ends (issues 19 and 39). A load makes the characters' textures: fn_812539ca steps 22
  * parts a character, each through its file, its draws, its thread that packs the picture (fn_81465434) and the hand-over,
  * and the load goes on once all are done (fn_81134688). psn_bake (before 0x812539e4; r5 = the character's maker, parts from
  * [r5 + 8] + 8, 0x5e8 bytes each) says once a minute, five times at most, which parts a load still waits for:
  * step (+8), its file's step and flags ([+0xc] + 0xc, 0x20, 0x21, 0x22), its thread's started and done ([+0x554] + 0x1d, 0x1e).
  * RECOMP_PSN_BAKE_TRACE=1: every change of a part's step.
+ * The cause (12-27; both reports are from processors with four threads): fn_81465434 lets the thread go (0x81465500) and only
+ * then writes "not done" and "started" (0x81465504, 0x81465508). On the Vita that thread has the lowest priority there is
+ * (191), so the game's own thread always comes first. Here all threads run alike: on a busy processor the thread can end
+ * before those two writes, its "done" is written over, and step 4 waits for good. (Issue 19's log counts 21 waits for a
+ * thread's end; a good load has 23, one with all seven parts stuck 16, the other thread calls alike: two of the seven were lost.)
+ * A part whose thread is started, not done, and was already gone at the last look gets its "done" back. The job is made with
+ * "not done", so nothing needs that late write.
+ * RECOMP_PSN_BAKE_FIX=0: as 0.3.5.
  */
+int kernel_thread_gone(uint32_t uid);   /* kernel.c */
 int recomp_phook_psn_bake(Cpu *c) {
-	static struct { uint32_t o; uint64_t since, said, last; int n; uint8_t step[22]; } seen[16];   /* last: the game asks every frame while it waits; after a gap it is another load */
-	static int tr = -1; if (tr < 0) tr = getenv("RECOMP_PSN_BAKE_TRACE") != 0;
+	static struct { uint32_t o; uint64_t since, said, last; int n; uint8_t step[22]; uint32_t gone[22]; } seen[16];   /* last: the game asks every frame while it waits; after a gap it is another load */
+	static int tr = -1, fix; if (tr < 0) { const char *e = getenv("RECOMP_PSN_BAKE_FIX"); tr = getenv("RECOMP_PSN_BAKE_TRACE") != 0; fix = !e || *e != '0'; }
 	const uint32_t o = c->r[5], parts = RD32(o + 8); if (!parts) return 0;
 	const uint64_t now = psn_now_us(); int k = 0, old = 0, left = 0;
 	for (; k < 16 && seen[k].o != o; k++) if (seen[k].since < seen[old].since) old = k;
@@ -590,6 +599,13 @@ int recomp_phook_psn_bake(Cpu *c) {
 		left += (step != 0 && step != 6) || (step == 0 && file && RD8(p + 0x571) && !RD8(file + 0x20));
 		if (tr && step != seen[k].step[i]) fprintf(stderr, "    psn bake: frame %llu: %x part %d step %d -> %u\n", (unsigned long long)display_frames(), o, i, seen[k].step[i], step);
 		seen[k].step[i] = (uint8_t)step;
+		const uint32_t job = RD32(p + 0x554), thread = job && RD8(job + 0x1d) && !RD8(job + 0x1e) ? RD32(job + 4) : 0;   /* (its thread's number: +8) */
+		const uint32_t gone = thread && kernel_thread_gone(RD32(thread + 8)) ? job : 0;
+		if (fix && gone && seen[k].gone[i] == job) {
+			WR8(job + 0x1e, 1);
+			fprintf(stderr, "    psn bake: frame %llu: part %d's thread ended before its start was noted; the load goes on\n", (unsigned long long)display_frames(), i);
+		}
+		seen[k].gone[i] = gone;
 	}
 	const int gap = now - seen[k].last > 2000000u; seen[k].last = now;
 	if (!left || gap) { seen[k].since = seen[k].said = now; seen[k].n = 0; return 0; }

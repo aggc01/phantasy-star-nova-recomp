@@ -139,6 +139,10 @@ static Thread *thread_of(uint32_t uid) {   /* 0: the calling thread, as the kern
 	for (int i = 0; i < nthreads; i++) if (threads[i].uid == uid) return threads[i].deleted ? 0 : &threads[i];
 	return 0;
 }
+int kernel_thread_gone(uint32_t uid) {   /* a thread with this uid was made and has ended (or was deleted) */
+	const Thread *t = uid && uid != cur_tid ? thread_of(uid) : SELF();
+	return !t || t->done;
+}
 static int cur_prio(void) { return SELF()->prio; }
 static uint64_t mono_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
 

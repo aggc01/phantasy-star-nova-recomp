@@ -1,6 +1,6 @@
 # Issue 25: the keys 1-0 use the Subpalette's cells, 1-5 the right column from the top, 6-0 the bottom row from the left (the
 # game counts that row from the right: hooks.c psn_slot_game). Each key is held for 40 frames from 7040 on, every 100; the
-# pictures show which cell lights up.
+# trace shows the slot each key asks for (the row is empty in this save: palette-pad fills it and shows which cell lights up).
 description = "issue 25: each bottom-row key lights its own Subpalette cell"
 fixture = "base-2026-11-22"
 save_row = 1

@@ -1,0 +1,23 @@
+# Issues 25 and 40: a controller's Subpalette layer uses the slot its label stands on. The base; the equipment menu puts five
+# lobby actions into the bottom row (the menu's last slot is the row's leftmost: Wave, Bow, Salute, Agree, Disagree from the
+# left), then LB is held and D-pad left, up, right, down and the right stick click are pressed, 300 frames apart. The pictures
+# show the lit cell and the action: Left waves, Up bows, Right salutes, Down agrees, RS disagrees.
+description = "issues 25 and 40: the bottom row with a controller, each slot filled"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 6410
+shots = [4890, 4934, 4980, 5020, 5060, 5234, 5280, 5320, 5360, 5534, 5580, 5620, 5660, 5834, 5880, 5920, 5960, 6134, 6180, 6220, 6260]
+min_fps = 0
+gfx = "gpu"
+clock = "real"
+buttons = ["780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "1580-1600:2000", "1820-1850:2000", "2420-2426:8", "2470-2476:40", "2520-2526:2000", "2620-2626:10", "2660-2666:2000", "2760-2766:2000", "2850-2856:10", "2890-2896:2000", "2960-2966:40", "2990-2996:40", "3020-3026:2000", "3110-3116:2000", "3190-3196:10", "3230-3236:2000", "3300-3306:2000", "3380-3386:40", "3420-3426:2000", "3500-3506:10", "3540-3546:2000", "3610-3616:2000", "3690-3696:40", "3710-3716:40", "3750-3756:2000", "3830-3836:10", "3870-3876:2000", "3940-3946:2000", "4020-4026:40", "4040-4046:40", "4060-4066:40", "4100-4106:2000", "4180-4186:10", "4220-4226:2000", "4290-4296:2000", "4370-4376:40", "4390-4396:40", "4410-4416:40", "4430-4436:40", "4470-4476:2000", "4550-4556:4000", "4610-4616:4000", "4670-4676:4000", "4730-4736:4000", "4790-4796:4000"]
+sticks = []
+
+[settings]
+frame_rate = 60
+
+[env]
+SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = "1"
+RECOMP_PSN_SLOT_TRACE = "1"
+RECOMP_PAD_SCRIPT = "900:up:a;4910:down:leftshoulder;4930:down:dpleft;4946:up:dpleft;4954:up:leftshoulder;5210:down:leftshoulder;5230:down:dpup;5246:up:dpup;5254:up:leftshoulder;5510:down:leftshoulder;5530:down:dpright;5546:up:dpright;5554:up:leftshoulder;5810:down:leftshoulder;5830:down:dpdown;5846:up:dpdown;5854:up:leftshoulder;6110:down:leftshoulder;6130:down:rightstick;6146:up:rightstick;6154:up:leftshoulder"
