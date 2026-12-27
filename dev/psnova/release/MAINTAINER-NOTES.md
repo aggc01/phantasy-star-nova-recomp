@@ -4,7 +4,7 @@ These notes are for whoever builds and shares the release. They are not for play
 
 ## 0.3.5 Beta (26 December 2026)
 
-Feed release 8, version `0.3.5-beta`, built from debb68f. **Prepared, not published:** the live feed is still release 7.
+Feed release 8, version `0.3.5-beta`, built from debb68f. Published 2026-12-27: GitHub release `v0.3.5` (tag at 07e6b8e, which adds only this file on top of debb68f), marked latest, asset the debb68f ZIP (downloaded again, the SHA-256 matches); psnova pushed to 07e6b8e; feed commit a84490a on `update-feed`. Verified: the live manifest, signature and four payloads are byte-identical to the signed ones and `verify` with the main public key passes; the 0.3.0 Setup asking the live feed reports "release 8 is available, 0.3.5-beta (release 8), 3.7 MB, rebuild: full", the 0.2.0 one the same with 4.7 MB, and a 0.3.5 install reports "up to date". The next feed release must be 9.
 
 ### What changed since 0.3.0 Beta
 
@@ -28,7 +28,7 @@ Tests, all in `dev\psnova\tests`, with the release's own Python: `setup_window_t
 - `release.json` release 8, version `0.3.5-beta`; `version.txt` `0.3.5-beta`; `source_version.txt` `debb68f 2026-12-27`. Folder: 9699 files, 807 MB.
 - ZIP `Phantasy-Star-Nova-Recomp-0.3.5-beta-windows.zip`: 9698 files, 262,953,631 bytes, SHA-256 `e3af2036d8af370bea6097ed04507331131946e1b83e85ef2200120ea665d0c5`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
 
-### Feed release 8 (signed, not published)
+### Feed release 8 (published 2026-12-27, feed commit a84490a)
 
 Stamp 2026-12-26T21:24:51Z, verified with the main public key: `engine-3b1f378005b0bb24.zip` (3,671,522 bytes), `text-c4adaa92aaf89201.zip` (1,069,981 bytes) and `movies-8b070a9f5709c5ec.zip` (77,869 bytes), both the same as in release 7, and `news-debcfa1ca006825e.zip` (442,425 bytes): the patch notes with their pictures, a new kind of file in the feed. A 0.3.0 install does not know it and leaves it alone.
 
@@ -41,7 +41,7 @@ Each install was played on its own files, with the last picture of every run loo
 - **Clean install, passed.** From the exact ZIP into a folder with `é`: exit 0 after 35.5 min, 8.8 GB memory peak, 28 of 28 add-ons in English, and all 116 add-on opens came from the English files. The same build ID as the ZIP over 0.3.0, and 220 of 221 compared files identical; `game_host.exe` differs, as its header carries the time it was linked. base-walk 60.0, mission-field 59.99 and 59.91; the preset auto-pick chose Very high and held 60.
 - **At 240 fps, passed on all three:** the hair and stick routes. Ultra-wide, 4:3 and the smaller HUD were run on a build of 672c32b.
 - Setup's own tests pass, with `setup_news_test.py` for the patch notes.
-- Not tested: installing from the live feed, Windows 10, AMD and Intel cards, a real ultra-wide or high-refresh screen, a physical controller, pressing Roll back from 0.3.5, a real "Code" message (issue 30), a fight with the giants.
+- Not tested: installing from the live feed (only the check was run there; the install was run from a local copy of the same files), Windows 10, AMD and Intel cards, a real ultra-wide or high-refresh screen, a physical controller, pressing Roll back from 0.3.5, a real "Code" message (issue 30), a fight with the giants.
 
 ### Good to know
 
