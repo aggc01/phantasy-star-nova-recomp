@@ -1,6 +1,19 @@
-# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.3.5 Beta
+# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.3.6 Beta
 
 These notes are for whoever builds and shares the release. They are not for players. The player-facing instructions are in [README.md](README.md). Delete this file from the download if you do not want to share it.
+
+## 0.3.6 Beta (27 December 2026)
+
+Feed release 9, version `0.3.6-beta`. Not published yet.
+
+### What changed since 0.3.5 Beta
+
+**The engine only.** Setup's own files are those of 0.3.5, and no hook was added, so the game's generated C stays: an update compiles the engine and links.
+
+- **The loading screen that never ended** (issues 39 and 19; b4ee0a8; `psn_bake` in `packs\PCSG00351\hooks.c`, `kernel_thread_gone` in `runtime\core\kernel.c`). The game lets the thread that packs a character's texture go and only then writes "not done" for it. The Vita gives that thread the lowest priority; here all threads run alike, and on a processor with four threads it could end first, so its "done" was written over. A part whose thread is gone without its "done" gets it back, and the log says so: "part N's thread ended before its start was noted; the load goes on". Seen only with the game's own thread held back by hand; the call counts in a player's log fit. `RECOMP_PSN_BAKE_FIX=0` turns it off.
+- **Co-op over the internet** (issue 36; aa4d183; `runtime\net\online`): port 36581 is asked at every address that is found, so a forwarded port works; the party code is read at every join, and capitals and spaces in it no longer count, so a code that has them does not meet a 0.3.5 copy; `online_peers` and `online_upnp` have rows in F10. Tried with a simulation of routers and with two copies on one PC, not over the internet.
+- **F10, the window and the presets** (issue 32; 6f710a1): the menu's rows take a controller; the pointer is free in a window until play; Borderless on AMD with Vulkan is one pixel row taller than the screen, so the driver does not switch to exclusive fullscreen by itself (not confirmed on such a card); a window mode that never showed a picture is given up at the next start (`window_mode_trial`); older cards start at Medium.
+- **PC keys** (issues 37 and 34; c441d66; `packs\PCSG00351\pcplay.c`): moving while a main palette button is held, and the aim camera.
 
 ## 0.3.5 Beta (26 December 2026)
 

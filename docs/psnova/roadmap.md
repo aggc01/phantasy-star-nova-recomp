@@ -3,6 +3,16 @@
 What is done, what comes next, and what is only an idea. Each item keeps its ID, so a report or a release note can
 name it. Ideas and bug reports are welcome in the [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
 
+## New in 0.3.6 Beta
+
+- A loading screen that never ended on PCs with four processor threads: the cause is found and fixed. Waiting for the players
+  who had it to confirm it.
+- **Co-op** over the internet: a forwarded port is used, a party code can be changed while you play, and F10 → Game says what
+  stands in the way. New there: Open a port and Friend's address ([multiplayer.md](multiplayer.md)).
+- F10 with a controller: every row can be reached.
+- PC keys: you can move while you attack, and the aim camera keeps up with the mouse ([controls.md](controls.md)).
+- Older graphics cards start at the Medium preset.
+
 ## New in 0.3.5 Beta
 
 - A new Setup window, with patch notes in pictures.
@@ -55,7 +65,10 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - **A2.** An outside frame limiter (the NVIDIA App, RivaTuner) could make the game crawl. A fix is in, waiting for a
   player with one to confirm it. The F10 frame rate is still the better way.
 - **A4.** Stretched triangles on AMD cards: a fix is in since Beta 2, waiting for an AMD player to confirm it.
-- A loading screen that never ends, for one player. The cause isn't found yet; the log now says what a long load waits for.
+- Borderless on AMD cards with a 4K screen could stay black. A way around it is in since 0.3.6 Beta, waiting for an AMD player to
+  confirm it.
+- Co-op between two networks that both hide their players (most mobile internet, some providers) needs a VPN
+  ([multiplayer.md](multiplayer.md#if-you-dont-find-each-other)).
 - A frame rate that drops near the end of a mission and stays low, for one player. Not seen here yet.
 - On a PC whose CPU is kept busy by other programs, the frame rate can fall to about 45.
 

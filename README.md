@@ -1,6 +1,6 @@
 # Phantasy Star Nova Recomp
 
-![Phantasy Star Nova Recomp 0.3.5 Beta](docs/media/0.3.5/00-banner.jpg)
+![Phantasy Star Nova Recomp 0.3.6 Beta](docs/media/0.3.6/00-banner.jpg)
 
 *Phantasy Star Nova* (PS Vita, Japan, 2014) as a native Windows game, with an English translation.
 
@@ -19,8 +19,17 @@ bring your own copy of the game; nothing from the game is in this repository.
 
 ## Status
 
-**0.3.5 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
+**0.3.6 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
 [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
+
+New in 0.3.6 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.3.6)):
+
+- Fixed: a loading screen that never ended on PCs with few processor threads.
+- Co-op over the internet should find more players, F10 says what stands in the way, and there are two new settings: Open a port
+  and Friend's address.
+- F10 works fully with a controller.
+- Fixed with the PC keys: standing still while attacking, and an aim camera that lagged behind the mouse.
+- Fixed: a window mode that shows no picture no longer comes back at the next start.
 
 New in 0.3.5 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.3.5)):
 

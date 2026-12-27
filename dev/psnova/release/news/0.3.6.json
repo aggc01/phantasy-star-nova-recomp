@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "version": "0.3.6 Beta",
+  "date": "2026-12-27",
+  "items": [
+    {
+      "title": "A loading screen that never ended",
+      "text": "On a PC with four processor threads, the loading screen could stay for good. The game missed the moment a character's texture was ready and kept waiting for it. Now it notices, and the load goes on. If yours still stops, please send a support report."
+    },
+    {
+      "title": "Finding each other over the internet",
+      "picture": "01-coop.jpg",
+      "crop": [40, 178, 1560, 827],
+      "text": "Co-op now uses a port you forwarded, keeps looking every minute, and takes a party code you change while you play. F10, Game, Online now says when a friend is found but doesn't answer. New there: Open a port and Friend's address. If your party code has capitals or spaces, all of you need 0.3.6 Beta."
+    },
+    {
+      "title": "F10 with a controller",
+      "text": "The D-pad and the left stick reach every row, LB and RB change the section, and B closes the menu. The mouse takes over as soon as you move it."
+    },
+    {
+      "title": "Moving and aiming with the PC keys",
+      "text": "Your character no longer stands still while you hold an attack, and the camera over the shoulder keeps up with fast mouse moves."
+    }
+  ],
+  "fixes": [
+    "If a window mode shows no picture, the next start opens in a window and says so. Before, the game could hang at every start.",
+    "Borderless on AMD cards: a way around the black picture on a 4K screen. Tell us if it works on yours.",
+    "In a window, the mouse pointer is free until you play or turn the camera with the mouse.",
+    "Older graphics cards start at the Medium preset before the game measures them."
+  ]
+}
