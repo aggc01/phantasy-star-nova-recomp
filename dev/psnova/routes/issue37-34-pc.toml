@@ -1,0 +1,46 @@
+# Issues 37 and 34 (reported on 0.3.0, the PC keyboard layout). ctl5-pc's way to the G-Krahda pack, then:
+#   7310-7640 W held; 7400-7520 with Q (the back palette's Square) held: you keep walking through the attacks
+#   7560-7640 with the left button's action on E held and D: you keep turning
+#   7700 Left Ctrl (over the shoulder)   7800-7860 the mouse turns right; 7890-7905 and 7940-7943 as in a flick: the camera turns with you
+# Run (test build): ROUTE_EXE=<worktree>/build/f27/guest/game_host.exe python dev/psnova/route.py run issue37-34-pc
+description = "issues 37 and 34: moving while attacking, the aim camera with the mouse (60 fps, 6x)"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 8000
+shots = [7300, 7390, 7400, 7420, 7440, 7460, 7480, 7500, 7520, 7540, 7600, 7640, 7690, 7760, 7800, 7810, 7820, 7830, 7840, 7850, 7860, 7870, 7880, 7900, 7950, 8000]
+min_fps = 50
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+  "4500-4520:2000", "4700-4720:2000", "4900-4920:2000", "5200-5220:2000", "5450-5470:2000", "5700-5720:2000",
+  "5950-5965:4000", "6120-6158:40", "6300-6320:2000", "6500-6520:2000", "6700-6720:2000",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+]
+
+[settings]
+frame_rate = 60
+render_scale = 6
+item_cursor = "own"
+input_mode = "kbm"
+kb_layout = "pc"
+
+[env]
+RECOMP_SHOT = "10"
+RECOMP_SHOT_FROM = "7300"
+RECOMP_SHOT_TO = "8000"
+RECOMP_PSN_L_TRACE = "1"
+RECOMP_KEY_SCRIPT = "7310:down:W;7400:down:Q;7520:up:Q;7560:down:E;7561:down:D;7640:up:E;7641:up:D;7642:up:W;7700:down:Left Ctrl;7710:up:Left Ctrl"
+RECOMP_INPUT_MOUSE = "7800-7860:40,0;7890-7905:150,0;7940-7943:-500,0"
+RECOMP_RAW_LOOK = "1"
+RECOMP_PSN_PC_TRACE = "1"
+
+[[windows]]
+name = "tests"
+from = 7300
+to = 8000

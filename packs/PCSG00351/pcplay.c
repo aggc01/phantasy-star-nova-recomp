@@ -60,10 +60,15 @@ static int pc_dodge(void) {
 static void receive(Cpu *c, unsigned action, unsigned phase) {   /* one input sample to the player's handler, below this thread's guest stack */
 	const GuestFn fn = recomp_lookup(0x818939e2u);
 	if (!fn || c->stop) return;
-	const uint32_t in = (c->r[13] - 24u) & ~7u;
+	const uint32_t in = (c->r[13] - 24u) & ~7u, ctl = c->r[0];
 	memset(G(in), 0, 24); WR32(in + 0x10u, action); WR32(in + 0x14u, phase);
+	/* The handler clears the direction you move in (controller +0x20, 16 bytes) at every attack sample. From a pad the move's
+	 * sample comes after the attack's and sets it again; these samples come after both, so it is put back here: without it
+	 * you could neither walk nor turn while a weapon action was held (issue 37). */
+	uint8_t move[16]; memcpy(move, G(ctl + 0x20u), sizeof move);
 	Cpu call = *c; call.r[13] = in; call.r[1] = in;
 	fn(&call);
+	if (action == 3 || action == 4) memcpy(G(ctl + 0x20u), move, sizeof move);
 	if (call.stop) c->stop = call.stop;
 	if (tr()) fprintf(stderr, "    psn pc: sample action %u phase %u (frame %llu)\n", action, phase, (unsigned long long)display_frames());
 }
@@ -133,8 +138,35 @@ int psn_play_camera(void) {
 	else if (psn_event_frame && f - psn_event_frame <= 4) playing = 0;
 	return playing;
 }
-void recomp_hook_psn_pc_cam_normal(Cpu *c) { play_cam_frame = display_frames(); active_camera = c->r[14] == 0x81883c15u && c->r[0] && RD32(c->r[0]) == 0x82416e58u ? c->r[0] : 0; }
-void recomp_hook_psn_pc_cam_tps(Cpu *c) { play_cam_frame = display_frames(); active_camera = c->r[14] == 0x816c5925u && c->r[0] && RD32(c->r[0]) == 0x8240c7bcu ? c->r[0] : 0; }
+/* The game hands the right stick to the play camera: its input manager (fn_81877338) goes through the input layers from the
+ * top one down, asks each that is on (+0x2e), and stops at one that keeps the rest for itself (+0x2c: a menu's, a talk's). That
+ * is also so where you don't play, sitting on furniture for one: the field takes no input there, but the stick looks around,
+ * and so must the mouse (issue 37). The layers: a tree by priority (the manager's +0x1c; a node: left, parent, right, the
+ * layer at +0x10, "end" at +0x15). */
+static volatile uint64_t cam_stick_frame;
+static int cam_has_stick(uint32_t cam) {
+	const uint32_t own = RD32(cam + 0x1b0u), mgr = own ? RD32(own + 0x30u) : 0, head = mgr ? RD32(mgr + 0x1cu) : 0;
+	if (!head || !RD8(head + 0x15u)) return 0;
+	uint32_t n = RD32(head + 8u);   /* (the highest) */
+	for (int left = 64; n && !RD8(n + 0x15u) && left > 0; left--) {
+		const uint32_t layer = RD32(n + 0x10u);
+		if (layer == own) return RD8(own + 0x2eu) != 0;
+		if (layer && RD8(layer + 0x2eu) && RD8(layer + 0x2cu)) return 0;
+		uint32_t m = RD32(n);   /* the next one down */
+		if (m && !RD8(m + 0x15u)) { for (int k = 0; k < 64 && !RD8(RD32(m + 8u) + 0x15u); k++) m = RD32(m + 8u); }
+		else { m = RD32(n + 4u); for (int k = 0; k < 64 && !RD8(m + 0x15u) && n == RD32(m); k++) { n = m; m = RD32(m + 4u); } }
+		n = m;
+	}
+	return 0;
+}
+int psn_camera_stick(void) { return cam_stick_frame && display_frames() - cam_stick_frame <= 2; }   /* (pcmenu.c) */
+void recomp_hook_psn_pc_cam_normal(Cpu *c) { play_cam_frame = display_frames(); if (c->r[0] && cam_has_stick(c->r[0])) cam_stick_frame = play_cam_frame; active_camera = c->r[14] == 0x81883c15u && c->r[0] && RD32(c->r[0]) == 0x82416e58u ? c->r[0] : 0; }
+static _Thread_local float tps_turn, tps_limit; static _Thread_local uint32_t tps_cam;   /* (tps_reach) */
+void recomp_hook_psn_pc_cam_tps(Cpu *c) {
+	play_cam_frame = display_frames(); tps_turn = 0;
+	if (tps_cam) { if (tps_cam == c->r[0]) wrf(tps_cam + 0x224u, tps_limit); tps_cam = 0; }   /* (the game's own limit again) */
+	active_camera = c->r[14] == 0x816c5925u && c->r[0] && RD32(c->r[0]) == 0x8240c7bcu ? c->r[0] : 0;
+}
 static void delta(Cpu *c, int tps) {
 	const uint32_t cam = c->r[4];
 	static _Thread_local uint32_t prev_cam; static _Thread_local uint64_t prev_frame;
@@ -154,6 +186,19 @@ static void delta(Cpu *c, int tps) {
 	const float rate = 0.0013962634f * sens * (float)settings_float(tps ? "pc_tps_gain" : "pc_normal_gain", 1.0);   /* radians a count: 0.08 degrees at 1.0 */
 	c->vfp.f[0] = dx * rate;
 	c->vfp.f[1] = -dy * rate * (window_mouse_invert() ? -1.0f : 1.0f);
+	if (tps) tps_turn = fabsf(c->vfp.f[0]) + fabsf(c->vfp.f[1]);
+}
+/* Over the shoulder the camera's place follows you at a limited speed (+0x224, a sixtieth of a second's step; fn_816c51fc),
+ * enough for the stick's fastest turn. The mouse turns you as far as it moves in one frame, and the camera then swung round
+ * after you, aiming somewhere else meanwhile (issue 34). So for a frame the mouse turned, the limit grows by the arc that turn
+ * moves the camera along: what the limit is there for (walls, your own movement) stays as smooth as it was. */
+static void tps_reach(Cpu *c, uint32_t cam) {   /* fn_816c51fc, before it moves the camera: s16 its time step in sixtieths */
+	const float dt = c->vfp.f[16], limit = rdf(cam + 0x224u);
+	if (!(tps_turn > 0) || !(dt > 0) || !isfinite(limit)) return;
+	float d2 = 0; for (unsigned k = 0; k < 12; k += 4) { const float d = rdf(cam + 0xd0u + k) - rdf(cam + 0xc0u + k); d2 += d * d; }
+	if (!isfinite(d2)) return;
+	tps_cam = cam; tps_limit = limit;
+	wrf(cam + 0x224u, limit + tps_turn * sqrtf(d2) * 1.1f * 60.0f / dt);
 }
 void recomp_ihook_psn_pc_delta_normal(Cpu *c, int reg) { (void)reg; delta(c, 0); }
 void recomp_ihook_psn_pc_delta_tps(Cpu *c, int reg) { (void)reg; delta(c, 1); }
@@ -177,6 +222,7 @@ void recomp_ihook_psn_pc_center_normal(Cpu *c, int reg) {   /* r4 the camera, r0
 void recomp_ihook_psn_pc_center_tps(Cpu *c, int reg) {   /* r5 the camera, s0 the player's yaw */
 	(void)reg;
 	const uint32_t cam = c->r[5];
+	if (cam && cam == active_camera) tps_reach(c, cam);
 	if (!take_center(cam, 0x8240c7bcu) || !isfinite(c->vfp.f[0])) return;
 	wrf(cam + 0xe0u, c->vfp.f[0]); WR32(cam + 0xe4u, 0);
 	if (tr()) fprintf(stderr, "    psn pc: centre (over the shoulder; frame %llu)\n", (unsigned long long)display_frames());

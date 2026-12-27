@@ -20,7 +20,7 @@
 #include "nova_world.h"
 #include <SDL3/SDL.h>
 
-int window_pc_layout(void); int window_kbm_active(void); int psn_field_active(void);
+int window_pc_layout(void); int window_kbm_active(void); int psn_field_active(void); int psn_camera_stick(void);
 void window_touch_to_point(int tx, int ty, float *x, float *y);
 int window_pc_action_matches(int action, int scancode);   /* window.c: the PC keys (F10 rebinds them) */
 enum { PCA_MENU = 11, PCA_ITEMS, PCA_EQUIP, PCA_STORY, PCA_STATUS };   /* (window.c's PCA_* numbers) */
@@ -46,12 +46,23 @@ uint32_t nova_menu_confirm_button(void) { char cb[16]; return !strcmp(settings_s
 uint32_t nova_menu_back_button(void) { return nova_menu_confirm_button() == 0x2000u ? 0x4000u : 0x2000u; }
 void nova_hud_panel_anchor(int tx, int ty, float *x, float *y) { window_touch_to_point(tx, ty, x, y); }
 
+/* the mouse is the game's, not a cursor: you play, or the game lets the stick look around all the same (pcplay.c: sitting on
+ * furniture). The second for a second and a half first: between two menus of a counter it is so for half a second, and the
+ * cursor would blink. (The window's thread.) */
+static int mouse_looks(void) {
+	static Uint64 since;
+	if (nova_menu_owns_input() || psn_field_active() || !psn_camera_stick()) { since = 0; return !nova_menu_owns_input() && psn_field_active(); }
+	const Uint64 now = SDL_GetTicks(); if (!since) since = now;
+	return now - since >= 1500;
+}
 static void menu_pad(uint32_t *b, uint8_t s[4]) { nova_menu_pad(b); nova_menu_axes(s); }
 static void join(void) {
 	window_game_menu_event = nova_menu_event; window_game_touch_pass = nova_menu_touch_pass;
-	window_game_pad = menu_pad; window_game_world_active = nova_world_active;
+	window_game_pad = menu_pad; window_game_world_active = mouse_looks;
 	window_game_stick_menu = nova_menu_stick_picker;   /* (the colour editor: the Move keys are its cursor, issue 21) */
 }
+/* the cursor's rule from the start, not from the first menu: the logos and the title held the mouse (issue 32) */
+__attribute__((constructor)) static void join_early(void) { window_game_world_active = mouse_looks; }
 #define PH(name, call) int recomp_phook_##name(Cpu *c) { join(); call; return 0; }
 PH(pc_tutorial_ready, nova_tutorial_ready(c))
 PH(pc_tutorial_close, nova_tutorial_action(c, 1u))
