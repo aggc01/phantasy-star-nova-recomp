@@ -47,5 +47,8 @@ int plat_gpu_stats(double *busy_pct, double *vram_mb, double *vram_total_mb);   
 /* the GPU driver's shader disk cache in a folder of this build's own, before the first Vulkan call (Windows: NVIDIA keeps one
  * 1 GiB cache per exe NAME and every game's program is game_host.exe; elsewhere nothing) */
 void plat_gpu_cache_private(void);
+/* a borderless fullscreen window (an HWND) made one pixel row taller than its screen, the row below the screen's edge; 1 when it
+ * is (Windows; window.c apply_mode has the why) */
+int plat_window_overscan(void *hwnd);
 
 #endif

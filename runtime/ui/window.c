@@ -42,6 +42,7 @@
 #include "settings.h"
 #include "overlay.h"
 #include "game_wheel.h"
+#include "platform.h"
 
 enum { SELECT = 0x1, START = 0x8, UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80, LTRIG = 0x100, RTRIG = 0x200,
        TRIANGLE = 0x1000, CIRCLE = 0x2000, CROSS = 0x4000, SQUARE = 0x8000,
@@ -168,6 +169,7 @@ static SDL_Window *win;
 static int kbm_auto;                       /* auto mode's current choice: 1 keyboard+mouse, 0 pad */
 static char kbm_why[48];                   /* what made that choice last (logged as the scheme changes) */
 static volatile int kbm_on, rel_on;
+static uint64_t mouse_moved_us;            /* the mouse last moved over the game (not a touch, not a capture's warp) */
 static uint64_t rel_since_us;              /* when the capture last began (rel_on) */        /* keyboard+mouse in use; the mouse captured (looking) */
 static int mouse_dx_q8, mouse_dy_q8;       /* motion since a raw-look hook last took it, x256 (atomics) */
 static int look_dx_q8, look_dy_q8;         /* the same motion, for the right-stick stand-in (this thread) */
@@ -542,10 +544,6 @@ void window_set_aspect(int mode) {
 	settings_set_str("aspect", aspect_name(mode)); settings_save();
 }
 int window_get_fullscreen(void) { return win && (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) != 0; }
-void window_set_fullscreen(int on) {
-	if (win) SDL_SetWindowFullscreen(win, on != 0);
-	settings_set_int("fullscreen", on != 0); settings_save();
-}
 /* ---- window mode (settings "window_mode": 0 windowed, 1 borderless fullscreen -- the desktop's own mode, what "fullscreen" has
  * always been -- 2 exclusive fullscreen at the desktop's resolution; "fullscreen" 0/1 kept beside it for older builds), and the
  * monitor (settings "display_index", SDL_GetDisplays' order). The menu's Display page; both on the window thread */
@@ -553,13 +551,55 @@ int window_get_mode(void) {
 	if (!win || !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN)) return 0;
 	return SDL_GetWindowFullscreenMode(win) ? 2 : 1;
 }
+/* Borderless on an AMD card (Vulkan): the window one pixel row taller than the screen, the row out of sight. AMD's driver takes a
+ * window of exactly the screen's size for its own exclusive fullscreen, and with a 4K desktop that switch never came back: a
+ * black screen, the window loop stuck in the swapchain, "not responding" until it was killed (issue 32: RX 580, 3840 x 2160;
+ * the same PC at 1080p was fine). Not on other cards: their drivers may use the exact size for variable refresh.
+ * RECOMP_BORDERLESS_OVERSCAN=0|1 picks */
+static SDL_GPUDevice *gpu;   /* (below, with the present path) */
+static int overscan_wanted(void) {
+	static int v = -1;
+	if (v < 0) {
+		const char *e = getenv("RECOMP_BORDERLESS_OVERSCAN"), *dv = gpu ? SDL_GetGPUDeviceDriver(gpu) : 0;
+		const char *name = gpu ? SDL_GetStringProperty(SDL_GetGPUDeviceProperties(gpu), SDL_PROP_GPU_DEVICE_NAME_STRING, "") : "";
+		v = e && *e ? *e != '0' : dv && !strcmp(dv, "vulkan") && (SDL_strcasestr(name, "radeon") || SDL_strcasestr(name, "amd"));
+	}
+	return v;
+}
+static void overscan_apply(void) {   /* after every change of the window's size: SDL puts the screen's own back */
+	if (win && window_get_mode() == 1 && overscan_wanted()) plat_window_overscan(SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0));
+}
+/* a fullscreen mode is on trial until its pictures have reached the screen for a while (mode_trial_present). If the switch hangs
+ * the game instead, the mark stays in the settings file and the next start opens in a window: without it every start went back
+ * into the same hang, and only editing the file by hand helped (issue 32) */
+#define MODE_TRIAL "window_mode_trial"
+static uint64_t mode_trial_us; static int mode_trial_shown;   /* (window thread) when the mode was asked for, 0 none; pictures since */
+static const char *mode_name(int m) { return m == 2 ? "Fullscreen" : m == 1 ? "Borderless" : "Windowed"; }
+static void mode_trial_start(int m) {
+	settings_set_own(MODE_TRIAL, m == 2 ? "2" : "1"); settings_save();
+	mode_trial_us = now_us(); mode_trial_shown = 0;
+}
+static void mode_trial_end(void) { if (mode_trial_us) { mode_trial_us = 0; settings_set_own(MODE_TRIAL, "0"); settings_save(); } }
+static void mode_trial_present(uint32_t w, uint32_t h) {
+	if (!mode_trial_us) return;
+	int pw = 0, ph = 0; if (!mode_trial_shown && SDL_GetWindowSizeInPixels(win, &pw, &ph) && ((uint32_t)pw != w || (uint32_t)ph != h)) return;   /* (still the size before) */
+	if (++mode_trial_shown == 1) fprintf(stderr, "    window: %s, the first picture after %.0f ms (%u x %u)\n", mode_name(window_get_mode()), (now_us() - mode_trial_us) / 1e3, w, h);
+	if (mode_trial_shown >= 30 && now_us() - mode_trial_us > 2000000) mode_trial_end();
+}
 static void apply_mode(int m) {
 	if (!win) return;
+	fprintf(stderr, "    window: to %s\n", mode_name(m));
+	if (m) mode_trial_start(m); else mode_trial_end();
 	if (m == 2) {
 		const SDL_DisplayMode *dm = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(win));
 		SDL_SetWindowFullscreenMode(win, dm);   /* (the desktop's resolution and refresh, exclusive) */
 	} else SDL_SetWindowFullscreenMode(win, NULL);   /* (borderless: the desktop's own mode) */
 	SDL_SetWindowFullscreen(win, m != 0);
+	overscan_apply();
+}
+void window_set_fullscreen(int on) {
+	apply_mode(on ? settings_int("window_mode", 1) == 2 ? 2 : 1 : 0);
+	settings_set_int("fullscreen", on != 0); settings_save();
 }
 void window_set_mode(int m) {
 	if (m < 0 || m > 2) return;
@@ -583,6 +623,7 @@ int window_display_current(void) {
 	SDL_free(ids);
 	return cur;
 }
+static int mode_fell_back;   /* the mode a start left for a window (window_run) */
 static void move_to_display(int i) {   /* (fullscreen: out, moved, back in -- a window changes monitor only while windowed) */
 	int c = 0; SDL_DisplayID *ids = SDL_GetDisplays(&c);
 	if (win && ids && i >= 0 && i < c) {
@@ -854,6 +895,13 @@ static void finger_script(void) {
 /* RECOMP_PAD_SCRIPT="frame:down|up:button;..." (SDL's gamepad button names: a, b, x, y, back, start, leftstick, rightstick,
  * leftshoulder, rightshoulder, dpup, dpdown, dpleft, dpright): a virtual controller, attached at the first entry, presses
  * those buttons at those frames -- a controller's test in a scripted run, through the same events a real one sends */
+static uint64_t script_frame(void) {   /* the scripts' clock: the game's frames, and 60 a second on from there while the menu holds the game still (a test inside F10) */
+	extern uint64_t display_frames(void);
+	static uint64_t t0; const uint64_t f = display_frames();
+	if (!overlay_game_paused()) { t0 = 0; return f; }
+	if (!t0) t0 = now_us();
+	return f + (now_us() - t0) * 60 / 1000000;
+}
 static void pad_script(void) {
 	static const char *p = (const char *)1; if (p == (const char *)1) p = getenv("RECOMP_PAD_SCRIPT");
 	static SDL_Joystick *vj;
@@ -871,7 +919,7 @@ static void pad_script(void) {
 	while (*p) {
 		unsigned long long f; char kind[8], name[32];
 		if (sscanf(p, "%llu:%7[a-z]:%31[^;]", &f, kind, name) < 3) { p = ""; break; }
-		if (display_frames() < f) break;
+		if (script_frame() < f) break;
 		if (!strcmp(kind, "axis")) {   /* "frame:axis:rightx=-32768": a stick held there (0 centres it) */
 			char an[24]; int v = 0; const SDL_GamepadAxis ga = sscanf(name, "%23[a-z]=%d", an, &v) == 2 ? SDL_GetGamepadAxisFromString(an) : SDL_GAMEPAD_AXIS_INVALID;
 			if (ga != SDL_GAMEPAD_AXIS_INVALID) SDL_SetJoystickVirtualAxis(vj, (int)ga, (Sint16)v);
@@ -890,7 +938,7 @@ static void key_script(void) {
 	while (p && *p) {
 		unsigned long long f; char kind[8], name[32];
 		if (sscanf(p, "%llu:%7[a-z]:%31[^;]", &f, kind, name) < 3) { p = 0; break; }
-		if (display_frames() < f) break;
+		if (script_frame() < f) break;
 		if (!strcmp(kind, "click") || !strcmp(kind, "rclick") || !strcmp(kind, "move")) {   /* "frame:click:0.47,0.95": the mouse moved there (0-1 across the window) and clicked, left or right */
 			float fx = 0, fy = 0; int ww = 0, wh = 0; SDL_GetWindowSize(win, &ww, &wh);
 			if (sscanf(name, "%f,%f", &fx, &fy) == 2) {
@@ -1517,8 +1565,18 @@ void window_run(void *(*fn)(void *), void *arg) {
 	{ char b[16]; settings_str("aspect", "fit", b, sizeof b);
 	  aspect_mode = !strcmp(b, "stretch") ? ASPECT_STRETCH : !strcmp(b, "fill") ? ASPECT_FILL : ASPECT_FIT; }   /* window_set_aspect also saves: read it in directly instead, nothing changed yet */
 	if (settings_has("display_index") && settings_int("display_index", 0) < window_display_count()) move_to_display(settings_int("display_index", 0));
+	if (settings_int("fullscreen", 0) && settings_int(MODE_TRIAL, 0)) {   /* (the last switch, or the last start in that mode, never showed a picture) */
+		const int m = settings_int(MODE_TRIAL, 0);
+		fprintf(stderr, "    window: %s did not finish last time: in a window\n", mode_name(m));
+		settings_set_int("fullscreen", 0); settings_set_int("window_mode", 0); settings_set_own(MODE_TRIAL, "0"); settings_save();
+		mode_fell_back = m;
+	}
 	if (settings_int("fullscreen", 0)) apply_mode(settings_int("window_mode", 1) == 2 ? 2 : 1);   /* (window_mode 2: exclusive; else the borderless "fullscreen" it always was) */
 	if (gpu) overlay_init(gpu, win, SDL_GetGPUSwapchainTextureFormat(gpu, win));
+	if (mode_fell_back) {
+		char b[160]; snprintf(b, sizeof b, "%s didn't finish opening last time, so the game is in a window.\nF10 > Display changes it.", mode_name(mode_fell_back));
+		overlay_toast_titled("Back in a window", b, 12.0);
+	}
 	SDL_Gamepad *pad = pad_open(0);
 	int pad_back = 0, pad_start = 0, pad_combo_latch = 0;
 	uint64_t last_overlay_t = 0;
@@ -1537,10 +1595,11 @@ void window_run(void *(*fn)(void *), void *arg) {
 			 * out from under it raced into a SIGSEGV at a null host function pointer. The OS
 			 * reclaims everything on process exit; skip the unsafe graceful-shutdown step. */
 			/* (a close request asks first: the quit card, overlay.cpp; a second one while it's up quits) */
-			if (e.type == SDL_EVENT_QUIT && !overlay_quit_confirm()) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); host_summary("window closed"); gfx_gpu_quit(); _exit(0); }   /* the import histogram and the stubbed-import list land in the log */
+			if (e.type == SDL_EVENT_QUIT && !overlay_quit_confirm()) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); mode_trial_end(); host_summary("window closed"); gfx_gpu_quit(); _exit(0); }   /* the import histogram and the stubbed-import list land in the log */
 			if (e.type == SDL_EVENT_QUIT) { buttons = 0; touch_down = 0; gamepad_touch_release(); continue; }
 			/* fullscreen however it was entered or left -- the window's own button (macOS's green one), the OS's
 			 * shortcut, the menu -- is the setting: the next game starts the same way */
+			if (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) overscan_apply();
 			if ((e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) && settings_int("fullscreen", 0) != (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN)) {
 				settings_set_int("fullscreen", e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN); settings_save();
 			}
@@ -1740,6 +1799,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 					}
 				}
 			}
+			if (e.type == SDL_EVENT_MOUSE_MOTION && now_us() - rel_since_us >= 60000 && (e.motion.xrel != 0 || e.motion.yrel != 0)) mouse_moved_us = now_us();
 			/* the mouse moved for real over the picture while the pad had the input (auto mode): back to keyboard +
 			 * mouse, so the capture returns at once -- it used to wait for a key, the pointer loose and stopping at
 			 * the window's edges after any touch of the pad (Alt still frees it; a nudge under a few points doesn't count) */
@@ -1834,7 +1894,14 @@ void window_run(void *(*fn)(void *), void *arg) {
 					sticks[2 * k] = (uint8_t)lroundf(127.5f + x * 127.5f); sticks[2 * k + 1] = (uint8_t)lroundf(127.5f + y * 127.5f);
 				}
 			}
-			int want = (on || (window_raw_look() && !pstv)) && settings_int("mouse_look", 1) && !input_captured && win && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) && (!window_pc_layout() || !window_game_world_active || window_game_world_active()) && !(SDL_GetModState() & SDL_KMOD_ALT);   /* (a game's menus with the mouse: the cursor is free outside the field) */
+			/* the capture: while keyboard and mouse have the input, or a mouse beside a controller is turning the camera (direct
+			 * aim; auto only). It used to be held for direct aim alone, so a game played with a controller, and one just started,
+			 * kept the pointer hidden in its window until F10 or the Windows key (issue 32). Outside the field the cursor is
+			 * free: the PC layout's menus take the mouse, and in a window (any layout) you can reach the window and the desktop */
+			const SDL_WindowFlags wf = win ? SDL_GetWindowFlags(win) : 0;
+			const int beside = window_raw_look() && !pstv && strcmp(mode, "pad") && mouse_moved_us && now_us() - mouse_moved_us < 3000000;
+			const int in_play = !window_game_world_active || window_game_world_active() || (!window_pc_layout() && (wf & SDL_WINDOW_FULLSCREEN));
+			int want = (on || beside) && settings_int("mouse_look", 1) && !input_captured && (wf & SDL_WINDOW_INPUT_FOCUS) && in_play && !(SDL_GetModState() & SDL_KMOD_ALT);
 			/* SDL's own state, not just ours: the system can drop the capture behind our back (a focus change as
 			 * the window opens, say) and rel_on then claimed a capture that wasn't there -- the pointer showed,
 			 * left the window and stopped tracking at its edge. Re-applied whenever the two disagree. */
@@ -2034,7 +2101,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			}
 			was_open = open;
 		}
-		if (overlay_wants_quit()) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); host_summary("window closed"); gfx_gpu_quit(); _exit(0); }
+		if (overlay_wants_quit()) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); mode_trial_end(); host_summary("window closed"); gfx_gpu_quit(); _exit(0); }
 		if (overlay_wants_capture()) { extern void gfxcap_request(void); gfxcap_request(); fprintf(stderr, "capture requested (overlay)\n"); }
 
 
@@ -2198,6 +2265,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 		frame_fence[frame_fi] = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd); frame_fi = (frame_fi + 1) % 3;   /* vsync via the swapchain paces this loop; the fence is for the poll above, frames_in_flight on */
 		if (wlock) gfx_lock_leave();
 		uint64_t t_blit3 = now_us();
+		if (got_swap && swap) mode_trial_present(ww, wh);
 		if (self_paced) limiter_note(t_submit, (t_blit2 - t_held) + (t_blit3 - t_submit), t_blit3);
 		{	/* each newly shown GPU frame: the flip -> submit time, plus the compositor and scan-out estimate,
 			 * into the automatic A/V sync's picture term (av_video_ms); RECOMP_LATENCY_LOG=1 prints the

@@ -1,0 +1,18 @@
+# Issue 32: a start after a switch to Borderless that never showed a picture (window_mode_trial left at 1): it opens in a window and says so.
+# Run (test build): ROUTE_EXE=<worktree>/build/<out>/guest/game_host.exe python dev/psnova/route.py run issue32-borderless
+description = "issue 32: the start after a switch that hung"
+fixture = "empty-2026-11-26"
+end = 700
+shots = [300, 690]
+gfx = "gpu"
+clock = "real"
+
+[settings]
+frame_rate = 60
+fullscreen = 1
+window_mode = 1
+window_mode_trial = 1
+
+[env]
+SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = "1"
+RECOMP_BORDERLESS_OVERSCAN = "1"

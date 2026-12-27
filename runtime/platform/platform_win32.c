@@ -215,3 +215,10 @@ void plat_random(void *buf, size_t n) {   /* the system's own generator (bcrypt.
 	LARGE_INTEGER t; QueryPerformanceCounter(&t);
 	for (size_t i = 0; i < n; i++) ((unsigned char *)buf)[i] = (unsigned char)(t.QuadPart >> (i % 56)) ^ (unsigned char)(GetTickCount() >> (i % 24));
 }
+int plat_window_overscan(void *hwnd) {
+	MONITORINFO m; RECT r; m.cbSize = sizeof m;
+	if (!hwnd || !GetMonitorInfoA(MonitorFromWindow((HWND)hwnd, MONITOR_DEFAULTTONEAREST), &m)) return 0;
+	if (GetWindowRect((HWND)hwnd, &r) && r.left == m.rcMonitor.left && r.top == m.rcMonitor.top && r.right == m.rcMonitor.right && r.bottom == m.rcMonitor.bottom + 1) return 1;
+	return SetWindowPos((HWND)hwnd, 0, m.rcMonitor.left, m.rcMonitor.top, m.rcMonitor.right - m.rcMonitor.left, m.rcMonitor.bottom - m.rcMonitor.top + 1,
+	                    SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE) != 0;
+}

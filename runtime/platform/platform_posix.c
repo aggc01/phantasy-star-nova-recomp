@@ -106,3 +106,4 @@ void plat_random(void *buf, size_t n) {
 	if (f) fclose(f);
 	for (size_t i = got; i < n; i++) ((unsigned char *)buf)[i] = (unsigned char)(rand() ^ (time(0) >> (i % 24)));   /* (no urandom: weaker, still varied) */
 }
+int plat_window_overscan(void *hwnd) { (void)hwnd; return 0; }

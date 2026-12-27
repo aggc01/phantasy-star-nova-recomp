@@ -177,12 +177,12 @@ inline bool choice(const char *const *labels, int n, int *v) {
 	const float width = ImGui::GetContentRegionAvail().x, h = ImGui::GetFrameHeight();
 	ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + width, a.y + h);
 	ImGui::PushID(labels[0]);
-	const bool clicked = ImGui::InvisibleButton("##choice", ImVec2(width, h));
+	const bool clicked = ImGui::InvisibleButton("##choice", ImVec2(width, h), ImGuiButtonFlags_EnableNav);   /* (or the pad and the arrows pass over it: issue 32) */
 	const ImGuiID bid = ImGui::GetItemID();
 	ImGui::PopID();
 	const bool hov = ImGui::IsItemHovered();
 	int nv = *v < 0 ? 0 : *v >= n ? n - 1 : *v, d = lr_step(bid);
-	if (clicked) d = ImGui::GetIO().MousePos.x < a.x + width / 3 ? -1 : 1;
+	if (clicked) d = GImGui->NavActivateId != bid && ImGui::GetIO().MousePos.x < a.x + width / 3 ? -1 : 1;   /* (pressed with a pad or Enter: on, wherever the mouse is) */
 	if (d) { int t = nv + d; if (clicked && t >= n) t = 0; if (clicked && t < 0) t = n - 1; nv = t < 0 ? 0 : t >= n ? n - 1 : t; }
 	ImDrawList *dl = w->DrawList; const float s = h * 0.36f;
 	const ImU32 ac = col(ImGui::IsItemFocused() && GImGui->NavCursorVisible ? L().select : hov ? L().subtitle : L().rim_lit);
@@ -212,6 +212,9 @@ inline bool slider(const char *label, float *v, float lo, float hi, const char *
 	ImGui::SetNextItemWidth(bar_w > 20 ? bar_w : avail);
 	bool ch = ImGui::SliderFloat(label, v, lo, hi, "", fl | ImGuiSliderFlags_NoInput);
 	ImGui::PopStyleColor(6);
+	/* A or Enter would put ImGui's slider in an edit mode of its own, which held every other control -- the mouse's too -- until
+	 * A was pressed again (issue 32). Left / Right already step it: nothing to enter */
+	if (ImGui::IsItemActive() && GImGui->ActiveIdSource != ImGuiInputSource_Mouse) ImGui::ClearActiveID();
 	const bool hov = ImGui::IsItemHovered() || ImGui::IsItemActive();
 	const int d = ImGui::IsItemActive() ? 0 : lr_step(ImGui::GetItemID());
 	if (d) {

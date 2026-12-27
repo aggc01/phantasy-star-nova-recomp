@@ -54,9 +54,15 @@
  *   adhoc_addr    net.c       "ip" or "ip/prefix": this copy's address in Vita3K's ad hoc (RECOMP_ADHOC_ADDR wins; empty:
  *                             the one this machine sends from)
  *   party_code    net.c       text (default empty): an ad hoc game's group online, met only by copies with the same code
- *                             (empty: every copy online; RECOMP_PARTY_CODE wins; read when the game joins its group)
+ *                             (empty: every copy online; capitals and spaces don't count; RECOMP_PARTY_CODE wins; read each
+ *                             time the game joins its group)
+ *   online_peers  discovery.c "host" or "host:port", more with commas between: copies to say hello to by address, a friend's in
+ *                             a VPN or behind a forwarded port (RECOMP_ONLINE_PEERS wins; read each time a group is joined)
+ *   online_upnp   upnp.c      0 | 1 (default 0)         ask the router to forward the overlay's port (RECOMP_ONLINE_UPNP wins)
  *   fullscreen    window.c    0 | 1                     also kept when the window's own button (or the OS) changes it
  *   window_mode   window.c    0 windowed | 1 borderless | 2 exclusive (default 1 when fullscreen): the Display page's Window mode
+ *   window_mode_trial window.c  1 from a change to borderless or exclusive until pictures have shown in it for two seconds. Still
+ *                             there at a start: the last change hung or crashed the game, and it opens in a window
  *   display_index window.c    0.. (SDL_GetDisplays' order)   the monitor the window opens on (the Display page's Monitor)
  *   menu_size     overlay.cpp 0.85 | 1 | 1.2 (default 1)   the overlay's scale on top of the window's (Small, Automatic, Large)
  *   focus_pause   overlay.cpp 0 | 1 (default 0)     the game paused while another window has the focus

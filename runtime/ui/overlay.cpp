@@ -317,10 +317,32 @@ void overlay_process_event(const SDL_Event *event) {
 }
 
 /* The window owns this handle and clears it before closing the device. */
+static SDL_Gamepad *g_pad;
 void overlay_set_gamepad(SDL_Gamepad *pad) {
+	g_pad = pad;
 	if (!g_ctx || !g_has_window) return;
 	ImGui::SetCurrentContext(g_ctx);
 	ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, pad ? &pad : nullptr, pad ? 1 : 0);
+}
+
+/* the left stick moves the mark as the D-pad does: ImGui itself scrolls the page with it and leaves the mark where it was
+ * (issue 32). After its backend has read the controller: the stick's direction goes in as the D-pad's */
+static void stick_as_dpad(void) {
+	static const ImGuiKey dpad[4] = {ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown},
+		stick[4] = {ImGuiKey_GamepadLStickLeft, ImGuiKey_GamepadLStickRight, ImGuiKey_GamepadLStickUp, ImGuiKey_GamepadLStickDown};
+	static const SDL_GamepadButton button[4] = {SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN};
+	ImVector<ImGuiInputEvent> &q = GImGui->InputEventsQueue;
+	for (int i = q.Size - 1; i >= 0; i--) {
+		bool ours = false; for (int k = 0; k < 4; k++) ours |= q[i].Type == ImGuiInputEventType_Key && (q[i].Key.Key == dpad[k] || q[i].Key.Key == stick[k]);
+		if (ours) q.erase(&q[i]);
+	}
+	bool on[4] = {};
+	if (g_pad) {
+		const int x = SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTX), y = SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTY), ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+		if (ax > 16000 || ay > 16000) on[ax > ay ? (x < 0 ? 0 : 1) : (y < 0 ? 2 : 3)] = true;
+		for (int k = 0; k < 4; k++) on[k] |= SDL_GetGamepadButton(g_pad, button[k]);
+	}
+	for (int k = 0; k < 4; k++) ImGui::GetIO().AddKeyEvent(dpad[k], on[k]);
 }
 
 /* ---- the settings both the full menu's pages and the menu bar's menus edit: read once from settings.c
@@ -410,7 +432,7 @@ static void slider_row(const char *id, float *v, float lo, float hi, const char 
 }
 static void page_display(void) {
 	if (!gl::rows_begin("display")) return;
-	gl::row("Window mode", "Windowed: a window you can move and size. Borderless: fills the screen, switches at once and keeps other windows a click away. Fullscreen: takes the screen over at the desktop's resolution.");
+	gl::row("Window mode", "Windowed: a window you can move and size. Borderless: fills the screen, switches at once and keeps other windows a click away. Fullscreen: takes the screen over at the desktop's resolution; some screens go black for a few seconds as they switch.");
 	{ static const char *const names[3] = {"Windowed##wm", "Borderless##wm", "Fullscreen##wm"}; int v = window_get_mode(); if (gl::choice(names, 3, &v)) window_set_mode(v); }
 	{	const int n = window_display_count();
 		gl::row("Monitor", n > 1 ? "The screen the game is on, and opens on next time." : "The screen the game is on (one connected).");
@@ -494,7 +516,7 @@ static void page_graphics(void) {
 			if (p) ImGui::SameLine(0, gap);
 			ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + w, a.y + h);
 			ImGui::PushID(p);
-			const bool clicked = ImGui::InvisibleButton("##preset", ImVec2(w, h)) && id >= 0;
+			const bool clicked = ImGui::InvisibleButton("##preset", ImVec2(w, h), ImGuiButtonFlags_EnableNav) && id >= 0;
 			const bool foc = ImGui::IsItemFocused() && GImGui->NavCursorVisible, hov = ImGui::IsItemHovered();
 			ImGui::PopID();
 			gl::frame(dl, a, b, gl::col(on ? gl::L().select_fill : hov ? gl::L().box : gl::L().fill), h * 0.2f, on || foc ? gl::col(gl::L().select) : 0);
@@ -724,13 +746,19 @@ static void page_game(void) {
 			char a[160], b[160], c2[160];
 			if (!st.started) { snprintf(a, sizeof a, "Starts when the game goes online"); b[0] = c2[0] = 0; }
 			else {
-				if (st.linked) snprintf(a, sizeof a, "Linked with %d other %s", st.linked, st.linked == 1 ? "copy" : "copies"); else snprintf(a, sizeof a, "Looking for other players");
+				if (st.linked) snprintf(a, sizeof a, "Linked with %d other %s", st.linked, st.linked == 1 ? "copy" : "copies");
+				else if (st.silent) snprintf(a, sizeof a, "Found %d other %s, no answer yet", st.silent, st.silent == 1 ? "player" : "players");
+				else snprintf(a, sizeof a, "Looking for other players");
 				snprintf(b, sizeof b, "%d %s open%s", st.rooms_heard + st.rooms_mine, st.rooms_heard + st.rooms_mine == 1 ? "room" : "rooms", st.rooms_mine ? " (yours among them)" : "");
 				if (!st.port) snprintf(c2, sizeof c2, "Your network only (online_overlay is off)");
 				else if (st.pub[0]) snprintf(c2, sizeof c2, "On the internet as %s (%d DHT nodes)", st.pub, st.dht_nodes);
 				else snprintf(c2, sizeof c2, st.dht_nodes ? "Reaching the internet (%d DHT nodes)" : "Reaching the internet", st.dht_nodes);
 			}
-			gl::row("Online now", st.clash ? "Another player in this game has your online name: you get two digits after it from the next start." : nullptr);
+			const char *why = nullptr;   /* what stands in the way, and what helps */
+			if (st.clash) why = "Another player in this game has your online name: you get two digits after it from the next start.";
+			else if (st.started && !st.linked && st.nat == 2) why = "Your internet provider or router gives each connection another port, so others can't reach you directly. It works when your friend's port is open (Open a port, below, on their PC), or when you both join one VPN and type Friend's address.";
+			else if (st.started && !st.linked && st.silent) why = "Someone in your group is listed, but nothing comes back. They may have just quit, or their network keeps you out: turn on Open a port, below, on both PCs, or type Friend's address.";
+			gl::row("Online now", why);
 			ImGui::TextUnformatted(a); if (b[0]) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextUnformatted(b); ImGui::TextUnformatted(c2); ImGui::PopStyleColor(); }
 		}
 		static char oid[32], srv[128]; static int loaded;
@@ -743,15 +771,27 @@ static void page_game(void) {
 			if (ImGui::IsItemDeactivatedAfterEdit() && ok) { settings_set_str("online_id", oid); settings_save(); }
 			if (!ok) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextUnformatted("Not saved: letters, digits, '-' or '_' only"); ImGui::PopStyleColor(); }
 		}
+		if (net_online()) {
+			gl::row("Open a port", "Asks your router (UPnP) to let other players in while the game runs, and closes the port when you quit. It helps when a friend can't reach you. Some routers and most mobile internet can't do it.");
+			bool up = settings_int("online_upnp", 0) != 0; if (gl::toggle("upnp", &up)) { settings_set_int("online_upnp", up ? 1 : 0); settings_save(); }
+			OnlineStatus us; online_status(&us);
+			const char *u = !up ? nullptr : us.upnp == 2 ? "Open" : us.upnp == 1 ? "Asking the router" : us.upnp < 0 ? "The router didn't open one" : "Asked for when you next go online";
+			if (u) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextUnformatted(u); ImGui::PopStyleColor(); }
+		}
 		if (game_option("adhoc")) {   /* (a game whose multiplayer is ad hoc: net.c's party code) */
 			static char pc[33]; static int pc_loaded;
 			if (!pc_loaded) { pc_loaded = 1; settings_str("party_code", "", pc, sizeof pc); }
 			gl::row("Play with", "Project Nativ players: other copies of this game on your network and online (the party code below). Vita3K: copies of this game in the Vita3K emulator on your network (and copies here set the same way). Applies the next time the game starts.");
 			{ static const char *const names[2] = {"Project Nativ##aw", "Vita3K##aw"}; char aw[16]; settings_str("adhoc_with", "", aw, sizeof aw);
 			  int v = !strcasecmp(aw, "vita3k"); if (gl::choice(names, 2, &v)) { settings_set_str("adhoc_with", v ? "vita3k" : ""); settings_save(); } }
-			gl::row("Party code", "Empty: you meet every player online in this game, and the game lists all their parties. A code: you meet only the players who type the same code (your friends). Applies when you next go to the multiplayer counter.");
+			gl::row("Party code", "Empty: you meet every player online in this game, and the game lists all their parties. A code: you meet only the players who type the same code (your friends); capitals and spaces don't matter. Applies when you next go to the multiplayer counter.");
 			ImGui::SetNextItemWidth(-FLT_MIN); ImGui::InputText("##pcode", pc, sizeof pc);
 			if (ImGui::IsItemDeactivatedAfterEdit()) { settings_set_str("party_code", pc); settings_save(); }
+			static char fa[128]; static int fa_loaded;
+			if (!fa_loaded) { fa_loaded = 1; settings_str("online_peers", "", fa, sizeof fa); }
+			gl::row("Friend's address", "Only when you don't find each other. The address your friend's PC has in a VPN you both joined (Tailscale, ZeroTier, Radmin), or their internet address when their port is open. The party code must match too. Applies when you next go to the multiplayer counter.");
+			ImGui::SetNextItemWidth(-FLT_MIN); ImGui::InputText("##paddr", fa, sizeof fa);
+			if (ImGui::IsItemDeactivatedAfterEdit()) { settings_set_str("online_peers", fa); settings_save(); }
 		}
 		if (game_option("private_server")) {   /* (a game whose online needs its makers' servers) */
 			gl::row("Private server", "The community server that stands in for the game's own (host, or host:port). Empty: the game's own, long offline.");
@@ -1164,13 +1204,25 @@ static void build_ui(void) {
 	}
 
 	/* L1 / R1 (or Ctrl+Tab, Ctrl+Shift+Tab) step the sections from anywhere; the new page's first row takes the focus */
-	static bool focus_page;
+	static bool focus_page; static ImGuiID page_id; static int show_mark;   /* show_mark: frames the mark is made to show in (the focus alone shows none) */
+	/* a mouse click takes over from the pad or the keys: what they had hold of is let go (a name being typed is not) */
+	if ((ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1)) && GImGui->ActiveId && GImGui->ActiveIdSource != ImGuiInputSource_Mouse && GImGui->ActiveId != GImGui->InputTextState.ID) ImGui::ClearActiveID();
+	/* the first press of the D-pad, the stick or an arrow, with nothing on the page marked yet: the page's first row (issue 32:
+	 * ImGui's own first pick was a place where no mark showed) */
+	if (!GImGui->NavCursorVisible && !(GImGui->NavId && GImGui->NavWindow && GImGui->NavWindow->ID == page_id) && g_bk_ask < 0 && !ImGui::IsAnyItemActive()) {
+		static const ImGuiKey dirs[] = {ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickUp, ImGuiKey_GamepadLStickDown,
+			ImGuiKey_GamepadLStickLeft, ImGuiKey_GamepadLStickRight, ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_LeftArrow, ImGuiKey_RightArrow};
+		for (ImGuiKey k : dirs) if (ImGui::IsKeyPressed(k, false)) { focus_page = true; show_mark = 3; }
+	}
 	if (!ImGui::IsAnyItemActive()) {
 		const bool ctrl = io.KeyCtrl, shift = io.KeyShift; int step = 0;
 		if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || (ctrl && shift && ImGui::IsKeyPressed(ImGuiKey_Tab, false))) step = -1;
 		if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || (ctrl && !shift && ImGui::IsKeyPressed(ImGuiKey_Tab, false))) step = 1;
-		if (step && g_bk_ask < 0) { g_section = (g_section + step + TAB_N) % TAB_N; focus_page = true; }   /* (not under the Saves page's confirmation: it would stay in ImGui's popup stack) */
+		if (step && g_bk_ask < 0) { g_section = (g_section + step + TAB_N) % TAB_N; focus_page = true; show_mark = 3; }   /* (not under the Saves page's confirmation: it would stay in ImGui's popup stack) */
 	}
+	/* B goes back to the game, as the strip says (a dialog's B is its own) */
+	if (window_gamepad_connected() && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && g_bk_ask < 0 && !g_imp_ask && g_rebind < 0 && g_pc_rebind < 0) overlay_close();
+	if (show_mark > 0) { show_mark--; ImGui::SetNavCursorVisible(true); }
 	static int shown_section = -1; if (shown_section != g_section) { shown_section = g_section; gl::desc_shown().any = false; }
 
 	const float strip_h = ImGui::GetFrameHeight() + 10 * s, top = tab_h + 12 * s, bottom = H - strip_h - 8 * s;
@@ -1185,14 +1237,14 @@ static void build_ui(void) {
 	const float row_h = ImGui::GetFrameHeight() + 4 * s;
 	ImGui::SetCursorScreenPos(ImVec2(m, top + (compact ? 0 : pill_h)));
 	const float nav_h = compact ? row_h * 2 + 4 * s : bottom - top - pill_h;
-	ImGui::BeginChild("nav", ImVec2(nav_w, nav_h), 0, ImGuiWindowFlags_NoBackground);
+	ImGui::BeginChild("nav", ImVec2(nav_w, nav_h), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);   /* (flattened: the pad and the arrows go between the sections, the page and the strip) */
 	{	ImDrawList *nl = ImGui::GetWindowDrawList();
 		const int per = compact ? (TAB_N + 1) / 2 : 1; const float cw = compact ? (nav_w - (per - 1) * 4 * s) / per : nav_w;
 		for (int i = 0; i < TAB_N; i++) {
 			if (compact && i % per) ImGui::SameLine(0, 4 * s);
 			ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + cw, a.y + row_h);
 			ImGui::PushID(i);
-			if (ImGui::InvisibleButton("##sec", ImVec2(cw, row_h))) { g_section = i; }
+			if (ImGui::InvisibleButton("##sec", ImVec2(cw, row_h), ImGuiButtonFlags_EnableNav)) { g_section = i; if (GImGui->NavActivateId == ImGui::GetItemID()) focus_page = true; }   /* (with a pad: on into its page) */
 			const bool on = g_section == i, hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && GImGui->NavCursorVisible;
 			ImGui::PopID();
 			gl::frame(nl, a, b, gl::col(on ? L.band_b : hov ? L.box : L.fill), 0);
@@ -1210,7 +1262,8 @@ static void build_ui(void) {
 	ImGui::SetCursorScreenPos(ImVec2(px, py));
 	gl::pill(2, g_tab_names[g_section], pw);
 	ImGui::SetCursorScreenPos(ImVec2(px, py + pill_h));
-	ImGui::BeginChild(g_tab_names[g_section], ImVec2(pw, bottom - py - pill_h), 0, ImGuiWindowFlags_NoBackground);
+	ImGui::BeginChild(g_tab_names[g_section], ImVec2(pw, bottom - py - pill_h), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+	page_id = ImGui::GetCurrentWindow()->ID;
 	if (focus_page) { if (g_section != TAB_SAVES) ImGui::SetKeyboardFocusHere(); focus_page = false; }   /* (the page's first control; not on Saves, whose first is the name field: focused it starts text editing, which holds L1/R1) */
 	static void (*const pages[TAB_N])(void) = {page_display, page_graphics, page_controls, page_audio, page_game, page_saves, page_performance, page_help};
 	pages[g_section]();
@@ -2103,7 +2156,7 @@ static void render_frame(SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, uint
 	if (g_open) io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
 	ImGui_ImplSDLGPU3_NewFrame();
 	if (have_window) {
-		ImGui_ImplSDL3_NewFrame();
+		ImGui_ImplSDL3_NewFrame(); stick_as_dpad();
 	} else {
 		io.DisplaySize = ImVec2((float)w, (float)h);
 		io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);

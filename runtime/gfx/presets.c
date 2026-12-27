@@ -120,6 +120,19 @@ static int integrated_name(const char *name) {   /* GPUs that share the system's
 	if (strstr(s, "intel")) return !(strstr(s, "arc(tm) a") || strstr(s, "arc a") || strstr(s, "arc(tm) b") || strstr(s, "arc b"));   /* (Arc A/B cards are discrete; "Arc Graphics" is a laptop's) */
 	return 0;
 }
+/* desktop and laptop cards of about 2018 and before, and the small ones since: 4x can be over their time for a frame, and the
+ * pick only comes after some minutes, from play (issue 32, an RX 580). They start at Medium too; a card that has the time goes
+ * up from there */
+static int older_name(const char *name) {
+	char s[256]; size_t n = 0; for (; name[n] && n < sizeof s - 1; n++) s[n] = (char)tolower((unsigned char)name[n]); s[n] = 0;
+	static const char *const old[] = {"radeon hd", "radeon r5", "radeon r7", "radeon r9", "radeon(tm) r5", "radeon(tm) r7", "radeon(tm) r9", "radeon (tm) r5", "radeon (tm) r7", "radeon (tm) r9", "radeon pro", "rx vega", "rx 6300", "rx 6400", "rx 6500",
+		"geforce mx", "geforce gt ", "quadro", 0};
+	for (int i = 0; old[i]; i++) if (strstr(s, old[i])) return 1;
+	const char *q = strstr(s, "rx "); int m = q ? atoi(q + 3) : 0;
+	if (m >= 400 && m < 600) return 1;   /* (RX 460-590) */
+	q = strstr(s, "gtx "); m = q ? atoi(q + 4) : 0;
+	return m >= 400 && m <= 1660 && m != 1080;   /* (GTX 400-1070, 1630-1660) */
+}
 static int auto_env(void) { const char *e = getenv("RECOMP_PRESET_AUTO"); return e && *e ? *e != '0' : -1; }   /* 1 forced, 0 off, -1 the settings decide */
 
 void gfx_preset_autopick_start(void) {
@@ -136,7 +149,7 @@ void gfx_preset_autopick_start(void) {
 	SDL_GPUDevice *d = (SDL_GPUDevice *)window_gpu_device();
 	const char *name = d ? SDL_GetStringProperty(SDL_GetGPUDeviceProperties(d), SDL_PROP_GPU_DEVICE_NAME_STRING, "") : "";
 	if (!pending) {
-		ap_preset = integrated_name(name ? name : "") ? GFX_PRESET_MEDIUM : GFX_PRESET_HIGH;
+		ap_preset = name && (integrated_name(name) || older_name(name)) ? GFX_PRESET_MEDIUM : GFX_PRESET_HIGH;
 		write_preset(ap_preset, 0, 1);
 		settings_set_own("graphics_autopick", "pending"); settings_save();
 	} else ap_preset = preset_at(settings_int("render_scale", 1));   /* (from the stored settings: the live scale is still the backend's 1 here, read just after) */
