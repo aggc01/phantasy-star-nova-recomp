@@ -30,6 +30,7 @@ New in 0.3.6 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-
 - F10 works fully with a controller.
 - Fixed with the PC keys: standing still while attacking, and an aim camera that lagged behind the mouse.
 - Fixed: a window mode that shows no picture no longer comes back at the next start.
+- Every crew member has an English name, so the passwords at the Cold Sleep Counter show who you woke.
 
 New in 0.3.5 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.3.5)):
 

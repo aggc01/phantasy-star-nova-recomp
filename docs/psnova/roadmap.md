@@ -12,6 +12,7 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - F10 with a controller: every row can be reached.
 - PC keys: you can move while you attack, and the aim camera keeps up with the mouse ([controls.md](controls.md)).
 - Older graphics cards start at the Medium preset.
+- Every crew member has an English name. A password at the Cold Sleep Counter gave the right one, with a name in Japanese.
 
 ## New in 0.3.5 Beta
 

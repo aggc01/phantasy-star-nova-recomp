@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "version": "0.3.6 Beta",
-  "date": "2026-12-27",
+  "date": "2026-12-28",
   "items": [
     {
       "title": "A loading screen that never ended",
@@ -18,6 +18,12 @@
       "text": "The D-pad and the left stick reach every row, LB and RB change the section, and B closes the menu. The mouse takes over as soon as you move it."
     },
     {
+      "title": "Crew members with English names",
+      "picture": "02-crew.jpg",
+      "crop": [40, 178, 1560, 827],
+      "text": "Most crew members still had a Japanese name, so a password at the Cold Sleep Counter gave you the right one and it looked like somebody random. All of them have an English name now, also those you already have."
+    },
+    {
       "title": "Moving and aiming with the PC keys",
       "text": "Your character no longer stands still while you hold an attack, and the camera over the shoulder keeps up with fast mouse moves."
     }
@@ -26,6 +32,7 @@
     "If a window mode shows no picture, the next start opens in a window and says so. Before, the game could hang at every start.",
     "Borderless on AMD cards: a way around the black picture on a 4K screen. Tell us if it works on yours.",
     "In a window, the mouse pointer is free until you play or turn the camera with the mouse.",
-    "Older graphics cards start at the Medium preset before the game measures them."
+    "Older graphics cards start at the Medium preset before the game measures them.",
+    "Online names start with nva_ now, not ntv_."
   ]
 }
