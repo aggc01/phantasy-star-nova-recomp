@@ -10,7 +10,7 @@ This writes copies with the English names (from the sheet's name messages, group
 ASCII, still Shift-JIS encoded, for the language overlay archives. Arabic mode gets the English names too (the game's
 table path cannot draw Arabic letters).
 usage: python make_name_tables.py <sheet.tsv> <out dir>   -> <out>/uireferenceparameter.csv, <out>/NpcBaseParameter.csv"""
-import csv, os, sys
+import csv, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'pipeline', 'cri'))
@@ -27,6 +27,8 @@ def main():
     sheet, out = sys.argv[1], sys.argv[2]
     os.makedirs(out, exist_ok=True)
     names = dict(EXTRA)
+    with open(os.path.join(ROOT, 'packs', 'PCSG00351', 'english', 'text', 'names.json'), encoding='utf-8') as f:
+        names.update(json.load(f))   # (the crew of the Cold Sleep Counter too)
     for r in csv.DictReader(open(sheet, encoding='utf-8-sig'), delimiter='\t'):
         if r['id'].isdigit() and 30000 <= int(r['id']) < 40000:
             jp, en = r['Japanese (original)'].strip(), r['English (fan rePatch, to revise)'].strip()
@@ -44,7 +46,7 @@ def main():
             cells = l.split(',')
             if fix == 'ui' and cells[0].startswith('StringFix_Name') and len(cells) >= 5 and cells[4] in names:
                 cells[4] = names[cells[4]]; n += 1
-            elif fix == 'npc' and len(cells) > 27 and cells[0].startswith('key50') and cells[26] in names:
+            elif fix == 'npc' and len(cells) > 27 and cells[0].startswith('key') and cells[26] in names:
                 cells[26] = names[cells[26]]; n += 1
             lines[k] = ','.join(cells)
         data = nl.join(lines).encode('cp932')

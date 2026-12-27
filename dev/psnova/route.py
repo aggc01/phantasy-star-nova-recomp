@@ -178,7 +178,8 @@ def cmd_run(a):
     shutil.copy2(r["_path"], run / "route.toml")
     fs = run / "fs"; fs.mkdir()
     make_junction(fs / "app0", out / "fs" / "app0")
-    if (out / "fs" / "lang").is_dir(): make_junction(fs / "lang", out / "fs" / "lang")
+    lang = Path(os.environ.get("ROUTE_LANG") or out / "fs" / "lang")   # (ROUTE_LANG: language files built apart, to try them)
+    if lang.is_dir(): make_junction(fs / "lang", lang.resolve())
     # the add-ons (DLC) only for a route that says addons = true: with them the title opens all 28 archives and takes
     # longer, so the standard routes' title presses (and their numbers) stay as they were without them
     if r.get("addons") and (out / "fs" / "addcont0").is_dir(): make_junction(fs / "addcont0", out / "fs" / "addcont0")

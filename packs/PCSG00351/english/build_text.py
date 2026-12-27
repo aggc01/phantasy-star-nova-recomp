@@ -94,10 +94,12 @@ def build_messages(archives, font, fallback_font, stats=None):
 
 
 def build_name_tables(patch):
+    """the names the game reads from its tables, not from messages: the story's characters and every crew member of the
+    Cold Sleep Counter (issue 41: they kept their Japanese names, so a password's member looked like a random one)"""
     names = recipe('names')
     replacements = {}
     for filename, prefix, column in (('uireferenceparameter.csv', 'StringFix_Name', 4),
-                                     ('NpcBaseParameter.csv', 'key50', 26)):
+                                     ('NpcBaseParameter.csv', 'key', 26)):
         text = patch.read(filename).decode('cp932')
         newline = '\r\n' if '\r\n' in text else '\n'
         rows = []
