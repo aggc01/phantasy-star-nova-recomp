@@ -68,7 +68,7 @@ enum { HDR = 4 + 1 + 1 + 8 + 8, SEAL = 8 + 16, MAXPKT = 1500, MAXPEER = 64, MAXP
 static int sock = -1, port; static uint64_t self; static uint32_t vip; static char comm[12];
 static uint8_t self_pk[32];   /* this copy's static key (crypto.c) */
 static uint8_t probe_sk[32], probe_pk[32]; static uint64_t probe_made;   /* the ephemeral key of hellos to endpoints with no copy known there yet */
-static int relay_mode;   /* this is a node (servers/nativ-node): it relays between the copies linked to it, of any game */
+static int relay_mode;   /* this is a node (servers/nova-node): it relays between the copies linked to it, of any game */
 static int no_direct;    /* RECOMP_ONLINE_NO_DIRECT=1 (a test): packets that don't come from a relay are dropped, as two copies behind NATs that won't let each other through */
 static struct sockaddr_in relay_eps[8]; static int nrelay_eps;   /* the relays named (settings online_relays) */
 void ov_relay(int on) { relay_mode = on; }

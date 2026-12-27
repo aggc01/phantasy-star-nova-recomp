@@ -1,4 +1,4 @@
-/* fsr.h: AMD FSR 3.1's upscaler as Nativ's temporal anti-aliasing (fsr.c) */
+/* fsr.h: AMD FSR 3.1's upscaler as Nova Recomp's temporal anti-aliasing (fsr.c) */
 #pragma once
 #include <SDL3/SDL_gpu.h>
 #include <stdint.h>

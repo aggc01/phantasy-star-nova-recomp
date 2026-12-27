@@ -1,7 +1,8 @@
 # Third-party software
 
-Project Nativ's own code is free software under the GNU General Public License, version 2 or (at your option) any
-later version (`LICENSE`). It includes or installs the software below, and parts of it are ported from the projects
+Phantasy Star Nova Recomp's own code is free software under the GNU General Public License, version 2 or (at your
+option) any later version (`LICENSE`). Its engine began as [Project Nativ](https://github.com/TheLostPantheon/nativ) by
+TheLostPantheon, under the same licence. It includes or installs the software below, and parts of it are ported from the projects
 listed under "Ported from". Each keeps its own licence, whose text travels with it.
 
 ## In this repository
@@ -20,9 +21,9 @@ listed under "Ported from". Each keeps its own licence, whose text travels with 
 
 ## Ported from
 
-Written for Nativ in Python after these projects' code, which they credit in their headers.
+Written in Python after these projects' code, which they credit in their headers.
 
-| Nativ | Ported from | Licence |
+| Here | Ported from | Licence |
 |---|---|---|
 | `decrypt/vitadecrypt/` `keys.py`, `sce_self.py`, `pkg.py`, `pup.py`, `sfo.py` | [Vita3K](https://github.com/Vita3K/Vita3K)'s `packages/` | GPL 2.0 or later |
 | the key values and SELF/PUP handling Vita3K credits | [TeamMolecule's sceutils](https://github.com/TeamMolecule/sceutils) | MIT |
@@ -30,11 +31,11 @@ Written for Nativ in Python after these projects' code, which they credit in the
 | `decrypt/vitadecrypt/pfs.py` | [psvpfstools](https://github.com/motoharu-gosuto/psvpfstools) and Vita3K's [psvpfsparser](https://github.com/Vita3K/psvpfsparser) | none published |
 | `decrypt/nidmap.tsv` (function names by NID) | [VitaSDK's NID database](https://github.com/vitasdk/vita-headers) | MIT |
 
-## Installed with Nativ
+## Installed with it
 
 The install scripts (`dev/macos-install.sh`, `dev/linux-install.sh`, `dev/windows-install.sh`) add these, so a
 player's machine needs nothing else. Each sits in the install with its licence (on a Mac the install is inside the app:
-`Project Nativ.app/Contents/Resources/`).
+`Phantasy Star Nova Recomp.app/Contents/Resources/`).
 
 | Software | Version | Licence | Where in an install |
 |---|---|---|---|
@@ -49,5 +50,5 @@ player's machine needs nothing else. Each sits in the install with its licence (
 | [Capstone](https://www.capstone-engine.org) | 5.0.9 | BSD 3-clause | `python/`, installed by pip with its licence |
 | [PyCryptodome](https://www.pycryptodome.org) | 3.24.0 | BSD 2-clause, parts public domain | `python/`, installed by pip with its licence |
 
-Nativ links FFmpeg's libraries into each game on your own machine, from these unmodified builds. On macOS,
-Apple's Command Line Tools (the compiler and SDK) come from Apple and are not part of Nativ.
+The build links FFmpeg's libraries into each game on your own machine, from these unmodified builds. On macOS,
+Apple's Command Line Tools (the compiler and SDK) come from Apple and are not part of it.

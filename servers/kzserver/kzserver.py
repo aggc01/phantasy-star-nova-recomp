@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """kzserver: a stand-in for Killzone: Mercenary's game server (kzv.online.scee.com, shut down by Sony) -- enough of it for
-Project Nativ's port to play Botzone locally, written from what the game's own client sends and parses (eboot 0x815a5xxx:
+Phantasy Star Nova Recomp's port to play Botzone locally, written from what the game's own client sends and parses (eboot 0x815a5xxx:
 the request builders and the SAX handlers that read the replies). Nothing here comes from Sony's server or anyone
 else's revival server.
 

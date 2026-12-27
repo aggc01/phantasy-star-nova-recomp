@@ -64,5 +64,5 @@ is enough), and go to the counter again. Everything between you goes through the
 ## Vita3K
 
 **F10 → Game → Play with: Vita3K** is meant for playing with someone who runs the game in the Vita3K emulator on your
-network. It hasn't been confirmed with Vita3K yet. Set it back to Project Nativ to play with other copies of the recomp.
+network. It hasn't been confirmed with Vita3K yet. Set it back to **Nova Recomp** to play with other copies of the recomp.
 Playing with a real Vita doesn't work.

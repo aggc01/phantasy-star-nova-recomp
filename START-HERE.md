@@ -1,7 +1,7 @@
 # Phantasy Star Nova Recomp: start here
 
 This repository turns the PS Vita game **Phantasy Star Nova** (PCSG00351, Japan, update 1.05) into a native Windows
-program. It is a fork of [Project Nativ](https://github.com/TheLostPantheon/nativ).
+program.
 
 - **Set up, build and play:** [README.md](README.md).
 - **The state of the recomp:** [docs/psnova/README.md](docs/psnova/README.md): what works, what is open, how to build,

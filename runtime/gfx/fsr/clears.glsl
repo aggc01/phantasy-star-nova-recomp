@@ -1,4 +1,4 @@
-// Nativ: FSR's per-frame clears in one pass (fsr.c): SPD's six mips to 0 (it reads pixels it never wrote otherwise),
+// Nova Recomp: FSR's per-frame clears in one pass (fsr.c): SPD's six mips to 0 (it reads pixels it never wrote otherwise),
 // the reconstructed previous depth to "far", SPD's counter to 0 -- were six render passes and two fills
 #version 450
 layout (local_size_x = 64, local_size_y = 1, local_size_z = 1) in;

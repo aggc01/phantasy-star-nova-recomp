@@ -1,6 +1,6 @@
 #!/bin/bash
 # build.sh: FSR 3.1's passes (passes/*.glsl, from passes.py) and clears.glsl compiled to SPIR-V with glslangValidator, every permutation
-# Nativ uses, into ../fsr_shaders.h -- run it after changing the passes or ffx_fsr3upscaler_callbacks_nativ.h, and
+# Nova Recomp uses, into ../fsr_shaders.h -- run it after changing the passes or ffx_fsr3upscaler_callbacks_nova.h, and
 # commit the header (a player's build doesn't compile GLSL). Permutations: HDR colour input (a float main target) x
 # inverted depth (a game drawing with GREATER) x FP16 or not; the vectors at the render size (the SDK's usual case; at native AA the
 # same thing), the
@@ -29,7 +29,7 @@ COMMON="-DFFX_GPU=1 -DFFX_GLSL=1
       echo "};"
     done; done; done
   done
-  for x in clears; do   # (Nativ's own: the per-frame clears)
+  for x in clears; do   # (Nova Recomp's own: the per-frame clears)
     glslangValidator -S comp --target-env vulkan1.1 -o "$T/x.spv" "$D/$x.glsl" >"$T/log" || { cat "$T/log" >&2; exit 1; }
     echo "static const uint32_t fsr_$x[] = {"
     od -An -v -tx4 "$T/x.spv" | awk '{ for (i = 1; i <= NF; i++) printf "0x%s,", $i; printf "\n" }'

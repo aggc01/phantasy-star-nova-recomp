@@ -20,14 +20,14 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
 
-// Nativ: AMD's FSR 3.1 binding layer (FidelityFX SDK v1.1.4,
+// Nova Recomp: AMD's FSR 3.1 binding layer (FidelityFX SDK v1.1.4,
 // sdk/include/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_callbacks_glsl.h, MIT, the licence above) bound the way
-// SDL_GPU's compute pipelines expect (transformed from it once, then edited by hand where it says Nativ):
+// SDL_GPU's compute pipelines expect (transformed from it once, then edited by hand where it says Nova Recomp):
 //  - set 0: the inputs, each a sampler2D bound with a linear-clamp sampler (the SDK's texture2D + s_LinearClamp;
 //    texelFetch reads it unfiltered), then read-only storage buffers; set 1: writable images, then writable
 //    storage buffers; set 2: the constant blocks (a pass file numbers each set from 0, in that order);
 //  - the reconstructed previous nearest depth and SPD's global counter are storage buffers with buffer atomics:
-//    texture atomics need MSL 3.1 (macOS 14), Nativ runs on macOS 11;
+//    texture atomics need MSL 3.1 (macOS 14), Nova Recomp runs on macOS 11;
 //  - SPD's mips are RGBA16F, not RG16F: Metal reads a writable RG16F texture back on no GPU.
 
 #include "ffx_fsr3upscaler_resources.h"
@@ -454,12 +454,12 @@ void StoreInternalColorAndWeight(FfxInt32x2 iPxPos, FfxFloat32x4 fColorAndWeight
 #endif
 
 #if defined(FSR3UPSCALER_BIND_UAV_UPSCALED_OUTPUT)
-layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_UPSCALED_OUTPUT, rgba16f /* Nativ: its own RGBA16F image, copied into the frame */) writeonly uniform image2D  rw_upscaled_output;
+layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_UPSCALED_OUTPUT, rgba16f /* Nova Recomp: its own RGBA16F image, copied into the frame */) writeonly uniform image2D  rw_upscaled_output;
 
 void StoreUpscaledOutput(FfxInt32x2 iPxPos, FfxFloat32x3 fColor)
 {
 #if defined(FSR3UPSCALER_BIND_SRV_INPUT_COLOR)
-    /* Nativ: the game's own alpha, not 1.0 -- the input pixel under it; Killzone's composite reads its HDR
+    /* Nova Recomp: the game's own alpha, not 1.0 -- the input pixel under it; Killzone's composite reads its HDR
      * target's alpha (with 1.0 the frame went warm) */
     imageStore(rw_upscaled_output, iPxPos, FfxFloat32x4(fColor, texelFetch(r_input_color_jittered, FfxInt32x2(FfxFloat32x2(iPxPos) * DownscaleFactor()), 0).a));   /* (the render-size pixel under it) */
 #else
@@ -644,7 +644,7 @@ void StoreNewLocks(FfxInt32x2 iPxPos, FfxFloat32 newLock)
 #endif
 
 #if defined(FSR3UPSCALER_BIND_SRV_RECONSTRUCTED_PREV_NEAREST_DEPTH)
-/* Nativ: a storage buffer of one uint a pixel at the maximum render size, not an R32_UINT texture (see the top) */
+/* Nova Recomp: a storage buffer of one uint a pixel at the maximum render size, not an R32_UINT texture (see the top) */
 layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_RECONSTRUCTED_PREV_NEAREST_DEPTH, std430) readonly buffer r_rpnd_t { FfxUInt32 v[]; } r_reconstructed_previous_nearest_depth;
 
 FfxFloat32 LoadReconstructedPrevDepth(FfxInt32x2 iPxPos)
@@ -655,7 +655,7 @@ FfxFloat32 LoadReconstructedPrevDepth(FfxInt32x2 iPxPos)
 #endif
 
 #if defined(FSR3UPSCALER_BIND_UAV_RECONSTRUCTED_PREV_NEAREST_DEPTH)
-/* Nativ: buffer atomics (see the top) */
+/* Nova Recomp: buffer atomics (see the top) */
 layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_RECONSTRUCTED_PREV_NEAREST_DEPTH, std430) buffer rw_rpnd_t { FfxUInt32 v[]; } rw_reconstructed_previous_nearest_depth;
 
 FfxBoolean RpndInside(FfxInt32x2 iPx)
@@ -803,7 +803,7 @@ FfxFloat32x3 LoadPrevPostAlpha(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos)
 }
 #endif
 
-#if defined(FSR3UPSCALER_BIND_UAV_AUTOREACTIVE)   /* (Nativ: the reactive mask alone, for the generation pass that writes only it) */
+#if defined(FSR3UPSCALER_BIND_UAV_AUTOREACTIVE)   /* (Nova Recomp: the reactive mask alone, for the generation pass that writes only it) */
 layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_AUTOREACTIVE, r32f)    uniform image2D  rw_output_autoreactive;
 #endif
 
@@ -914,7 +914,7 @@ void StorePyramid(FFX_PARAMETER_IN FfxInt32x2 iPxPos, FFX_PARAMETER_IN FfxFloat3
 #endif
 
 #if defined FSR3UPSCALER_BIND_UAV_SPD_GLOBAL_ATOMIC
-/* Nativ: a one-word storage buffer (see the top) */
+/* Nova Recomp: a one-word storage buffer (see the top) */
 layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_SPD_GLOBAL_ATOMIC, std430) coherent buffer rw_spd_atomic_t { FfxUInt32 counter; } rw_spd_global_atomic;
 
 void SPD_IncreaseAtomicCounter(inout FfxUInt32 spdCounter)

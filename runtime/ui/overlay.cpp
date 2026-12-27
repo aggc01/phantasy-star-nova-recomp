@@ -737,7 +737,7 @@ static void page_game(void) {
 		if (gl::choice(names, 3, &v)) { settings_set_int("controller_layout", v); settings_save(); }
 	}
 	if (game_option("online")) {
-		gl::row("Play online", "The game's online modes with other Project Nativ players, on your network and over the internet. They see your online name and your computer's IP address, as in any peer-to-peer game. Applies the next time the game starts.");
+		gl::row("Play online", "The game's online modes with other Phantasy Star Nova Recomp players, on your network and over the internet. They see your online name and your computer's IP address, as in any peer-to-peer game. Applies the next time the game starts.");
 		if (net_online_needs()) { char t[128]; snprintf(t, sizeof t, "Needs update %s: this copy is another version, and rooms only match their own. Add the update in the launcher.", net_online_needs()); ImGui::TextWrapped("%s", t); }
 		else { bool on = settings_int("online", net_online_default()) != 0; if (gl::toggle("online", &on)) { settings_set_int("online", on ? 1 : 0); settings_save(); } }
 		if (net_online()) {   /* how it stands (status.c), every half second */
@@ -762,9 +762,9 @@ static void page_game(void) {
 			ImGui::TextUnformatted(a); if (b[0]) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextUnformatted(b); ImGui::TextUnformatted(c2); ImGui::PopStyleColor(); }
 		}
 		static char oid[32], srv[128]; static int loaded;
-		if (!loaded) { loaded = 1; settings_str("online_id", "", oid, sizeof oid); for (const char *tag : {"ntv_", "nativ_", "ativ_"}) if (!strncasecmp(oid, tag, strlen(tag))) { memmove(oid, oid + strlen(tag), strlen(oid) - strlen(tag) + 1); break; } oid[10] = 0; settings_str("private_server", "", srv, sizeof srv); }
-		gl::row("Online name", "Others see ntv_ and your name: up to 10 letters, digits, '-' or '_'. Empty: a tag of your own. Applies the next time the game starts.");
-		{	ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("ntv_"); ImGui::SameLine(0, 0);
+		if (!loaded) { loaded = 1; settings_str("online_id", "", oid, sizeof oid); for (const char *tag : {"nva_", "ntv_", "nativ_", "ativ_"}) if (!strncasecmp(oid, tag, strlen(tag))) { memmove(oid, oid + strlen(tag), strlen(oid) - strlen(tag) + 1); break; } oid[10] = 0; settings_str("private_server", "", srv, sizeof srv); }
+		gl::row("Online name", "Others see nva_ and your name: up to 10 letters, digits, '-' or '_'. Empty: a tag of your own. Applies the next time the game starts.");
+		{	ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("nva_"); ImGui::SameLine(0, 0);
 			ImGui::SetNextItemWidth(-FLT_MIN); ImGui::InputText("##oid", oid, 11);
 			int ok = 1, n = (int)strlen(oid);
 			for (int i = 0; i < n; i++) if (!isalnum((unsigned char)oid[i]) && oid[i] != '-' && oid[i] != '_') ok = 0;
@@ -781,8 +781,8 @@ static void page_game(void) {
 		if (game_option("adhoc")) {   /* (a game whose multiplayer is ad hoc: net.c's party code) */
 			static char pc[33]; static int pc_loaded;
 			if (!pc_loaded) { pc_loaded = 1; settings_str("party_code", "", pc, sizeof pc); }
-			gl::row("Play with", "Project Nativ players: other copies of this game on your network and online (the party code below). Vita3K: copies of this game in the Vita3K emulator on your network (and copies here set the same way). Applies the next time the game starts.");
-			{ static const char *const names[2] = {"Project Nativ##aw", "Vita3K##aw"}; char aw[16]; settings_str("adhoc_with", "", aw, sizeof aw);
+			gl::row("Play with", "Nova Recomp: other copies of this game on your network and online (the party code below). Vita3K: copies of this game in the Vita3K emulator on your network (and copies here set the same way). Applies the next time the game starts.");
+			{ static const char *const names[2] = {"Nova Recomp##aw", "Vita3K##aw"}; char aw[16]; settings_str("adhoc_with", "", aw, sizeof aw);
 			  int v = !strcasecmp(aw, "vita3k"); if (gl::choice(names, 2, &v)) { settings_set_str("adhoc_with", v ? "vita3k" : ""); settings_save(); } }
 			gl::row("Party code", "Empty: you meet every player online in this game, and the game lists all their parties. A code: you meet only the players who type the same code (your friends); capitals and spaces don't matter. Applies when you next go to the multiplayer counter.");
 			ImGui::SetNextItemWidth(-FLT_MIN); ImGui::InputText("##pcode", pc, sizeof pc);
@@ -961,7 +961,7 @@ static void page_help(void) {
 		ImVec2 p = ImGui::GetCursorScreenPos(); const float h = ImGui::GetFontSize() * 1.5f;
 		ImGui::Dummy(ImVec2(ui::wordmark(ImGui::GetWindowDrawList(), p, h), h));
 	}
-	ImGui::TextWrapped("Project Nativ: this PS Vita game, statically recompiled to native code, running on this computer's own CPU and GPU.");
+	ImGui::TextWrapped("Phantasy Star Nova Recomp: the PS Vita game, statically recompiled to native code, running on this computer's own CPU and GPU.");
 	const char *title = std::getenv("RECOMP_TITLE");
 	int v = SDL_GetVersion();
 	ImGui::TextDisabled("%s  ·  Dear ImGui %s  ·  SDL %d.%d.%d", title && *title ? title : "unknown title", IMGUI_VERSION, SDL_VERSIONNUM_MAJOR(v), SDL_VERSIONNUM_MINOR(v), SDL_VERSIONNUM_MICRO(v));
@@ -1185,7 +1185,7 @@ static void build_ui(void) {
 	/* the title tab, top left: "Options" over the section in small capitals; the game and PAUSED top right */
 	const char *name = std::getenv("RECOMP_GAME_NAME");
 	if (!name || !*name) name = nova_title() ? "Phantasy Star Nova" : std::getenv("RECOMP_TITLE");
-	if (!name || !*name) name = "Project Nativ";
+	if (!name || !*name) name = "Phantasy Star Nova Recomp";
 	const float tab_h = 56 * s, tab_w = fminf(W * 0.5f, 470 * s);
 	dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(tab_w, tab_h), gl::col(L.band_b, 0.95f), gl::col(L.band_b, 0.0f), gl::col(L.band_b, 0.0f), gl::col(L.band_b, 0.95f));
 	dl->AddLine(ImVec2(0, tab_h), ImVec2(tab_w, tab_h), gl::col(L.rim_lit));

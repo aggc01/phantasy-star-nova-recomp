@@ -160,7 +160,7 @@ def setup_lock():
 
 
 def stage_environment(library, engine=ENGINE):
-    prefixes = ("RECOMP_", "ATIV_", "PYTHON", "BUILD_EXTRA_ENV", "NATIV_")
+    prefixes = ("RECOMP_", "ATIV_", "PYTHON", "BUILD_EXTRA_ENV", "NOVA_")
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith(prefixes)}
     for key in ("ANALYZER", "FORCE", "TARGET", "JOBS", "CPU", "CC", "CXX", "EXTRA_ENV"):
         env.pop(key, None)

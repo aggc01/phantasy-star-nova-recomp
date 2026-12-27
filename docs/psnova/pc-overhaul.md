@@ -2,7 +2,7 @@
 
 **Credit:** the PC controls are the work of **caesarnothere**, from
 [PSNova PC Overhaul](https://github.com/caesarnothere/PSNova-PC-Overhaul) (0.1.0 beta, commit `94e0fa5`), released
-under the GNU GPL version 2. The mod credits Phantasy Star Nova Recomp and Project Nativ, which it builds on. Report
+under the GNU GPL version 2. The mod credits Phantasy Star Nova Recomp, which it builds on. Report
 problems with the controls here first: the mod's author supports only their own 0.1.0 Beta 4 install.
 
 Since 2026-12-13 its controls are part of the normal game: F10 > Controls > Keyboard layout: **PC** (the default with a

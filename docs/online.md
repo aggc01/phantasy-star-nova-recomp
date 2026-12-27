@@ -1,15 +1,16 @@
 # Online play
 
-This page comes from Nativ and describes its online code as written for Killzone: Mercenary and Unit 13. Those two
-game packs, and the online test scripts that need them, are not in this repository; they are in Nativ's.
+This page describes the engine's online code as it was first written, for Killzone: Mercenary and Unit 13. Those two
+game packs, and the online test scripts that need them, are not in this repository. Phantasy Star Nova's own co-op is in
+[multiplayer.md](psnova/multiplayer.md).
 
-The games keep their own online code. Sony's networking libraries run recompiled and unchanged, and Nativ provides the
+The games keep their own online code. Sony's networking libraries run recompiled and unchanged, and Nova Recomp provides the
 network they expect: the matchmaking servers, the address lookups and the paths between players that PSN used to
 provide. Sony's own servers are never contacted (`net_blocked` in `runtime/net/net.c`).
 
 There are two ways to play:
 
-- **Peer to peer**, the default today. Every copy of Nativ runs a small matchmaking service inside the game. The player
+- **Peer to peer**, the default today. Every copy of Nova Recomp runs a small matchmaking service inside the game. The player
   who creates a room hosts it, and the other players' copies keep it in step.
 - **A community server** that the player names (settings `matching_server`), such as one run by a revival project.
   For Killzone, the plan is for Mirage's server to become the default for public matches once its sign-in is settled,
@@ -35,7 +36,7 @@ from it.
 On Linux with ufw, allow the two ports from your LAN:
 
 ```
-sudo ufw allow from 192.168.0.0/24 to any port 36580:36581 proto udp comment 'Project Nativ online (LAN)'
+sudo ufw allow from 192.168.0.0/24 to any port 36580:36581 proto udp comment 'Phantasy Star Nova Recomp online (LAN)'
 ```
 
 Port 36580 carries LAN discovery and 36581 the links between copies. Internet play doesn't need this: there, both
@@ -59,7 +60,7 @@ Headless runs stay offline unless they ask for it (`RECOMP_ONLINE=1`, `RECOMP_ON
   once opens a path through most home routers (hole punching).
 - **UPnP** (settings `online_upnp=1`, off by default) asks the router to forward the port, which makes a copy reachable
   without punching.
-- **A relay** (`servers/nativ-node`) handles routers that won't let either side in; see below.
+- **A relay** (`servers/nova-node`) handles routers that won't let either side in; see below.
 
 Some routers don't route traffic aimed at their own public address back inside the network; ours, a TP-Link, doesn't.
 Two copies at home then link over the LAN instead of through the internet.
@@ -100,7 +101,7 @@ account ID keeps it, but that's a convention between honest copies, not a guaran
 
 ## The relay
 
-`servers/nativ-node` is a headless member of the overlay, with its own key and no game, for players whose routers
+`servers/nova-node` is a headless member of the overlay, with its own key and no game, for players whose routers
 won't let them reach each other.
 
 1. Copies link to the node like to any other copy.
@@ -114,8 +115,8 @@ As soon as a direct path works, it wins over the relay. A datagram longer than a
 relay; it's logged once.
 
 Copies find a node through settings `online_relays` (`<host>[:<port>]`, `RECOMP_ONLINE_RELAYS`) or through the DHT,
-where a node announces itself under its game. Build it with `servers/nativ-node/build.sh` and run
-`nativ-node [--port 36590] [--state DIR] [--game ID]`.
+where a node announces itself under its game. Build it with `servers/nova-node/build.sh` and run
+`nova-node [--port 36590] [--state DIR] [--game ID]`.
 
 ## Rooms and host handover
 
@@ -160,7 +161,7 @@ handover.
    - `basic_msg.c`: in-game messages between players. Killzone sends one to ask a room's owner to let it in.
    - `stun.c`: the STUN server the matchmaking library asks for its own address (RFC 3489).
    - `overlay.c`: the links between copies: virtual addresses, handshakes, keepalives, datagrams, reliable streams, and
-     the relay mode `nativ-node` runs in.
+     the relay mode `nova-node` runs in.
    - `crypto.c`: the install's key, session keys and sealing.
    - `dht.c`: the BitTorrent DHT client, used only to meet.
    - `upnp.c`: UPnP port mapping.
@@ -232,10 +233,10 @@ Useful switches: `RECOMP_ONLINE_NO_LAN=1` turns LAN discovery off, to force inte
 
 ## Known limits
 
-- **Real Vitas** also expect Sony's encrypted UDPP2P framing between peers. Nativ-to-Nativ traffic uses our own, so
+- **Real Vitas** also expect Sony's encrypted UDPP2P framing between peers. Nova-to-Nova traffic uses our own, so
   playing alongside real Vitas goes through a community server like Mirage.
 - **No default relay.** Two copies that can't reach each other directly (strict NATs on both sides) need a relay, and
-  none is run for players: anyone can run `servers/nativ-node` and list it (settings `online_relays`).
+  none is run for players: anyone can run `servers/nova-node` and list it (settings `online_relays`).
 - **Relayed datagrams** are limited to about 1,390 bytes.
 - **The room server without the overlay** listens on every interface, so other machines' games can connect; it accepts
   only loopback and private-network addresses (`m2_server.c`, `local_peer`). With the overlay on (the default) it listens

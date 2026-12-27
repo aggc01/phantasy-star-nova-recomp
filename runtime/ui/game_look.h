@@ -7,7 +7,7 @@
  *
  * The colours are a Look. Phantasy Star Nova's were sampled from its own frames (character creation: panels, rims, the
  * title, the yellow frame, the description box; the base HUD: gauges, the red, the button faces).
- * A game without its own uses the neutral one (Project Nativ's slate and amber).
+ * A game without its own uses the neutral one (Phantasy Star Nova Recomp's slate and amber).
  *
  * Rows: rows_begin, then per setting row(label, explanation[, cost]) and its control -- choice / toggle / slider, or
  * any ImGui widget -- then rows_end. A row's explanation and cost go to the description box (desc_*) while the row is

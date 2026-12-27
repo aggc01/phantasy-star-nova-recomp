@@ -65,7 +65,7 @@ if [[ ! -f ffmpeg/lib/libavcodec.a ]]; then
   # unpacked, configured and built in a temporary folder without one and installed into $D/ffmpeg from there
   say "Building FFmpeg's video decoders. This is the slow part: 5 to 30 minutes with nothing on screen.
    It is working while $D/ffmpeg-configure.log and then ffmpeg-build.log grow."
-  B=$(mktemp -d "${NATIV_FFMPEG_TMP:-/tmp}/nativ-ffmpeg.XXXXXX"); mkdir -p "$B/tmp"
+  B=$(mktemp -d "${NOVA_FFMPEG_TMP:-/tmp}/nova-recomp-ffmpeg.XXXXXX"); mkdir -p "$B/tmp"
   tar xJf "dl/ffmpeg-$FFMPEG.tar.xz" -C "$B" --strip-components 1
   ASM=--disable-x86asm; command -v nasm >/dev/null && ASM=
   ( cd "$B" && export TMPDIR="$B/tmp" PATH="$D/llvm-mingw/bin:$PATH" && ./configure --prefix="$B/out" --target-os=mingw32 --arch=x86_64 --enable-cross-compile \

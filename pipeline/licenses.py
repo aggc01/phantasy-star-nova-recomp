@@ -176,7 +176,7 @@ def fetch_vita(address: str, timeout: float = 10.0, log=print) -> list[tuple[str
     for t in [n for n, d in listing("/ux0:/addcont") if d]:
         for a in [n for n, d in listing(f"/ux0:/addcont/{t}") if d]:
             fetch(f"/ux0:/addcont/{t}/{a}/sce_sys/package/work.bin")
-    # a game with no licence Nativ can use: installed the usual way, its licence bound to the console -- named, with the cure
+    # a game with no licence Nova Recomp can use: installed the usual way, its licence bound to the console -- named, with the cure
     have = {cid[7:16] for s, cid, _f in out if s in ("added", "known")} | {c[7:16] for c in kept()}
     for t in titles:   # (store games only, PCS..., as Vita3K tells them: homebrew carries no licence)
         if _title_like(t) and t.startswith("PCS") and t not in have:
@@ -193,7 +193,7 @@ def summary(results: list[tuple[str, str, str]]) -> str:
     s = f"{n['added']} licences added, {n['known']} already kept -- {len(kept())} kept in all"
     if n["missing"]:
         names = ", ".join(f for s, _c, f in results if s == "missing")
-        s += (f"; {n['missing']} games on the Vita have none Nativ can use ({names}): start each once with the NoNpDrm "
+        s += (f"; {n['missing']} games on the Vita have none Nova Recomp can use ({names}): start each once with the NoNpDrm "
               "plugin on, then get licences again")
     if n["console"]:
         s += (f"; {n['console']} bound to the console (a PSN licence as the Vita keeps it): start those games once with "

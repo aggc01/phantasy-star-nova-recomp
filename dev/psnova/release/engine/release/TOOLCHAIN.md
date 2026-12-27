@@ -1,7 +1,7 @@
 # Windows toolchain and source notices
 
 
-The engine carries the files needed to prepare and build Nova from supplied game data. The Nativ code comes from branch psnova, commit 5d30e61, with the current November 24 input/save/name overlay working-tree edits. Project authorship and third-party credits remain in the source files, [license](../LICENSE), and [third-party notes](../THIRD_PARTY.md).
+The engine carries the files needed to prepare and build Nova from supplied game data. The Nova Recomp code comes from branch psnova, commit 5d30e61, with the current November 24 input/save/name overlay working-tree edits. Project authorship and third-party credits remain in the source files, [license](../LICENSE), and [third-party notes](../THIRD_PARTY.md).
 
 - The Windows-hosted [LLVM-MinGW 20261006](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261006) UCRT x64 package contains Clang 23.1.3 at LLVM commit 0d261d1ca552c95a8f007e061c787ac7132fbcbc. Its component terms are in toolchain/llvm-mingw/LICENSE.TXT. [LLVM source at that commit](https://github.com/llvm/llvm-project/tree/0d261d1ca552c95a8f007e061c787ac7132fbcbc).
 - SDL 3.4.16 uses the x86_64 MinGW development package. Its license is in toolchain/SDL3/x86_64-w64-mingw32/share/licenses/SDL3. [SDL 3.4.16 release and source](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.16).

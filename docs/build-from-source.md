@@ -192,7 +192,7 @@ long as the first build. Don't use step 5's `add` commands to update: they redo 
 | Problem | What to do |
 | --- | --- |
 | `no Windows toolchain at …` | Run step 2 again, and check that `toolchain\llvm-mingw` exists. |
-| The firmware or the game went to `%LOCALAPPDATA%\ProjectNativ` | The `dump` folder was missing. Create it (step 1) and run steps 3 and 5 again. |
+| The firmware or the game went to `%LOCALAPPDATA%\Phantasy Star Nova Recomp` | The `dump` folder was missing. Create it (step 1) and run steps 3 and 5 again. |
 | `No suitable Python runtime found`, or `py` asks you to run `py install`, in step 1 | You don't have the Python the command names. If `py -0p` lists 3.12, 3.13 or 3.14, use that number (for example `py -3.14`). Otherwise install Python 3.15 (with Python's install manager: `py install 3.15`). Then run step 1 again from its `py` line. |
 | `pip` fails in step 1: on `numpy`, with `Building wheel for capstone … did not run successfully`, or with `'cmake' is not recognized` | Your Python is newer than 3.15, 32-bit or ARM64. Install Python 3.15 with the **Windows installer (64-bit)** if you don't have it, delete the `.venv` folder and run step 1 again from its `py -3.15` line. `py -0p` lists the Pythons you have: a 32-bit one shows `-32`. |
 | `Python not found` when starting the game | Create `.venv` as in step 1. |

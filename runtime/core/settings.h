@@ -1,7 +1,7 @@
 /*
  * User settings, key=value, in two files:
  *  - the shared one, every game's (the player's display, controls, sound, online ID): SDL's pref path
- *    ProjectNativ/Nativ/settings.ini, beside the launcher's own files (RECOMP_SETTINGS_SHARED=path another; "" none).
+ *    Phantasy Star Nova Recomp/settings.ini, beside the launcher's own files (RECOMP_SETTINGS_SHARED=path another; "" none).
  *    The launcher's Settings page edits it, and every game's menu.
  *  - the game's own, in the directory it runs from (vitarecomp run: dump/decrypted/<title>/recomp/settings.ini --
  *    the player's, never committed): its own options (game_key in settings.c: fov, hud_size, view_distance, scenery_detail,
@@ -47,7 +47,7 @@
  *   brightness    gfx_dispatch.c  0.5..2 (default 1)    the composite's exposure (RECOMP_BLOOM_COMPOSITE): the game's own curve lights the 3D picture
  *   open_psid     apputil.c   32 hex digits: this install's console id (sceKernelGetOpenPsId), random, made once; a game
  *                             with saves from before keeps the old fixed one in its own file
- *   online_id     np.c        the player's name online, after "ntv_" (at most 10 letters, digits, '-' or '_'; empty:
+ *   online_id     np.c        the player's name online, after "nva_" (at most 10 letters, digits, '-' or '_'; empty:
  *                             a tag of this install's own)
  *   adhoc_with    net.c       "" | vita3k: an ad hoc game's partners: other copies (discovery, overlay) or Vita3K's ad hoc on
  *                             this network (RECOMP_ADHOC_WITH wins; read once)

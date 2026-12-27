@@ -722,19 +722,22 @@ int main(int argc, char **argv) {
 	 * (RECOMP_HEADLESS: test, capture, verify) or one given its own file stays on its own, as the gate needs */
 	if (!getenv("RECOMP_HEADLESS") && !getenv("RECOMP_SETTINGS")) {
 		const char *sp = getenv("RECOMP_SETTINGS_SHARED");
-		char *pref = sp ? NULL : SDL_GetPrefPath("ProjectNativ", "Nativ"), path[1024] = "";
+		char *pref = sp ? NULL : SDL_GetPrefPath("", "Phantasy Star Nova Recomp"), path[1024] = "";
 		if (sp) snprintf(path, sizeof path, "%s", sp);
 		else if (pref) {
 			snprintf(path, sizeof path, "%ssettings.ini", pref);
-			/* the name was Project Ativ: its settings are copied over once (as the launcher does) */
-			const char *at = strstr(pref, "ProjectNativ");
-			FILE *in = NULL, *out = NULL;
-			if (at && strlen(at) == 19 && access(path, F_OK) != 0) {   /* "ProjectNativ/Nativ/" */
-				char old[1024]; snprintf(old, sizeof old, "%.*sProjectAtiv%cAtiv%csettings.ini", (int)(at - pref), pref, at[12], at[18]);
-				if ((in = fopen(old, "rb")) && (out = fopen(path, "wb"))) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, in)) > 0) fwrite(b, 1, n, out); }
+			/* the folder was ProjectNativ/Nativ before: its settings and this install's online key are copied over once (as the launcher does) */
+			const char *at = strstr(pref, "Phantasy Star Nova Recomp"); const char sep = pref[strlen(pref) - 1];
+			static const char *const files[] = {"settings.ini", "online_key"};
+			for (int i = 0; at && i < 2; i++) {
+				char to[1024], old[1024]; FILE *in, *out = NULL;
+				snprintf(to, sizeof to, "%s%s", pref, files[i]);
+				if (access(to, F_OK) == 0) continue;
+				snprintf(old, sizeof old, "%.*sProjectNativ%cNativ%c%s", (int)(at - pref), pref, sep, sep, files[i]);
+				if ((in = fopen(old, "rb")) && (out = fopen(to, "wb"))) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, in)) > 0) fwrite(b, 1, n, out); }
+				if (in) fclose(in);
+				if (out) fclose(out);
 			}
-			if (in) fclose(in);
-			if (out) fclose(out);
 		}
 		SDL_free(pref);
 		if (path[0]) settings_load_shared(path);

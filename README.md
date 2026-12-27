@@ -5,8 +5,7 @@
 *Phantasy Star Nova* (PS Vita, Japan, 2014) as a native Windows game, with an English translation.
 
 It is not an emulator. Your PC translates the game's code to C once and builds a normal Windows program from it. You
-bring your own copy of the game; nothing from the game is in this repository. Based on
-[Project Nativ](https://github.com/TheLostPantheon/nativ).
+bring your own copy of the game; nothing from the game is in this repository.
 
 ## Features
 
@@ -125,10 +124,10 @@ can also pick the earlier **Classic** layouts and make Cross confirm.
 
 ## Licence and credits
 
-GPL version 2 or later, like Project Nativ: see [LICENSE](LICENSE). Third-party code keeps its own licence
+GPL version 2 or later: see [LICENSE](LICENSE). Third-party code keeps its own licence
 ([THIRD_PARTY.md](THIRD_PARTY.md)). This repository contains no Sony or game code.
 
-- Built on [Project Nativ](https://github.com/TheLostPantheon/nativ) ([support it on Ko-fi](https://ko-fi.com/kingtorro)).
+- The engine began as [Project Nativ](https://github.com/TheLostPantheon/nativ) by TheLostPantheon (GPL version 2 or later).
 - Most of the English text is [Arks-Layer](https://arks-layer.com)'s fan translation, nearly all of it word for word.
   This project added the messages it left in Japanese, the UI art, the movie subtitles and the add-ons
   ([details](docs/psnova/english.md#whose-translation-it-is)).

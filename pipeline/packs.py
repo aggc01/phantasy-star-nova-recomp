@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A player's copies of their games, as vitarecomp and the launcher (launcher/nativ) see them.
+"""A player's copies of their games, as vitarecomp and the launcher (launcher/nova-recomp) see them.
 
   packs.py scan <folder> [--packs packs/] [--dumps dump/decrypted] [--firmware dump/firmware] [--import-licences]
       every game, update, add-on and firmware file under <folder> (any depth: a copied ux0:, a downloads folder, a
@@ -8,7 +8,7 @@
       kind: game | update | addon | firmware;  form: folder | pkg | pup
       status: recommended | supported (a version its game pack plays) | check (the pack has builds with no version
           number recorded: its hash decides when added) | unsupported (a version the pack doesn't know) | nopack
-          (no game pack for this title yet) | otherregion (a game Nativ has a pack for, in another region's release:
+          (no game pack for this title yet) | otherregion (a game Nova Recomp has a pack for, in another region's release:
           the pack plays its region's, by hash) | added (already in the library, this version) | licensed (an add-on:
           the host licenses every add-on, nothing to add) | installed / firmware (a firmware file: that version is
           installed / is not)
@@ -16,8 +16,8 @@
           -- or one elsewhere in the folder, ux0:nonpdrm's .rif or a work.bin kept apart, whose content id is this
           copy's: licence_file) | game (an update: it decrypts with its game's licence, which the library or this
           folder has) | rif (a PKG: needs its licence) | no
-      note: for a copy Nativ can't play as it is, which one it plays ("EU release: Nativ plays the US release, PCSA00029,
-          1.00"; "Nativ plays 1.00")
+      note: for a copy Nova Recomp can't play as it is, which one it plays ("EU release: Nova Recomp plays the US release, PCSA00029,
+          1.00"; "Nova Recomp plays 1.00")
       --import-licences: every licence found in the folder is kept in the player's licences first (licenses.py),
           the launcher's search: one import, and each later PKG, update or add-on finds its own
   packs.py info <path>
@@ -105,18 +105,18 @@ def other_release(title: str, name: str, index: list[dict]) -> dict | None:
 
 
 def release_note(title: str, content_id: str, name: str, version: str, status: str, packs: str, index=None) -> str:
-    """What to tell a player of a copy Nativ can't play as it is: which release and version it does play."""
+    """What to tell a player of a copy Nova Recomp can't play as it is: which release and version it does play."""
     index = index if index is not None else pack_index(packs)
     if status == "unsupported":
         p = next((p for p in index if p["id"] == title), None)
-        return f"Nativ plays {', '.join(p['versions'])}" if p and p["versions"] else ""
+        return f"Nova Recomp plays {', '.join(p['versions'])}" if p and p["versions"] else ""
     if status in ("nopack", "otherregion"):
         p = other_release(title, name, index)
         if p:
             mine = region_of(content_id, title) or title
             theirs = p["region"] or region_of("", p["id"]) or p["id"]
             vs = f", {', '.join(p['versions'])}" if p["versions"] else ""
-            return f"{mine} release: Nativ plays the {theirs} release ({p['id']}{vs})"
+            return f"{mine} release: Nova Recomp plays the {theirs} release ({p['id']}{vs})"
     return ""
 
 
@@ -327,8 +327,8 @@ def selftest() -> None:
                                                      "CONTENT_ID": "JP0000-PCSG00099_00-0000000000000000"}))
         eu = scan(os.path.join(tmp, "eu"), os.path.join(tmp, "packs"), os.path.join(tmp, "dumps"), os.path.join(tmp, "firmware"))
         assert [(r[2], r[4], r[10]) for r in eu] == [
-            ("PCSG00099", "otherregion", "JP release: Nativ plays the EU release (PCSB00013, 1.00, 1.01)"),
-            ("PCSF00001", "otherregion", "EU release: Nativ plays the US release (PCSA00029, 1.00)")], eu
+            ("PCSG00099", "otherregion", "JP release: Nova Recomp plays the EU release (PCSB00013, 1.00, 1.01)"),
+            ("PCSF00001", "otherregion", "EU release: Nova Recomp plays the US release (PCSA00029, 1.00)")], eu
         shutil.rmtree(os.path.join(tmp, "eu"))
         os.makedirs(os.path.join(tmp, "firmware", "3.74"))
         rows = scan(os.path.join(tmp, "ux0"), os.path.join(tmp, "packs"), os.path.join(tmp, "dumps"), os.path.join(tmp, "firmware"))
@@ -366,7 +366,7 @@ def main(argv: list[str]) -> int:
                         opt.get("--firmware", os.path.join(dump, "firmware")), imp):
             print("\t".join(row))
         return 0
-    if len(argv) == 2 and argv[0] == "note":   # (vitarecomp add, a copy with no pack: which release Nativ plays)
+    if len(argv) == 2 and argv[0] == "note":   # (vitarecomp add, a copy with no pack: which release Nova Recomp plays)
         kind, title, version, name, cid = identity(argv[1])
         print(release_note(title, cid, name, version, "nopack", os.path.join(root, "packs")))
         return 0

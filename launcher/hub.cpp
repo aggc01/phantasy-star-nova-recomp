@@ -1,5 +1,5 @@
 /*
- * nativ: Project Nativ's launcher, the front door. One window shows the player's games -- every per-game pack
+ * nova-recomp: Phantasy Star Nova Recomp's launcher, the front door. One window shows the player's games -- every per-game pack
  * (packs/<title>/pack.toml) and every title already under dump/decrypted/ -- as cover-art cards with
  * what state each is in, and runs the pipeline's stages for them: add a game and its update from a player's own
  * copy (a PKG with its licence file, a game folder, or a whole folder searched for them), install the firmware
@@ -67,10 +67,9 @@
 static std::string g_root = REPO_ROOT;   /* the repository (ATIV_ROOT overrides; else found from where the launcher is) */
 static std::string g_dump;               /* the player's library: games, firmware, licences, builds, saves (library_dir) */
 static const char *const SONY_FIRMWARE_PAGE = "https://www.playstation.com/en-us/support/hardware/psvita/system-software/";
-static const char *const SUPPORT_PAGE = "https://ko-fi.com/kingtorro";   /* (a tip jar for the work: nothing is sold or held back) */
 
 static bool exists(const std::string &p) { struct stat st; return stat(p.c_str(), &st) == 0; }
-#ifdef _WIN32   /* (paths are UTF-8 throughout: the launcher's manifest sets the process code page, launcher/nativ.manifest) */
+#ifdef _WIN32   /* (paths are UTF-8 throughout: the launcher's manifest sets the process code page, launcher/nova-recomp.manifest) */
 static void make_dir(const std::string &p) { _mkdir(p.c_str()); }
 static void set_env(const char *k, const std::string &v) { _putenv_s(k, v.c_str()); }
 static std::wstring wide(const std::string &s) {
@@ -163,18 +162,16 @@ static void window_icon(SDL_Window *win) {
  * drawer's state (hub.ini); a folder search's results (scan.tsv); the settings every game reads (settings.ini) */
 static std::string pref_dir(void) {
 	if (const char *d = getenv("ATIV_PREFS")) { make_dir(d); return std::string(d) + "/"; }
-	char *p = SDL_GetPrefPath("ProjectNativ", "Nativ");
+	char *p = SDL_GetPrefPath("", "Phantasy Star Nova Recomp");
 	std::string s = p ? p : "";
 	SDL_free(p);
-	/* (the name was Project Ativ: its folder's files are copied over once, before anything is read from the new one) */
+	/* (the folder was ProjectNativ/Nativ before: its files are copied over once, before anything is read from the new one) */
 	static bool moved;
-	size_t at = s.rfind("ProjectNativ");
+	const size_t at = s.rfind("Phantasy Star Nova Recomp");
 	if (!moved && at != std::string::npos) {
 		moved = true;
-		std::string old = s.substr(0, at) + "ProjectAtiv" + s.substr(at + 12);
-		size_t leaf = old.rfind("Nativ");
-		if (leaf != std::string::npos && leaf > at) old.replace(leaf, 5, "Ativ");
-		for (const char *f : {"hub.ini", "settings.ini", "scan.tsv"})
+		const std::string sep = s.substr(s.size() - 1), old = s.substr(0, at) + "ProjectNativ" + sep + "Nativ" + sep;
+		for (const char *f : {"hub.ini", "settings.ini", "scan.tsv", "online_key"})
 			if (exists(old + f) && !exists(s + f)) {
 				std::string body; if (FILE *in = fopen((old + f).c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, in)) > 0) body.append(b, n); fclose(in); }
 				if (FILE *out = fopen((s + f).c_str(), "wb")) { fwrite(body.data(), 1, body.size(), out); fclose(out); }
@@ -312,7 +309,7 @@ struct Step {
 	std::vector<std::string> env;    /* NAME=value over the launcher's environment */
 	int group = 0;
 };
-/* ---- a newer Nativ: `vitarecomp update-check` in the background at start (it asks GitHub at most once a day, and only
+/* ---- a newer Nova Recomp: `vitarecomp update-check` in the background at start (it asks GitHub at most once a day, and only
  * an install whose dist named a release channel); its release, or nothing */
 static struct { std::mutex m; std::string tag, page; bool dismissed = false; } g_update;
 static void update_check_start(void) {
@@ -330,12 +327,12 @@ static void update_check_start(void) {
 		}
 	}).detach();
 }
-/* ---- an install with files missing or cut short: the release's own list (.nativ-files, "size path" a line: dev/release.sh
+/* ---- an install with files missing or cut short: the release's own list (.nova-files, "size path" a line: dev/release.sh
  * writes it into the Windows zip, the one install a player unpacks), checked in the background at start. A player's Python
  * once lacked Lib\collections, an unpacking that stopped part way (2026-10-30): the firmware step died on a traceback */
 static struct { std::mutex m; int bad = 0; std::string first; bool dismissed = false; } g_files;
 static void files_check(void) {
-	FILE *f = fopen((g_root + "/.nativ-files").c_str(), "rb"); if (!f) return;
+	FILE *f = fopen((g_root + "/.nova-files").c_str(), "rb"); if (!f) return;
 	char line[2048]; int bad = 0; std::string first;
 	while (fgets(line, sizeof line, f)) {
 		char *sp = strchr(line, ' '); if (!sp) continue;
@@ -556,7 +553,7 @@ static void library_scan(void) {
 }
 /* ---- a card's art, from the copy's own sce_sys: pic0.png (960x544, the game's background picture); else its LiveArea's
  * background (template.xml <livearea-background><image>, 840x500); else its LiveArea gate's start image (280x158).
- * (Nothing of a game ships with Nativ: a game not added yet keeps its typeset placeholder.) */
+ * (Nothing of a game ships with Nova Recomp: a game not added yet keeps its typeset placeholder.) */
 static std::string read_file(const std::string &path) {
 	std::string s; FILE *f = fopen(path.c_str(), "rb"); if (!f) return s;
 	char buf[4096]; size_t n; while ((n = fread(buf, 1, sizeof buf, f)) > 0 && s.size() < (1u << 20)) s.append(buf, n);
@@ -627,7 +624,7 @@ static void start_play(const Game &g) {
 	start_play_now(g);
 }
 static void start_play_now(const Game &g) {   /* (ATIV_LAUNCHER: the game's menu offers "Back to the library"; the launcher comes back to the front when it ends) */
-	/* ready first: a build older than these tools (Nativ was updated) is brought up to date before the game starts, so an
+	/* ready first: a build older than these tools (Nova Recomp was updated) is brought up to date before the game starts, so an
 	 * update reaches every game; when it's current that's a moment */
 	Step r = step("Checking " + g.name + "'s build is up to date", vitarecomp({"ready", g.id}));
 	Step s = step("Running " + g.name, vitarecomp({"run", g.id})); s.env.push_back("ATIV_LAUNCHER=1");
@@ -664,8 +661,8 @@ static void licence_help_popup(void) {
 	ui::muted_wrapped("A PKG never carries one: PSN keeps a licence for each owner, and the PKG is the same file for everyone. Your Vita has yours:");
 	ImGui::Bullet(); ImGui::TextWrapped("A game installed from its PKG: its folder holds the licence, ux0:app/<title>/sce_sys/package/work.bin. Copy the whole game folder and nothing else is needed.");
 	ImGui::Bullet(); ImGui::TextWrapped("A game bought and installed the usual way: with the NoNpDrm plugin on, start the game once. Its licence is then saved as a .rif file in ux0:nonpdrm/license/app/<title>/.");
-	ImGui::Bullet(); ImGui::TextWrapped("Copy that file (or the whole ux0:nonpdrm folder) next to your PKG and search the folder: Nativ matches each licence to its game.");
-	ui::muted_wrapped("Easiest: Licences, From my Vita… fetches them all at once over Wi-Fi. Nativ keeps your licences on this computer only.");
+	ImGui::Bullet(); ImGui::TextWrapped("Copy that file (or the whole ux0:nonpdrm folder) next to your PKG and search the folder: Nova Recomp matches each licence to its game.");
+	ui::muted_wrapped("Easiest: Licences, From my Vita… fetches them all at once over Wi-Fi. Nova Recomp keeps your licences on this computer only.");
 	ImGui::PopTextWrapPos();
 	ImGui::EndPopup();
 }
@@ -696,7 +693,7 @@ static void vita_licences_popup(void) {
 	const float em = ImGui::GetFontSize();
 	ImGui::PushTextWrapPos(em * 28);
 	ImGui::TextUnformatted("Get your licences from your Vita");
-	ui::muted_wrapped("Your Vita and this computer on the same network. Nativ reads only licence files, nothing else.");
+	ui::muted_wrapped("Your Vita and this computer on the same network. Nova Recomp reads only licence files, nothing else.");
 	ImGui::TextWrapped("1. On the Vita, open VitaShell and press SELECT. It shows an address like ftp://192.168.0.50:1337.");
 	ImGui::TextWrapped("2. Type that address here:");
 	if (g_vita_addr.empty()) g_vita_addr = g_prefs["vita_address"];
@@ -753,7 +750,7 @@ static void scan_load(const std::string &path) {
 		Found x; x.kind = c[0]; x.form = c[1]; x.id = c[2]; x.version = c[3]; x.status = c[4]; x.licence = c[5]; x.name = c[6]; x.path = c[7];
 		if (c.size() > 8) x.licence_file = c[8];   /* (licence "file": a kept one, or one found elsewhere in the folder) */
 		if (c.size() > 9) x.content_id = c[9];
-		if (c.size() > 10) x.note = c[10];   /* (a copy Nativ can't play as it is: which release and version it does) */
+		if (c.size() > 10) x.note = c[10];   /* (a copy Nova Recomp can't play as it is: which release and version it does) */
 		/* picked to start with: what plays and needs nothing typed in; the firmware when none is installed (the newest file) */
 		if (x.kind == "game" || x.kind == "update") {
 			bool dup = false; for (const Found &y : g_found) dup |= y.pick && y.kind == x.kind && y.id == x.id;
@@ -959,7 +956,7 @@ static void ini_save(const Ini &x, const std::string &path, const char *header) 
 #endif
 	}
 }
-static const char *const SHARED_HEADER = "# Project Nativ's settings for every game (the launcher's Settings, and each game's menu; runtime/core/settings.h)";
+static const char *const SHARED_HEADER = "# Phantasy Star Nova Recomp's settings for every game (the launcher's Settings, and each game's menu; runtime/core/settings.h)";
 static const char *const GAME_HEADER = "# vitarecomp settings for this game: its own options, and where it differs from the shared settings (runtime/core/settings.h)";
 static bool game_key(const std::string &k) {   /* (settings.c's game_key: kept in the game's own file) */
 	for (const char *g : {"fov", "view_distance", "scenery_detail", "character_detail", "private_server", "net_redirect", "menu_hint_shown", "controller_layout"}) if (k == g) return true;
@@ -1076,8 +1073,8 @@ static bool g_settings_open; static int g_settings_tab; static Ini g_shared;
 static bool g_setup_online = true;   /* setup's Play online, written with the name */
 static bool g_settings_writable = true;   /* (false in a screenshot run without ATIV_PREFS: it touches no one's settings) */
 
-/* the online name (runtime/net/np.c np_online_id makes the same): others see "ntv_" and the player's name, up to 10
- * letters, digits, '-' or '_' -- or, with none chosen, "ntv_" and a tag of six from this install's account ID (settings
+/* the online name (runtime/net/np.c np_online_id makes the same): others see "nva_" and the player's name, up to 10
+ * letters, digits, '-' or '_' -- or, with none chosen, "nva_" and a tag of six from this install's account ID (settings
  * np_account_id: random, made once, here when no game has made it yet) */
 /* online_status.txt beside the shared settings (runtime/net/online/status.c): a game playing online rewrites it every 5 s.
  * "" when there is none */
@@ -1098,13 +1095,13 @@ static std::string online_status_line(void) {
 	}
 	return b;
 }
-static const char *ONLINE_EXPL = "Games' online modes (Killzone: Mercenary, Unit 13) with other Project Nativ players, on your network and over the internet. They see your online name and your computer's IP address, as in any peer-to-peer game.";
+static const char *ONLINE_EXPL = "Games' online modes (Killzone: Mercenary, Unit 13) with other Phantasy Star Nova Recomp players, on your network and over the internet. They see your online name and your computer's IP address, as in any peer-to-peer game.";
 static bool online_name_ok(const std::string &n) {
 	return n.size() <= 10 && std::all_of(n.begin(), n.end(), [](char c) { return isalnum((unsigned char)c) || c == '-' || c == '_'; });
 }
-static std::string online_name(const Ini &shared) {   /* the chosen name, without a tag a user may have typed: "ntv_", or the ones before, "nativ_" and Project Ativ's "ativ_" */
+static std::string online_name(const Ini &shared) {   /* the chosen name, without a tag a user may have typed: "nva_", or the ones before it */
 	const std::string *v = ini_find(shared, "online_id"); std::string n = v ? *v : "";
-	for (const char *tag : {"ntv_", "nativ_", "ativ_"}) if (!strncasecmp(n.c_str(), tag, strlen(tag))) return n.substr(strlen(tag));
+	for (const char *tag : {"nva_", "ntv_", "nativ_", "ativ_"}) if (!strncasecmp(n.c_str(), tag, strlen(tag))) return n.substr(strlen(tag));
 	return n;
 }
 static bool game_option(const Game &g, const char *name);
@@ -1180,14 +1177,14 @@ static void settings_modal(void) {
 			slider_row(t, "Volume", nullptr, "volume", 1.0, 0.0f, 100.0f, "%.0f%%", 100.0f);
 			toggle_row(t, "Play online", ONLINE_EXPL, "online", true);
 			{ const std::string st = online_status_line(); if (!st.empty()) ui::muted_wrapped(st.c_str()); }
-			ui::row("Online name", "Others see ntv_ and your name, so players know you're on PC: up to 10 letters, digits, '-' or '_'.");
+			ui::row("Online name", "Others see nva_ and your name, so players know you're on PC: up to 10 letters, digits, '-' or '_'.");
 			{	static std::string oid; static bool init; if (!init || !ImGui::IsPopupOpen("Settings")) { oid = online_name(*t.x); init = true; }
-				ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("ntv_"); ImGui::SameLine(0, 0);
+				ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("nva_"); ImGui::SameLine(0, 0);
 				input_text("##oid", oid, -FLT_MIN);
 				const bool ok = online_name_ok(oid);
 				if (ImGui::IsItemDeactivatedAfterEdit() && ok) target_write(t, "online_id", oid);
 				if (!ok) ui::muted_wrapped("Not saved: up to 10 letters, digits, '-' or '_'");
-				else if (oid.empty()) ui::muted_wrapped(("Empty: you play as ntv_" + online_tag(*t.x) + ", a tag made for this computer.").c_str());
+				else if (oid.empty()) ui::muted_wrapped(("Empty: you play as nva_" + online_tag(*t.x) + ", a tag made for this computer.").c_str());
 			}
 		}
 		ui::rows_end();
@@ -1273,7 +1270,7 @@ static void game_settings_modal(void) {
 }
 
 /* ---- Windows' Smart App Control. When it's on, a program that isn't signed and that Windows doesn't already know gets a
- * verdict from Microsoft's cloud, one per file (by its hash), and the verdict sticks. Every game Nativ builds is new to it
+ * verdict from Microsoft's cloud, one per file (by its hash), and the verdict sticks. Every game Nova Recomp builds is new to it
  * (made on this PC, from the player's own copy), and now and then one is refused: on one PC (2026-10-26) Shovel Knight's
  * build was, while Killzone's, the launcher, and the same Shovel Knight code with one byte more all started. A rebuild is
  * a new file (the linker stamps the time), checked afresh; turning Smart App Control off is the way left after that, as
@@ -1296,14 +1293,14 @@ static void online_name_modal(void) {
 	if (!g) { g_name_game.clear(); ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return; }
 	ui::heading("Your online name", em * 1.4f);
 	ImGui::PushTextWrapPos(0);
-	ImGui::TextUnformatted((g->name + " plays online with other Project Nativ players. Choose the name they'll see: it shows as ntv_ and your name.").c_str());
+	ImGui::TextUnformatted((g->name + " plays online with other Phantasy Star Nova Recomp players. Choose the name they'll see: it shows as nva_ and your name.").c_str());
 	ImGui::Dummy(ImVec2(0, em * 0.3f));
-	ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("ntv_"); ImGui::SameLine(0, 0);
+	ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("nva_"); ImGui::SameLine(0, 0);
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
 	input_text("##name_oid", name, em * 12, "your name");
 	const bool ok = online_name_ok(name);
 	if (!ok) ui::muted_wrapped("Up to 10 letters, digits, '-' or '_'.");
-	else if (name.empty()) ui::muted_wrapped(("Left empty, you play as ntv_" + online_tag(g_shared) + ", a tag made for this computer.").c_str());
+	else if (name.empty()) ui::muted_wrapped(("Left empty, you play as nva_" + online_tag(g_shared) + ", a tag made for this computer.").c_str());
 	ui::muted_wrapped("You can change it any time in Settings.");
 	ImGui::PopTextWrapPos();
 	ImGui::Dummy(ImVec2(0, em * 0.4f));
@@ -1333,7 +1330,7 @@ static void sac_modal(void) {
 	ImGui::PushTextWrapPos(0);
 	ImGui::TextUnformatted(g_sac_rebuilt ? "Windows' Smart App Control refused the rebuilt game too." : "Windows' Smart App Control refused to start it.");
 	ImGui::Dummy(ImVec2(0, em * 0.3f));
-	ImGui::TextUnformatted("Smart App Control checks each program Windows doesn't know with Microsoft's cloud, and every game Nativ builds is "
+	ImGui::TextUnformatted("Smart App Control checks each program Windows doesn't know with Microsoft's cloud, and every game Nova Recomp builds is "
 	                       "new to it, because it's built on this PC from your own copy. Its verdict is made once for each file, and now and "
 	                       "then it refuses one. A rebuild makes a new file that Windows checks afresh, and that usually starts.");
 	ImGui::Dummy(ImVec2(0, em * 0.3f));
@@ -1402,13 +1399,13 @@ static void setup_modal(SDL_Window *win) {
 			ui::wordmark(dl, ImVec2(p.x + lw * 0.25f, p.y + lw * 310 / 600), lw / 6);
 			ImGui::Dummy(ImVec2(lw, lw * 420 / 600 + em * 0.4f));
 		}
-		ui::heading("Welcome to Project Nativ", em * 1.55f);
-		ImGui::TextWrapped("Nativ rebuilds the PS Vita games you own as native programs for this computer — sharper, wider and faster than the console could run them.");
+		ui::heading("Welcome to Phantasy Star Nova Recomp", em * 1.55f);
+		ImGui::TextWrapped("Nova Recomp rebuilds the PS Vita games you own as native programs for this computer — sharper, wider and faster than the console could run them.");
 		ImGui::Dummy(ImVec2(0, em * 0.3f));
 		ImGui::TextWrapped("It ships no Sony or game code. You bring two things, and they stay on this computer:");
 		ImGui::Bullet(); ImGui::TextWrapped("The PS Vita system software (firmware) update file — free, from Sony's own website.");
 		ImGui::Bullet(); ImGui::TextWrapped("Your own copies of your games and their updates: game folders copied from your Vita, or PKGs, or a whole folder to search.");
-		ImGui::Bullet(); ImGui::TextWrapped("Their licences: a game folder from your Vita carries its own. For PKGs, Nativ fetches yours from your Vita over Wi-Fi, once.");
+		ImGui::Bullet(); ImGui::TextWrapped("Their licences: a game folder from your Vita carries its own. For PKGs, Nova Recomp fetches yours from your Vita over Wi-Fi, once.");
 		ui::muted_wrapped("Each game plays as one exact release: the US version, at the versions its card lists (Killzone: 1.00 or its 1.12 update). Other regions and versions are recognised and named, but not supported yet.");
 		ImGui::Dummy(ImVec2(0, em * 0.6f));
 		if (ui::primary_button("Get started")) g_setup_step = 1;
@@ -1460,13 +1457,13 @@ static void setup_modal(SDL_Window *win) {
 		static std::string name; static bool loaded;
 		if (!loaded) { g_shared = ini_load(shared_path()); name = online_name(g_shared); loaded = true; }
 		ui::heading("Your online name", em * 1.55f);
-		ImGui::TextWrapped("The name other players see when you play a game online. It shows as ntv_ and your name, so they know you're playing on PC.");
+		ImGui::TextWrapped("The name other players see when you play a game online. It shows as nva_ and your name, so they know you're playing on PC.");
 		ImGui::Dummy(ImVec2(0, em * 0.2f));
-		ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("ntv_"); ImGui::SameLine(0, 0);
+		ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("nva_"); ImGui::SameLine(0, 0);
 		input_text("##setup_oid", name, em * 12, "your name");
 		const bool ok = online_name_ok(name);
 		if (!ok) ui::muted_wrapped("Up to 10 letters, digits, '-' or '_'.");
-		else if (name.empty()) ui::muted_wrapped(("Left empty, you play as ntv_" + online_tag(g_shared) + ", a tag made for this computer.").c_str());
+		else if (name.empty()) ui::muted_wrapped(("Left empty, you play as nva_" + online_tag(g_shared) + ", a tag made for this computer.").c_str());
 		ui::muted_wrapped("You can change it any time in Settings.");
 		ImGui::Dummy(ImVec2(0, em * 0.5f));
 		{	static bool online = true; static bool online_loaded;
@@ -1652,7 +1649,7 @@ static void hub_ui(SDL_Window *win) {
 		if (bad) {   /* the install is missing files (files_check_start) */
 			ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(ui::warn.x, ui::warn.y, ui::warn.z, 0.10f));
 			ImGui::BeginChild("filesnote", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
-			ui::dot(ui::warn); ImGui::TextWrapped("Project Nativ is missing %d of its files (the first: %s), so adding games and building them will fail. Unpack the whole zip again into an empty folder, and wait until it has finished. If files go missing again, your antivirus may be removing them.", bad, first.c_str());
+			ui::dot(ui::warn); ImGui::TextWrapped("Phantasy Star Nova Recomp is missing %d of its files (the first: %s), so adding games and building them will fail. Unpack the whole zip again into an empty folder, and wait until it has finished. If files go missing again, your antivirus may be removing them.", bad, first.c_str());
 			if (ImGui::Button("Not now##files")) { std::lock_guard<std::mutex> l(g_files.m); g_files.dismissed = true; }
 			ImGui::EndChild(); ImGui::PopStyleColor();
 		}
@@ -1662,9 +1659,9 @@ static void hub_ui(SDL_Window *win) {
 			ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(ui::accent.x, ui::accent.y, ui::accent.z, 0.10f));
 			ImGui::BeginChild("updnote", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
 #ifdef __APPLE__
-			ui::dot(ui::accent); ImGui::TextWrapped("Project Nativ %s is out. Download it and drag it into Applications, replacing this one: your games, saves and settings stay as they are.", tag.c_str());
+			ui::dot(ui::accent); ImGui::TextWrapped("Phantasy Star Nova Recomp %s is out. Download it and drag it into Applications, replacing this one: your games, saves and settings stay as they are.", tag.c_str());
 #else
-			ui::dot(ui::accent); ImGui::TextWrapped("Project Nativ %s is out. Download it and replace this folder with it: your games, saves and settings stay as they are.", tag.c_str());
+			ui::dot(ui::accent); ImGui::TextWrapped("Phantasy Star Nova Recomp %s is out. Download it and replace this folder with it: your games, saves and settings stay as they are.", tag.c_str());
 #endif
 			if (ui::primary_button("Download")) SDL_OpenURL(page.c_str());
 			ImGui::SameLine(); if (ImGui::Button("Not now")) { std::lock_guard<std::mutex> l(g_update.m); g_update.dismissed = true; }
@@ -1696,16 +1693,8 @@ static void hub_ui(SDL_Window *win) {
 	if (busy || !g_failed.empty()) task_line(); else { ui::dot(ui::border); ImGui::TextDisabled("Nothing running"); }
 	{
 		const ImGuiStyle &sty = ImGui::GetStyle();
-		float lw = ImGui::CalcTextSize(g_drawer ? "Hide log" : "Show log").x + sty.FramePadding.x * 2, cw2 = busy ? ImGui::CalcTextSize("Cancel").x + sty.FramePadding.x * 2 + sty.ItemSpacing.x : 0;
-		const bool tip = !busy && !narrow; const float sw = tip ? ImGui::CalcTextSize("Support Nativ").x + sty.ItemSpacing.x * 3 : 0;
-		ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - lw - cw2 - sw);
-		if (tip) {   /* a quiet link to the developer's tip jar: never a popup, never in a game */
-			ImGui::AlignTextToFramePadding(); ImGui::PushStyleColor(ImGuiCol_TextLink, ui::muted);
-			if (ImGui::TextLink("Support Nativ")) SDL_OpenURL(SUPPORT_PAGE);
-			ImGui::PopStyleColor();
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Nativ is free. If you'd like to support its development, you can leave a tip on Ko-fi.");
-			ImGui::SameLine(0, sty.ItemSpacing.x * 2);
-		}
+		const float lw = ImGui::CalcTextSize(g_drawer ? "Hide log" : "Show log").x + sty.FramePadding.x * 2, cw2 = busy ? ImGui::CalcTextSize("Cancel").x + sty.FramePadding.x * 2 + sty.ItemSpacing.x : 0;
+		ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - lw - cw2);
 	}
 	if (busy) { if (ImGui::Button("Cancel")) task_cancel(); ImGui::SameLine(); }
 	if (ImGui::Button(g_drawer ? "Hide log" : "Show log")) g_drawer = !g_drawer;
@@ -1782,7 +1771,7 @@ static int shot(SDL_Window *win, const char *path, int w, int h) {
 	return 0;
 }
 
-/* the repository (or an install of it): ATIV_ROOT, else the one the launcher sits in -- launcher/nativ, or beside it
+/* the repository (or an install of it): ATIV_ROOT, else the one the launcher sits in -- launcher/nova-recomp, or beside it
  * at the top -- wherever it was moved, else where it was built */
 static std::string find_root(void) {
 	if (const char *r = getenv("ATIV_ROOT")) if (*r) return r;
@@ -1817,7 +1806,9 @@ static std::string library_dir(void) {
 	base = xdg && *xdg ? xdg : std::string(home ? home : ".") + "/.local/share";
 #endif
 	(void)home;
-	return base + "/ProjectNativ/Nativ/library";
+	/* (a library from before the folder had this name stays where it is: a game is gigabytes) */
+	if (!exists(base + "/Phantasy Star Nova Recomp/library") && exists(base + "/ProjectNativ/Nativ/library")) return base + "/ProjectNativ/Nativ/library";
+	return base + "/Phantasy Star Nova Recomp/library";
 }
 
 static int task_cli(const std::string &t) {   /* ATIV_TASK */
@@ -1856,7 +1847,7 @@ static bool mac_preflight(void) {
 	const bool in_place = g_root.find("/AppTranslocation/") == std::string::npos && !(statfs(g_root.c_str(), &fs) == 0 && (fs.f_flags & MNT_RDONLY));
 	if (!in_place) {
 		const SDL_MessageBoxButtonData b[2] = {{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Open Applications"}, {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Quit"}};
-		const SDL_MessageBoxData m = {SDL_MESSAGEBOX_INFORMATION, nullptr, "Project Nativ", "Drag Project Nativ into your Applications folder first, then open it from there.", 2, b, nullptr};
+		const SDL_MessageBoxData m = {SDL_MESSAGEBOX_INFORMATION, nullptr, "Phantasy Star Nova Recomp", "Drag Phantasy Star Nova Recomp into your Applications folder first, then open it from there.", 2, b, nullptr};
 		int hit = 0; SDL_ShowMessageBox(&m, &hit);
 		if (hit == 1) SDL_OpenURL("file:///Applications");
 		return false;
@@ -1866,7 +1857,7 @@ static bool mac_preflight(void) {
 	if (getxattr(app.c_str(), "com.apple.quarantine", nullptr, 0, 0, 0) >= 0) (void)!system(("xattr -dr com.apple.quarantine '" + app + "' 2>/dev/null").c_str());
 	if (system("xcode-select -p >/dev/null 2>&1") != 0) {
 		(void)!system("xcode-select --install >/dev/null 2>&1");
-		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Project Nativ", "Project Nativ builds each game on your Mac with Apple's free Command Line Tools.\n\nInstall them from the window that just opened, then open Project Nativ again.", nullptr);
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Phantasy Star Nova Recomp", "Phantasy Star Nova Recomp builds each game on your Mac with Apple's free Command Line Tools.\n\nInstall them from the window that just opened, then open Phantasy Star Nova Recomp again.", nullptr);
 		return false;
 	}
 	return true;
@@ -1876,7 +1867,7 @@ static bool mac_preflight(void) {
 int main(int, char **) {
 	g_root = find_root();
 	if (!exists(g_root + "/pipeline/vitarecomp.py")) {   /* (the launcher apart from its folder: run from inside the zip, or copied out alone) */
-		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Project Nativ", "Project Nativ can't find the rest of its files.\n\nIf you opened it from inside the zip, extract the whole zip first (on Windows: right-click it, Extract All), then open Project Nativ from the extracted folder.", nullptr);
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Phantasy Star Nova Recomp", "Phantasy Star Nova Recomp can't find the rest of its files.\n\nIf you opened it from inside the zip, extract the whole zip first (on Windows: right-click it, Extract All), then open Phantasy Star Nova Recomp from the extracted folder.", nullptr);
 		return 1;
 	}
 	g_dump = library_dir();
@@ -1893,7 +1884,7 @@ int main(int, char **) {
 #if !defined(_WIN32) && !defined(__APPLE__)
 	if (!getenv("ZIG_GLOBAL_CACHE_DIR")) {   /* (Linux's compiler's own cache, kept per user: an AppImage's install can't be written, and it outlives an update) */
 		const char *x = getenv("XDG_CACHE_HOME"), *h = getenv("HOME");
-		set_env("ZIG_GLOBAL_CACHE_DIR", (x && *x ? std::string(x) : std::string(h ? h : "/tmp") + "/.cache") + "/ProjectNativ/zig");
+		set_env("ZIG_GLOBAL_CACHE_DIR", (x && *x ? std::string(x) : std::string(h ? h : "/tmp") + "/.cache") + "/phantasy-star-nova-recomp/zig");
 	}
 #endif
 	if (const char *t = getenv("ATIV_TASK")) return task_cli(t);   /* (after the caches above: a task's steps run as the window's do) */
@@ -1905,8 +1896,8 @@ int main(int, char **) {
 	int sw = 1280, sh = 800;
 	if (const char *s = getenv("ATIV_SHOT_SIZE")) sscanf(s, "%dx%d", &sw, &sh);
 	const float scale = shot_path ? 1.0f : SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
-	SDL_Window *win = shot_path ? SDL_CreateWindow("Project Nativ", sw, sh, SDL_WINDOW_HIDDEN)
-	                            : SDL_CreateWindow("Project Nativ", (int)(1180 * scale), (int)(760 * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+	SDL_Window *win = shot_path ? SDL_CreateWindow("Phantasy Star Nova Recomp", sw, sh, SDL_WINDOW_HIDDEN)
+	                            : SDL_CreateWindow("Phantasy Star Nova Recomp", (int)(1180 * scale), (int)(760 * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
 	g_gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_METALLIB, false, nullptr);
 	if (!win || !g_gpu || (!shot_path && !SDL_ClaimWindowForGPUDevice(g_gpu, win))) { fprintf(stderr, "window/GPU: %s\n", SDL_GetError()); return 1; }
 	if (!shot_path) SDL_SetGPUSwapchainParameters(g_gpu, win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_VSYNC);

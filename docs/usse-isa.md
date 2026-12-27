@@ -1,7 +1,7 @@
 # The USSE instruction set and GXP program format
 
 A reference for the Vita's GPU shaders: the GXP file a shader program comes in, the register model, every instruction
-group, and how a program's inputs are filled and its outputs read. Nativ's shader interpreter (`runtime/gfx/usse.c`)
+group, and how a program's inputs are filled and its outputs read. Nova Recomp's shader interpreter (`runtime/gfx/usse.c`)
 and its SPIR-V translator (`runtime/gfx/usse_spirv.c`) are built from it, and fixes to our understanding land here
 first.
 

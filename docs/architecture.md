@@ -1,11 +1,11 @@
-# How Project Nativ works
+# How Phantasy Star Nova Recomp works
 
 This document explains how a PS Vita game becomes a native program: what is translated, what is rebuilt, and how the
 pieces fit together. The last section covers where the design is heading.
 
 ## The idea
 
-A Vita game is two things: its own ARM code, and Sony's system software that the code calls. Nativ treats them
+A Vita game is two things: its own ARM code, and Sony's system software that the code calls. Nova Recomp treats them
 differently.
 
 - **Code is translated, not emulated.** The game's ARM code is translated to C ahead of time and compiled into a native
@@ -15,7 +15,7 @@ differently.
   libfios2 (files), are translated the same way, from your own firmware. Their behaviour is Sony's, not our
   reimplementation of it.
 - **Only the bottom layer is rewritten.** Below Sony's libraries sit the system calls into the Vita's kernel and
-  hardware. That boundary is where Nativ's runtime takes over, and it follows the firmware's own semantics and error
+  hardware. That boundary is where Nova Recomp's runtime takes over, and it follows the firmware's own semantics and error
   codes.
 
 The guiding rule: be exact where exactness is cheap, go native where it pays, and keep an exact reference to check
@@ -79,7 +79,7 @@ The runtime implements the system calls the game and Sony's libraries make. Each
 
 ## Graphics
 
-The Vita draws through libgxm, which Nativ runs as Sony's own recompiled code. Below it, the runtime emulates the GPU
+The Vita draws through libgxm, which Nova Recomp runs as Sony's own recompiled code. Below it, the runtime emulates the GPU
 driver's interface (`gfx/gpu.c`).
 
 1. **Observing.** Before each scene and draw, `gfx/gxm_sony.c` reads the state libgxm keeps (programs, vertex layout,
@@ -118,7 +118,7 @@ C by hand.
 
 ## Checking the work
 
-Exactness only matters if it's checked. [Working on Nativ](developers.md) covers the tools: the regression gate,
+Exactness only matters if it's checked. [Working on Nova Recomp](developers.md) covers the tools: the regression gate,
 which plays each game to a known frame and compares the picture; the in-place checker, which re-runs sampled calls
 against the original instructions; and graphics captures, which replay a frame on either backend in seconds.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Project Nativ's trailer cards: python3 cards.py [<folder>] (default ~/Movies/Nativ trailer cards)
+"""Phantasy Star Nova Recomp's trailer cards: python3 cards.py [<folder>] (default ~/Movies/Nova trailer cards)
 
 4K PNGs (3840 x 2160) in the brand's look (make.py's palette, logo and wordmark), set in Outfit (fonts/, SIL Open Font
 License): a title card, "open beta out now", one card per feature, a feature list, an end card, and lower thirds with a
@@ -17,7 +17,7 @@ import make as M
 INK, MUTED, AMBER, BG = M.INK, M.MUTED, M.AMBER, M.BG
 W, H = 3840, 2160
 FONT = os.path.join(M.HERE, "fonts", "Outfit[wght].ttf")
-REPO = "github.com/TheLostPantheon/nativ"
+REPO = "github.com/aggc01/phantasy-star-nova-recomp"
 
 # Kenney Input Prompts 1.5A (CC0), Vector/: the paths as drawn on their 64-unit grid; "lit" is the part Kenney marks red
 ICONS = {
@@ -138,7 +138,7 @@ CARDS = {
     "06-widescreen": feature("Widescreen", "Ultrawide<br>ready", "21:9 and 32:9 views, with the HUD kept in place.", aspect_art()),
     "07-controls": feature("Controls", "Play your way", "Keyboard and mouse or a controller, with the touch screen mapped to both.", controls_art()),
     "08-online": feature("Online", "Online play,<br>revived", "Killzone: Mercenary multiplayer and Unit 13 co-op, player to player.", online_art()),
-    "09-your-games": feature("Your games", "Bring your own", "Nativ builds from the games you own. It never includes any.",
+    "09-your-games": feature("Your games", "Bring your own", "Nova Recomp builds from the games you own. It never includes any.",
                              f'<ellipse cx="2900" cy="1080" rx="900" ry="620" fill="url(#glow)"/>'
                              f'<g transform="translate(2560 640)" fill="none" stroke="{INK}" stroke-width="16" stroke-linejoin="round">'
                              f'<path d="M60 0 H560 Q620 0 620 60 V820 Q620 880 560 880 H160 L0 720 V60 Q0 0 60 0 Z"/>'
@@ -189,7 +189,7 @@ def render(html, png, transparent):
 
 
 def main(argv):
-    out = os.path.expanduser(argv[1] if len(argv) > 1 else "~/Movies/Nativ trailer cards")
+    out = os.path.expanduser(argv[1] if len(argv) > 1 else "~/Movies/Nova trailer cards")
     os.makedirs(out, exist_ok=True)
     for name, html in CARDS.items():
         render(html, os.path.join(out, name + ".png"), name.startswith("20-lower"))

@@ -1,5 +1,5 @@
 /*
- * Project Nativ's look, shared by the launcher (launcher/hub.cpp) and the in-game overlay (host/overlay.cpp): one
+ * Phantasy Star Nova Recomp's look, shared by the launcher (launcher/hub.cpp) and the in-game overlay (host/overlay.cpp): one
  * palette (a dark slate ground, warm off-white text, the amber the in-game badges use as the accent), the
  * system's own UI face, the logo (drawn, so it's sharp at any size: assets/brand/make.py's geometry), and the
  * few controls both draw the same way -- the one primary button a view offers, a segmented choice, status
@@ -142,12 +142,11 @@ inline void row(const char *label, const char *explanation = nullptr) {
 }
 inline void rows_end(void) { ImGui::EndTable(); }
 
-/* the logo, drawn (assets/brand/make.py has the same geometry as SVG). wordmark: "nativ" in lowercase monoline, the n
- * in the text colour and "ativ" (Vita, backwards) in amber, `height` px tall (its units: x -6..282, y 14..110), 3x as
- * wide; returns the width */
-inline float wordmark(ImDrawList *dl, ImVec2 at, float height, ImU32 n = 0, ImU32 ativ = 0) {
+/* the logo, drawn (assets/brand/make.py has the same geometry as SVG). wordmark: "nova" in lowercase monoline, the n in
+ * the text colour and "ova" in amber, `height` px tall (its units: x -6..276, y 14..110), 3x as wide; returns the width */
+inline float wordmark(ImDrawList *dl, ImVec2 at, float height, ImU32 n = 0, ImU32 ova = 0) {
 	if (!n) n = u32(text);
-	if (!ativ) ativ = u32(accent);
+	if (!ova) ova = u32(accent);
 	const float s = height / 96.0f, w = 14 * s;
 	auto P = [&](float x, float y) { return ImVec2(at.x + (x + 6) * s, at.y + (y - 14) * s); };
 	auto cap = [&](float x, float y, ImU32 c) { dl->AddCircleFilled(P(x, y), w * 0.5f, c); };
@@ -155,13 +154,11 @@ inline float wordmark(ImDrawList *dl, ImVec2 at, float height, ImU32 n = 0, ImU3
 	line(4, 46, 4, 100, n);                                                                  /* n */
 	dl->PathLineTo(P(4, 72)); dl->PathBezierCubicCurveTo(P(4, 54), P(14, 46), P(26, 46)); dl->PathBezierCubicCurveTo(P(38, 46), P(48, 54), P(48, 72));
 	dl->PathLineTo(P(48, 100)); dl->PathStroke(n, 0, w); cap(48, 100, n);
-	dl->AddCircle(P(101, 73), 27 * s, ativ, 0, w); line(128, 46, 128, 100, ativ);            /* a */
-	dl->PathLineTo(P(161, 24)); dl->PathLineTo(P(161, 84)); dl->PathBezierQuadraticCurveTo(P(161, 100), P(177, 100));   /* t */
-	dl->PathStroke(ativ, 0, w); cap(161, 24, ativ); cap(177, 100, ativ); line(149, 46, 175, 46, ativ);
-	line(203, 46, 203, 100, ativ); dl->AddCircleFilled(P(203, 25), 8.4f * s, ativ);         /* i */
-	dl->PathLineTo(P(225, 46)); dl->PathLineTo(P(242, 92)); dl->PathBezierQuadraticCurveTo(P(247, 104), P(252, 92)); dl->PathLineTo(P(269, 46));   /* v */
-	dl->PathStroke(ativ, 0, w); cap(225, 46, ativ); cap(269, 46, ativ);
-	return 288 * s;
+	dl->AddCircle(P(101, 73), 27 * s, ova, 0, w);                                            /* o */
+	dl->PathLineTo(P(149, 46)); dl->PathLineTo(P(166, 92)); dl->PathBezierQuadraticCurveTo(P(171, 104), P(176, 92)); dl->PathLineTo(P(193, 46));   /* v */
+	dl->PathStroke(ova, 0, w); cap(149, 46, ova); cap(193, 46, ova);
+	dl->AddCircle(P(236, 73), 27 * s, ova, 0, w); line(263, 46, 263, 100, ova);              /* a */
+	return 282 * s;
 }
 /* the Vita in outline, `width` px wide (its units 600 x 280): the screen filled `screen`; controls 0 none, 1 the
  * sticks as dots (small sizes), 2 d-pad left, face buttons right, the two sticks; returns the height */

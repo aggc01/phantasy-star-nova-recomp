@@ -1,41 +1,41 @@
 # Player guide
 
-Everything you need to play your PS Vita games with Project Nativ: what to bring, how to install it, the first run, the
+Everything you need to play your PS Vita games with Phantasy Star Nova Recomp: what to bring, how to install it, the first run, the
 controls, online play, and what to do when something goes wrong.
 
-> **Playing Phantasy Star Nova from this repository's release?** It doesn't use the Project Nativ launcher this guide
+> **Playing Phantasy Star Nova from this repository's release?** It doesn't use the launcher this guide
 > describes. You install it with **Setup Phantasy Star Nova.exe** and play with **Phantasy Star Nova.exe**: follow the
 > [main page](../README.md) and the [release guide](../dev/psnova/release/README.md). Your saves and settings are in
-> `NovaData\Player`, the settings are in the game's **F10** menu, and a problem is reported with Setup's **Export
-> support report**. The controls, keys and F10 menu below still apply.
+> `NovaData\Player`, the settings are in the game's **F10** menu, and a problem is reported with Setup's **Support
+> report**. The controls, keys and F10 menu below still apply.
 
 ## What you need
 
 - **A computer:** a Mac with Apple silicon (any M-series) on macOS 11 Big Sur or newer, a Windows 10 or 11 PC on x86-64, or a
   Linux PC on x86-64, including a Steam Deck.
-- **Your own copies of your games**, with their updates if you have them. Nativ takes game folders copied from your
+- **Your own copies of your games**, with their updates if you have them. Nova Recomp takes game folders copied from your
   Vita, PKG files, or a whole folder to search. See [Supported games](../README.md#supported-games) for exactly which
   releases play.
-- **Their licences.** A game folder copied from your Vita carries its own. For PKGs, Nativ fetches the licence from your
+- **Their licences.** A game folder copied from your Vita carries its own. For PKGs, Nova Recomp fetches the licence from your
   Vita over Wi-Fi, once.
-- **The PS Vita system software update file**, free from Sony's website. Nativ uses the system libraries inside it and
+- **The PS Vita system software update file**, free from Sony's website. Nova Recomp uses the system libraries inside it and
   builds every game against them.
 
-Nothing you add leaves your computer, and Nativ itself contains no Sony or game code.
+Nothing you add leaves your computer, and Nova Recomp itself contains no Sony or game code.
 
 ## Installing
 
 **On a Mac**
 
-1. Open the `.dmg` and drag **Project Nativ** into Applications.
+1. Open the `.dmg` and drag **Phantasy Star Nova Recomp** into Applications.
 2. Open it from Applications. macOS asks once whether to open an app downloaded from the internet: choose **Open**.
-3. If your Mac doesn't have Apple's free Command Line Tools, Nativ asks you to install them. Nativ uses them to build
-   each game on your Mac. Install them from the window that opens, then open Nativ again.
+3. If your Mac doesn't have Apple's free Command Line Tools, Nova Recomp asks you to install them. Nova Recomp uses them to build
+   each game on your Mac. Install them from the window that opens, then open Nova Recomp again.
 
 **On Windows**
 
 1. Unzip the download anywhere you like, outside `Program Files`.
-2. Double-click **Project Nativ.exe**. Nativ isn't signed yet, so Windows may say it protected your PC: choose
+2. Double-click **Phantasy Star Nova Recomp.exe**. Nova Recomp isn't signed yet, so Windows may say it protected your PC: choose
    **More info**, then **Run anyway**. You only do this once per download.
 
 **On Linux and Steam Deck**
@@ -44,12 +44,12 @@ Nothing you add leaves your computer, and Nativ itself contains no Sony or game 
    Permissions (or `chmod +x` on it).
 2. Open it. On a Steam Deck, in Desktop Mode, add it to Steam as a non-Steam game, then start it from Game Mode.
 
-Nativ keeps your games, builds and saves in its library, a folder apart from the install, so replacing the install never
-touches them: `~/Library/Application Support/ProjectNativ/Nativ/library` on a Mac,
-`%LOCALAPPDATA%\ProjectNativ\Nativ\library` on Windows and `~/.local/share/ProjectNativ/Nativ/library` on Linux.
+Nova Recomp keeps your games, builds and saves in its library, a folder apart from the install, so replacing the install never
+touches them: `~/Library/Application Support/Phantasy Star Nova Recomp/library` on a Mac,
+`%LOCALAPPDATA%\Phantasy Star Nova Recomp\library` on Windows and `~/.local/share/Phantasy Star Nova Recomp/library` on Linux.
 
 **Updating:** when a new version is out, the launcher says so above your library, with a link to its download page.
-On a Mac, drag the new Project Nativ into Applications and replace the old one; on Windows, replace the `ProjectNativ`
+On a Mac, drag the new Phantasy Star Nova Recomp into Applications and replace the old one; on Windows, replace the `PhantasyStarNovaRecomp`
 folder with the new one; on Linux, the `.AppImage` with the new one. Your library stays where it is. Each game rebuilds once with the new version the next time
 you play it.
 
@@ -59,23 +59,23 @@ After a welcome screen, the launcher walks you through four steps. You can come 
 **Setup**, at the top right.
 
 1. **Firmware.** Download the PS Vita system software update file (`PSVUPDAT.PUP` or `PSP2UPDAT.PUP`, version 3.74;
-   any recent version works) from Sony's page, which the launcher links to, then choose the file. Nativ decrypts it
+   any recent version works) from Sony's page, which the launcher links to, then choose the file. Nova Recomp decrypts it
    once.
 2. **Games.** Add your games and their updates. Each one is decrypted and checked against its game pack, which knows
    which versions it plays. Licences are kept once, so later updates and add-ons of the same game just add.
-3. **Online name.** The name other players see when you play online. It shows as `ntv_` plus your name, so they know
+3. **Online name.** The name other players see when you play online. It shows as `nva_` plus your name, so they know
    you're playing on PC. Up to 10 letters, digits, `-` or `_`.
 4. **Done.** Your library opens.
 
 ## Building and playing
 
-The first time you play a game, Nativ builds it into a native program on your computer. That takes a few minutes:
+The first time you play a game, Nova Recomp builds it into a native program on your computer. That takes a few minutes:
 about two for Shovel Knight, and longer for the bigger games, Killzone the longest. After that it starts straight away.
 
-After you update Nativ, the next Play brings that game's build up to date before it starts. That's usually under a
+After you update Nova Recomp, the next Play brings that game's build up to date before it starts. That's usually under a
 minute; when an update changes how games are translated, it's as long as the first build.
 
-The first time you start a game, Nativ may pause it on a "Preparing shaders" card while it builds the game's shaders
+The first time you start a game, Nova Recomp may pause it on a "Preparing shaders" card while it builds the game's shaders
 for your GPU. Killzone takes a few minutes; the other games take seconds and usually don't show the card. You can skip
 it and play at once: the shaders keep building while you play, with short pauses until they're done. Later starts are
 quick. The card comes back only when there's something new to build, such as after an update.
@@ -152,9 +152,9 @@ has a menu with that game's own options. Some worth knowing:
 
 Killzone: Mercenary plays online (multiplayer and Botzone), and Unit 13 plays two-player co-op. The **Play online**
 switch is on by default, in Settings, the first-run setup and the F10 menu's Game page. Unit 13's Network Pass counts
-as owned. If you haven't chosen an online name, Nativ asks for one the first time you start a game that plays online.
+as owned. If you haven't chosen an online name, Nova Recomp asks for one the first time you start a game that plays online.
 
-- **On the same network**, copies of Nativ find each other by themselves. If one computer has a firewall that blocks
+- **On the same network**, copies of Nova Recomp find each other by themselves. If one computer has a firewall that blocks
   incoming traffic, allow UDP ports 36580 and 36581 from your local network. On Linux with ufw:
   `sudo ufw allow from 192.168.0.0/24 to any port 36580:36581 proto udp`. On Windows, choose **Allow** when the
   firewall asks about a game the first time it goes online.
@@ -168,7 +168,7 @@ as owned. If you haven't chosen an online name, Nativ asks for one the first tim
   online** and start the game again. Type the same **Party code** on every computer to meet only each other; without one
   you meet everyone. The steps are on the [multiplayer page](psnova/multiplayer.md).
 - **Some networks can't connect.** Behind some mobile, carrier or university networks, two copies can't reach each other
-  directly, and Nativ has no relay of its own yet. Playing on the same network always works.
+  directly, and Nova Recomp has no relay of its own yet. Playing on the same network always works.
 - **What other players see:** your online name and your computer's IP address, as in any peer-to-peer game. Copies
   that meet over the internet also list their address in the public BitTorrent DHT. Names aren't verified, so anyone
   can call themselves anything.
@@ -178,7 +178,7 @@ The F10 menu's Game page shows whether you're linked to other players.
 
 ## Saves
 
-Each game's saves live in your library, at `decrypted/<title id>/recomp/fs/savedata0/`. Nativ keeps them when you
+Each game's saves live in your library, at `decrypted/<title id>/recomp/fs/savedata0/`. Nova Recomp keeps them when you
 update. Copy that folder somewhere safe to back them up. Phantasy Star Nova's release keeps them in
 `NovaData\Player\savedata0`, with backups in its F10 menu ([save backups](psnova/save-backups.md)).
 
@@ -187,7 +187,7 @@ update. Copy that folder somewhere safe to back them up. Phantasy Star Nova's re
 1. When something goes wrong, press **F5** straight away. That marks the moment in the log and saves pictures of the
    last three seconds of frames.
 2. Note what you were doing.
-3. Back in the launcher, open the game's **⋯** menu and choose **Report a problem**. Nativ gathers the game's logs from
+3. Back in the launcher, open the game's **⋯** menu and choose **Report a problem**. Nova Recomp gathers the game's logs from
    its last two sessions, the launcher's log, your settings and the pictures from your last F5 into one zip, then shows
    it in its folder. It holds no game files, saves or keys, and your home folder's name is left out of the logs.
 4. Send the zip with your note. Without F5 pictures it's well under a megabyte; with them, up to a few tens of megabytes,
@@ -209,14 +209,14 @@ update. Copy that folder somewhere safe to back them up. Phantasy Star Nova's re
 ## Troubleshooting
 
 - **macOS says the app can't be opened, or is damaged.** Run the Terminal command from Installing, step 2. Or open
-  System Settings, then Privacy & Security, and choose **Open Anyway** beside Project Nativ.
+  System Settings, then Privacy & Security, and choose **Open Anyway** beside Phantasy Star Nova Recomp.
 - **A game won't build.** On a Mac, check that the Command Line Tools are installed: run `xcode-select --install` in
   Terminal. Send `session.log` if it still fails.
 - **The game window closes as it starts.** Check that the game's files are still where you added them from, for example
   a drive that's no longer connected or mounted.
 - **No other players online.** Check the Play online switch, and the firewall note above.
-- **Windows says Smart App Control blocked a game.** Windows judges each new program once, and every game Nativ builds is
-  new to it, so now and then it refuses one. Choose **Rebuild and try again** in the dialog Nativ shows: the rebuilt game
+- **Windows says Smart App Control blocked a game.** Windows judges each new program once, and every game Nova Recomp builds is
+  new to it, so now and then it refuses one. Choose **Rebuild and try again** in the dialog Nova Recomp shows: the rebuilt game
   is a new file, and Windows checks it afresh. If that's refused too, turn Smart App Control off in Windows Security, under
   App & browser control, then Smart App Control settings. On most versions of Windows 11 it can't be turned back on
   without reinstalling Windows.

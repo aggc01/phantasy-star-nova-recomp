@@ -1,11 +1,11 @@
 name: Bug report
-description: Something in a game or the launcher doesn't work as it should
+description: Something in the game or its Setup doesn't work as it should
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. The quickest fix starts with the report zip: press **F5** right after the problem happens, then in the launcher open the game's **⋯** menu and choose **Report a problem** ([how it works](https://github.com/TheLostPantheon/nativ/blob/main/docs/player-guide.md#reporting-a-bug)).
+        Thanks for reporting. A support report helps most: open **Setup Phantasy Star Nova.exe**, click **Support report** and attach the ZIP it makes ([what is in it](https://github.com/aggc01/phantasy-star-nova-recomp/blob/psnova/dev/psnova/release/README.md#if-the-game-or-setup-has-a-problem-support-reports)).
         Please don't attach game files, firmware, saves or licences.
   - type: dropdown
     id: game
@@ -20,8 +20,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: Nativ version
-      placeholder: v0.1.0
+      label: Phantasy Star Nova Recomp version
+      description: The number of the recomp, not the game's own 1.05. **Setup Phantasy Star Nova.exe** shows it under the title on its first page.
+      placeholder: 0.3.5 Beta
     validations:
       required: true
   - type: input
@@ -29,7 +30,7 @@ body:
     attributes:
       label: Your computer
       description: The operating system and its version, and the CPU or GPU if you know them.
-      placeholder: macOS 15.3, MacBook Air M2
+      placeholder: Windows 11, Ryzen 5 5600, RTX 3060
     validations:
       required: true
   - type: textarea
@@ -47,5 +48,5 @@ body:
   - type: textarea
     id: report
     attributes:
-      label: Report zip
-      description: Drag the zip from **Report a problem** here. Over 25 MB (with F5 pictures), share a link to it instead.
+      label: Support report
+      description: Drag the ZIP from Setup's **Support report** here. Add pictures or a video too if they show the problem.

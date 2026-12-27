@@ -7,8 +7,8 @@ __pycache__/
 .DS_Store
 # build outputs: Dear ImGui's objects, gfxreplay and the other tools, the gate's logs; the launcher beside its source
 build/
-launcher/nativ
-launcher/nativ.exe
+launcher/nova-recomp
+launcher/nova-recomp.exe
 launcher/SDL3.dll
 launcher/obj_win/
 # agent worktrees

@@ -1,4 +1,4 @@
-# Working on Nativ
+# Working on Nova Recomp
 
 This is the starting point for working on the code. It covers the pipeline that turns a game into a program, how
 games, versions and licences are handled, and how to work across machines. The other guides go deeper:
@@ -89,28 +89,28 @@ are MSL inside `gfx_gpu.c` and `post.c`; change both sides together.
 ## Making a release
 
 A release is three downloads, one per OS, each the whole install: the tools (`vitarecomp dist`), the toolchain a game
-build needs, a standalone Python and the launcher. On a Mac that is one app, Project Nativ.app, in a `.dmg` beside a
+build needs, a standalone Python and the launcher. On a Mac that is one app, Phantasy Star Nova Recomp.app, in a `.dmg` beside a
 link to Applications (the tools in its `Contents/Resources`, the launcher as its program); on Windows a zip holding a
-`ProjectNativ` folder; on Linux an AppImage, that same folder in one file (`appimagetool`, pinned, made into one by
+`PhantasyStarNovaRecomp` folder; on Linux an AppImage, that same folder in one file (`appimagetool`, pinned, made into one by
 `release.sh`). `dev/macos-install.sh`,
 `dev/windows-install.sh` (made on macOS or Linux) and `dev/linux-install.sh` (made on Linux) build them, each from a
 toolchain built first by `runtime/platform/<os>/setup-toolchain.sh`. Every download those scripts make is pinned by
 its SHA-256.
 
 1. Tag the commit (`git tag v0.1.0`) and check it out with nothing uncommitted.
-2. On the Mac: `NATIV_RELEASES=<owner>/<repo> dev/release.sh v0.1.0 mac windows`; on Linux the same with `linux`.
+2. On the Mac: `NOVA_RELEASES=<owner>/<repo> dev/release.sh v0.1.0 mac windows`; on Linux the same with `linux`.
    Copy the Linux zip into the Mac's `build/release/v0.1.0/` and run `dev/release.sh v0.1.0` there once more to write
    `SHA256SUMS` over all three.
 3. Publish: the script prints the `gh release create` command.
 
-`NATIV_RELEASES` names the GitHub repository whose releases are the installs' updates: `vitarecomp dist` writes it to
+`NOVA_RELEASES` names the GitHub repository whose releases are the installs' updates: `vitarecomp dist` writes it to
 `updates.txt`, and the launcher runs `vitarecomp update-check` at start (GitHub asked at most once a day), which shows a
 newer release's tag above the library. Versions compare as `vX.Y.Z`; a build that isn't a release is never told.
 
-Signing needs your own accounts, set in the ignored `dev/local.env`: `NATIV_SIGN_ID` (a Developer ID Application
+Signing needs your own accounts, set in the ignored `dev/local.env`: `NOVA_SIGN_ID` (a Developer ID Application
 identity) signs every program and library in the Mac app, the app and the `.dmg`, with the hardened runtime;
-`NATIV_NOTARY_PROFILE` (a `notarytool` profile) notarises the app and then the `.dmg`, stapling both, so a player's
-Mac opens it with one "downloaded from the internet" question. `NATIV_SIGN_CMD` signs the Windows launcher. Nothing
+`NOVA_NOTARY_PROFILE` (a `notarytool` profile) notarises the app and then the `.dmg`, stapling both, so a player's
+Mac opens it with one "downloaded from the internet" question. `NOVA_SIGN_CMD` signs the Windows launcher. Nothing
 writes inside the app once it's made (a signed app must match its signature): builds go to the library and compiled
 Python to the settings folder.
 

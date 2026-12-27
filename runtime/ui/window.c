@@ -1522,7 +1522,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 	if (scale < 1) scale = 1;
 	int ww0 = 960 * scale, wh0 = 544 * scale;
 	{ const char *e = getenv("RECOMP_WINDOW_SIZE"); int a, b; if (e && sscanf(e, "%dx%d", &a, &b) == 2 && a >= 320 && b >= 180) { ww0 = a; wh0 = b; } }   /* RECOMP_WINDOW_SIZE=<w>x<h> (points): a test window of another shape, e.g. 1280x540 for 21:9 */
-	{ const char *name = getenv("RECOMP_GAME_NAME"); win = SDL_CreateWindow(name && *name ? name : "Project Nativ", ww0, wh0, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY); }
+	{ const char *name = getenv("RECOMP_GAME_NAME"); win = SDL_CreateWindow(name && *name ? name : "Phantasy Star Nova Recomp", ww0, wh0, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY); }
 	{	/* the app icon (assets/brand): the install's, as vitarecomp run names it (an AppImage's moves on every start), else
 		 * the one the build saw */
 		const char *ip = getenv("RECOMP_ICON");

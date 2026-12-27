@@ -72,7 +72,7 @@
   vitarecomp report    <title>              a bug report: the game's logs, the launcher's, the settings and the
                                             newest F5 frame history in one zip, <library>/reports/<title>-<time>.zip
   vitarecomp update-check                   is a newer release out? "update <tag> <page>" or "current" (an install
-                                            whose dist named a release channel, NATIV_RELEASES; GitHub asked once a day)
+                                            whose dist named a release channel, NOVA_RELEASES; GitHub asked once a day)
                                             (no game files, saves or keys; the launcher's card: Report a problem)
 
 Everything generated lives in the player's library, under dump/decrypted/<title>/ (pipeline/datadir.py: <root>/dump
@@ -955,18 +955,18 @@ def cmd_recipes(g):
 # builds read vk_shaders.h). The library is not in it (datadir.py), so a new dist written over an install replaces the
 # program and leaves the player's games, builds, saves and Python where they are.
 SHIPS = ("vitarecomp", "README.md", "LICENSE", "THIRD_PARTY.md", "requirements.txt", "launcher/", "pipeline/", "recompiler/",
-         "decrypt/", "runtime/", "packs/", "third_party/", "assets/brand/png/", "assets/brand/nativ.ico", "assets/brand/nativ.icns",
+         "decrypt/", "runtime/", "packs/", "third_party/", "assets/brand/png/", "assets/brand/nova.ico", "assets/brand/nova.icns",
          "dev/framediff.py")   # (check's comparison: an install can gate itself)
-NOT_SHIPPED = ("decrypt/vitadecrypt/tests/", "runtime/tests/", "runtime/gfx/shaders/", "runtime/gfx/fsr/passes/", "runtime/gfx/fsr/build.sh", "runtime/gfx/fsr/passes.py", "runtime/gfx/fsr/clears.glsl", "runtime/gfx/fsr/ffx_fsr3upscaler_callbacks_nativ.h", "runtime/debug/gfxreplay.c",
+NOT_SHIPPED = ("decrypt/vitadecrypt/tests/", "runtime/tests/", "runtime/gfx/shaders/", "runtime/gfx/fsr/passes/", "runtime/gfx/fsr/build.sh", "runtime/gfx/fsr/passes.py", "runtime/gfx/fsr/clears.glsl", "runtime/gfx/fsr/ffx_fsr3upscaler_callbacks_nova.h", "runtime/debug/gfxreplay.c",
                "runtime/debug/build_replay.sh", "third_party/kenney-prompts/make.py")
-BUILT = ("launcher/nativ", "launcher/nativ.exe", "launcher/SDL3.dll", "launcher/libSDL3.so.0")   # (the launcher as built here: untracked, shipped when present)
-DIST_LIST = ".nativ-dist"   # (the files a dist wrote: the next one over it removes those it no longer ships, and only those)
+BUILT = ("launcher/nova-recomp", "launcher/nova-recomp.exe", "launcher/SDL3.dll", "launcher/libSDL3.so.0")   # (the launcher as built here: untracked, shipped when present)
+DIST_LIST = ".nova-dist"   # (the files a dist wrote: the next one over it removes those it no longer ships, and only those)
 
 
 def cmd_dist(out):
     tracked = subprocess.run(["git", "-C", ROOT, "ls-files", "-z"], capture_output=True, text=True, check=True).stdout.split("\0")
     def ships(f): return any(f == s or (s.endswith("/") and f.startswith(s)) for s in SHIPS) and not f.startswith(NOT_SHIPPED)
-    built = set(BUILT) if os.environ.get("NATIV_DIST_BUILT", "1") != "0" else set()   # (0: an install for another OS, whose launcher its script builds)
+    built = set(BUILT) if os.environ.get("NOVA_DIST_BUILT", "1") != "0" else set()   # (0: an install for another OS, whose launcher its script builds)
     files = sorted({f for f in tracked if f and ships(f)} | built)
     files = [f for f in files if os.path.isfile(os.path.join(ROOT, f))]
     out = os.path.abspath(out); listing = os.path.join(out, DIST_LIST)
@@ -989,15 +989,15 @@ def cmd_dist(out):
     with open(os.path.join(out, "version.txt"), "w", newline="\n") as v: v.write(ver + "\n")   # (not VERSION: on a
     # case-insensitive disk that is C++'s <version> to a build with the install on its include path)
     extra = ["version.txt"]
-    rel = os.environ.get("NATIV_RELEASES", "").strip()   # (owner/repo whose GitHub releases are this install's updates)
+    rel = os.environ.get("NOVA_RELEASES", "").strip()   # (owner/repo whose GitHub releases are this install's updates)
     if rel:
-        if not re.fullmatch(r"[\w.-]+/[\w.-]+", rel): die(f"vitarecomp dist: NATIV_RELEASES={rel}: owner/repo")
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", rel): die(f"vitarecomp dist: NOVA_RELEASES={rel}: owner/repo")
         with open(os.path.join(out, UPDATES), "w", newline="\n") as v: v.write(f"github {rel}\n")
         extra.append(UPDATES)
     elif os.path.isfile(os.path.join(out, UPDATES)) and UPDATES in old: remove_file(os.path.join(out, UPDATES))
     with open(listing, "w", encoding="utf-8", newline="\n") as v: v.write("\n".join(files + extra) + "\n")
     say(f"dist {ver}: {len(files)} files -> {out}" + (f" ({gone} no longer shipped, removed)" if gone else ""))
-    if not any(f.startswith("launcher/nativ") for f in files): say("(no launcher built here: launcher/build.sh first, TARGET=windows for nativ.exe)")
+    if not any(f.startswith("launcher/nova-recomp") for f in files): say("(no launcher built here: launcher/build.sh first, TARGET=windows for nova-recomp.exe)")
 
 
 UPDATES = "updates.txt"   # (an install's release channel, "github <owner>/<repo>": cmd_dist writes it, cmd_update_check reads it)
@@ -1022,7 +1022,7 @@ def cmd_update_check():
     if latest is None:
         import ssl, urllib.request
         # (the release list, not /releases/latest: that one leaves out pre-releases, and beta builds are published as those)
-        req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases?per_page=30", headers={"User-Agent": "ProjectNativ", "Accept": "application/vnd.github+json"})
+        req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases?per_page=30", headers={"User-Agent": "PhantasyStarNovaRecomp", "Accept": "application/vnd.github+json"})
         ctx = ssl.create_default_context()
         for ca in ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"):   # (a standalone Python finds no system store on macOS and Linux)
             if os.path.isfile(ca): ctx.load_verify_locations(ca); break
@@ -1075,7 +1075,7 @@ def cmd_report(T):
     try: g = Game(T, "report"); name, version = g.NAME, g.VERSION or "unknown"
     except (Exception, SystemExit): name, version = T, "unknown"   # (no pack, or a copy the pack can't read: report what's there)
     ver = os.path.join(ROOT, "version.txt")
-    nativ = open(ver, encoding="utf-8").read().strip() if os.path.isfile(ver) else \
+    release = open(ver, encoding="utf-8").read().strip() if os.path.isfile(ver) else \
         subprocess.run(["git", "-C", ROOT, "describe", "--always", "--dirty"], capture_output=True, text=True).stdout.strip() or "unknown"
     home = os.path.expanduser("~")
     def private(b): return b.replace(home.encode(), b"~").replace(home.replace("\\", "/").encode(), b"~")
@@ -1085,7 +1085,7 @@ def cmd_report(T):
     f5 = sorted(glob.glob(os.path.join(glob.escape(OUT), "captures", "f5_*")), key=os.path.getmtime)
     f5 = f5[-1] if f5 else ""
     stamp = lambda p: time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(p)))
-    about = [("game", f"{name} ({T}), version {version}"), ("Project Nativ", nativ)] + _machine() + \
+    about = [("game", f"{name} ({T}), version {version}"), ("Phantasy Star Nova Recomp", release)] + _machine() + \
         [(n, f"written {stamp(p)}") for p, n in files if os.path.isfile(p)] + \
         ([("F5 frame history", f"{os.path.basename(f5)}, saved {stamp(f5)}")] if f5 else [("F5 frame history", "none saved")])
     os.makedirs(os.path.join(DUMP, "reports"), exist_ok=True)

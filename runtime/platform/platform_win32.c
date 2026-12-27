@@ -189,7 +189,7 @@ void plat_sleep_ns(uint64_t ns) {
 }
 
 /* NVIDIA keeps its Vulkan/OpenGL shader disk cache as one file pair per exe NAME, 1 GiB each, and deletes other names'
- * pairs whole when its folder is over the limit. Every Nativ game's program is game_host.exe, so two games (or two copies
+ * pairs whole when its folder is over the limit. Every game's program is game_host.exe, so two games (or two copies
  * of one) would share and crowd one pair. Unless the player set a folder (__GL_SHADER_DISK_CACHE_PATH), the cache goes beside
  * this program, nvidia-cache\, up to 4 GiB (__GL_SHADER_DISK_CACHE_SIZE). The driver reads these when it loads, so this runs
  * before the first Vulkan call (gfx_gpu_create_device). Other vendors' drivers ignore the variables. */

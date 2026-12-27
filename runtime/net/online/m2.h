@@ -1,5 +1,5 @@
 /* The local matching service (docs/online.md): Sony's NP Matching2 protocol served to the game's own
- * np_matching2 module over loopback, so a player's own Nativ can host rooms. Plain C: no guest memory, no Cpu. */
+ * np_matching2 module over loopback, so a player's own Nova Recomp can host rooms. Plain C: no guest memory, no Cpu. */
 #ifndef M2_H
 #define M2_H
 #include <stddef.h>

@@ -1,10 +1,10 @@
 /*
- * fsr.c: AMD FidelityFX FSR 3.1's upscaler run as Nativ's temporal anti-aliasing ("native AA": the render size is the
+ * fsr.c: AMD FidelityFX FSR 3.1's upscaler run as Nova Recomp's temporal anti-aliasing ("native AA": the render size is the
  * display size) on the main scene's colour, depth and motion vectors (gfx_gpu.c's motion pass, notes/motion-vectors.md
  * M4). Its passes are FidelityFX SDK v1.1.4's GLSL (third_party/fidelityfx, MIT) bound for SDL_GPU (passes.py,
- * ffx_fsr3upscaler_callbacks_nativ.h) and compiled ahead of time (build.sh -> ../fsr_shaders.h). This file is the
+ * ffx_fsr3upscaler_callbacks_nova.h) and compiled ahead of time (build.sh -> ../fsr_shaders.h). This file is the
  * SDK's host side (sdk/src/components/fsr3upscaler/ffx_fsr3upscaler.cpp) in C: its resources, its constants and the
- * order of its dispatches, with what Nativ does differently said where it does it.
+ * order of its dispatches, with what Nova Recomp does differently said where it does it.
  */
 #include "fsr.h"
 #include <math.h>
@@ -103,7 +103,7 @@ typedef struct { uint32_t mips, numWorkGroups, workGroupOffset[2], renderSize[2]
 static struct {
 	uint32_t rw, rh, dw, dh;   /* the render and display sizes they were made for */
 	SDL_GPUTexture *dil_mv, *dil_depth, *inter16, *luma[2], *spd, *depth_mip1, *frame_info, *shading, *reactive_masks, *new_locks, *acc[2], *upscaled[2], *luma_hist[2], *lut, *zero8, *out, *kept_in, *autoreactive;
-	SDL_GPUBuffer *rpnd, *spd_counter;   /* (Nativ: storage buffers for the SDK's two R32_UINT atomic textures, see the binding layer) */
+	SDL_GPUBuffer *rpnd, *spd_counter;   /* (Nova Recomp: storage buffers for the SDK's two R32_UINT atomic textures, see the binding layer) */
 	SDL_GPUSampler *linear;
 	int first, failed; uint32_t frame_index; float prev_jitter[2]; Constants c;
 	int keep; SDL_GPUTexture *last_acc;   /* (RECOMP_FSR_DUMP: keep the input; the history weight this frame wrote) */
@@ -144,7 +144,7 @@ static int make_all(SDL_GPUDevice *dev, SDL_GPUCommandBuffer *cmd, uint32_t w, u
 		F.upscaled[i] = tex(dev, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, dw, dh, 1, S | W);
 		F.luma_hist[i] = tex(dev, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, w, h, 1, S | W);
 	}
-	F.spd = tex(dev, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, w2, h2, 6, S | W | RW | C);   /* (Nativ: RGBA16F for the SDK's RG16F, see the binding layer; the six levels SPD stores) */
+	F.spd = tex(dev, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, w2, h2, 6, S | W | RW | C);   /* (Nova Recomp: RGBA16F for the SDK's RG16F, see the binding layer; the six levels SPD stores) */
 	F.depth_mip1 = tex(dev, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, w2, h2, 1, S | W);
 	F.frame_info = tex(dev, SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT, 1, 1, 1, S | W | RW | C);
 	F.shading = tex(dev, SDL_GPU_TEXTUREFORMAT_R8_UNORM, w2, h2, 1, S | W);
@@ -225,7 +225,7 @@ static int run(SDL_GPUDevice *dev, SDL_GPUCommandBuffer *cmd, int pass, int perm
 	return 1;
 }
 
-/* the camera FSR asks for (view-space depth: its disocclusion and lock tests in metres). Nativ doesn't know a game's:
+/* the camera FSR asks for (view-space depth: its disocclusion and lock tests in metres). Nova Recomp doesn't know a game's:
  * a near 0.1, far 1000, 60 degree vertical camera, as the SDK's samples, until a per-game value is worth it */
 static void depth_to_view(Constants *c, uint32_t w, uint32_t h, int inverted) {
 	float fmin = 0.1f, fmax = 1000.0f; const float fov = 1.0472f;

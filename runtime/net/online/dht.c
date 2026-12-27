@@ -1,4 +1,4 @@
-/* The BitTorrent DHT (BEP 5) as Nativ copies' meeting place on the internet (ONLINE.md, milestone 3): every copy of a
+/* The BitTorrent DHT (BEP 5) as Nova Recomp copies' meeting place on the internet (ONLINE.md, milestone 3): every copy of a
  * game announces itself under one key, SHA-1("Project Nativ online 1:" + the game's communication id), and looks up
  * who else did. It speaks from the overlay's UDP socket (overlay.c hands it every packet that starts with 'd', a
  * bencoded dict, and sends for it), so the port the DHT records with implied_port is that socket's mapping in the NAT

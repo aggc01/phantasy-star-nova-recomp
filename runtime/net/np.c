@@ -2,11 +2,11 @@
  * np.c: PSN on the host -- a local, signed-in account in place of Sony's network (whose servers a game no longer needs:
  * a community server takes its own game server's place, net.c's redirect).
  *
- *   identity  the online ID: "ntv_" and the player's name -- settings "online_id" (RECOMP_ONLINE_ID wins), at most 10
+ *   identity  the online ID: "nva_" and the player's name -- settings "online_id" (RECOMP_ONLINE_ID wins), at most 10
  *             letters, digits, '-' or '_', set from the launcher's setup or Settings or the F10 menu -- or, with none
- *             chosen, "ntv_" and a tag of this install's own (from its account ID). PSN's 16 in all, the last two kept for
+ *             chosen, "nva_" and a tag of this install's own (from its account ID). PSN's 16 in all, the last two kept for
  *             a suffix that tells two players with one name apart (notes/shipping-shape.md, "Online names": a game can't
- *             tell them apart, online_duo.sh NAME_A=NAME_B). A Nativ player is told from a Vita's at a
+ *             tell them apart, online_duo.sh NAME_A=NAME_B). A Nova Recomp player is told from a Vita's at a
  *             glance (the tag first: a scoreboard that cuts names short cuts the end), and nobody's computer user name
  *             goes online unasked. A 64-bit account ID, random, made once and kept (settings "np_account_id"), is what a
  *             server tells players apart by; the console id behind a server's machine id is apputil.c's open_psid.
@@ -26,7 +26,7 @@
  *             -- call 0x3010 "age" and skip it.) Mirage's developer: entitlements empty; its login accepts this (2026-10-22:
  *             Killzone 1.12 logged in and reached its Multiplayer menu). RECOMP_NP_TICKET_V2=1 sends 2.1 whatever is asked.
  *             Unsigned: only a server that accepts that (a community one: Mirage checks none) takes it. No entitlements.
- *   basic     friends and block lists empty; presence accepted; in-game data messages go to the other Nativ copy whose
+ *   basic     friends and block lists empty; presence accepted; in-game data messages go to the other Nova Recomp copy whose
  *             player they are for (online/basic_msg.c) and arrive through the game's handler at sceNpBasicCheckCallback.
  *   lookup    a user profile lookup finishes at once with the ID it was asked about.
  * Matching2 (rooms) and RUDP: Sony's own modules where a pack loads them (ONLINE.md), stubbed otherwise (main.c's
@@ -55,8 +55,8 @@ uint64_t np_account_id(void);
 void np_online_id(char out[17]) {
 	char b[64]; const char *e = getenv("RECOMP_ONLINE_ID");
 	if (e) snprintf(b, sizeof b, "%s", e); else settings_str("online_id", "", b, sizeof b);
-	const char *p = b;   /* (a name given with the tag, or the tags before it, nativ_ and Project Ativ's ativ_: once is enough) */
-	static const char *const tags[] = {"ntv_", "nativ_", "ativ_"};
+	const char *p = b;   /* (a name given with the tag, or the tags before it: once is enough) */
+	static const char *const tags[] = {"nva_", "ntv_", "nativ_", "ativ_"};
 	for (size_t t = 0; t < sizeof tags / sizeof *tags; t++) if (!strncasecmp(p, tags[t], strlen(tags[t]))) { p += strlen(tags[t]); break; }
 	char name[11] = {0}; int n = 0;
 	for (; *p && n < 10; p++) if (isalnum((unsigned char)*p) || *p == '-' || *p == '_') name[n++] = *p;
@@ -68,8 +68,8 @@ void np_online_id(char out[17]) {
 	/* a name clash's two digits, this game's own (discovery.c: another player in it had the name first); not with a name
 	 * given by RECOMP_ONLINE_ID (a test's, exactly as it says) */
 	char sfx[8] = ""; if (!e) settings_str("online_suffix", "", sfx, sizeof sfx);
-	if (strlen(sfx) == 2 && isdigit((unsigned char)sfx[0]) && isdigit((unsigned char)sfx[1])) snprintf(out, 17, "ntv_%s%s", name, sfx);
-	else snprintf(out, 17, "ntv_%s", name);
+	if (strlen(sfx) == 2 && isdigit((unsigned char)sfx[0]) && isdigit((unsigned char)sfx[1])) snprintf(out, 17, "nva_%s%s", name, sfx);
+	else snprintf(out, 17, "nva_%s", name);
 }
 uint64_t np_account_id(void) {
 	const char *e = getenv("RECOMP_NP_ACCOUNT_ID"); if (e && strtoull(e, 0, 16)) return strtoull(e, 0, 16);

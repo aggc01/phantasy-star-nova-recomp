@@ -864,7 +864,7 @@ static void h_receive_app_event(Cpu *c) { if (A0) memset(G(A0), 0, 0x404); RET(0
 static void h_app_event_parse(Cpu *c) { RET(0x80100620u); }   /* SCE_APPUTIL_ERROR_APPEVENT_PARSE_INVALID_DATA */
 /* SceKernelOpenPsId: the console's 16-byte id exposed to games (save ownership, online keys -- Mirage's moderation bans
  * by a machine id made from it, sent with the login). One per install: random, made once and kept (the shared settings'
- * "open_psid"), so a ban or a server's record is one player's, never every Nativ player's -- it was one fixed id for all.
+ * "open_psid"), so a ban or a server's record is one player's, never every Nova Recomp player's -- it was one fixed id for all.
  * A game that already has saves keeps the old fixed id (written to its own settings), in case it tied them to the
  * console; so does a scripted run (RECOMP_HEADLESS), for the gate. */
 static void open_psid(uint8_t id[16]) {

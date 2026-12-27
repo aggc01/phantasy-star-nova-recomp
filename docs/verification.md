@@ -1,6 +1,6 @@
 # Verification
 
-Nativ's promise is that a recompiled game behaves exactly like the original. That's only worth something if it's
+Nova Recomp's promise is that a recompiled game behaves exactly like the original. That's only worth something if it's
 checked, so every layer has a way to compare our result with a reference: the original instructions for the
 translated code, the firmware's behaviour for the runtime, and the software renderer for the GPU.
 

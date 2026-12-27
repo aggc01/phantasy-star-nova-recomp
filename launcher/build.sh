@@ -1,9 +1,9 @@
 #!/bin/zsh
-# Build Project Nativ's launcher (hub.cpp): build.sh [out]  ->  launcher/nativ by default.
+# Build Phantasy Star Nova Recomp's launcher (hub.cpp): build.sh [out]  ->  launcher/nova-recomp by default.
 # Dear ImGui's objects are the runtime build's cached ones (build/imgui/obj), built here too when missing;
 # only ImGui's own objects are linked -- that folder also holds the in-game overlay, which the hub doesn't use.
-# TARGET=windows: nativ.exe with llvm-mingw (runtime/platform/win/setup-toolchain.sh; ATIV_WIN_TOOLCHAIN, default ~/toolchains/ativ-win),
-# a windowed program with its manifest (nativ.manifest: UTF-8 as the process code page, Windows 10 1903+, so the UTF-8 paths
+# TARGET=windows: nova-recomp.exe with llvm-mingw (runtime/platform/win/setup-toolchain.sh; ATIV_WIN_TOOLCHAIN, default ~/toolchains/ativ-win),
+# a windowed program with its manifest (nova-recomp.manifest: UTF-8 as the process code page, Windows 10 1903+, so the UTF-8 paths
 # the launcher passes around -- a folder picked in a dialog, a player's own folder name -- reach fopen, stat and the stages'
 # command lines intact; no comment in it: "--" ends an XML comment and Windows then refuses to start the program) and the brand icon, SDL3.dll copied beside it; it finds
 # the repository from where it sits (launcher/, one level down), so no build machine's path is in it.
@@ -17,22 +17,22 @@ if [[ $TARGET == windows ]]; then
   [[ -x $BIN/x86_64-w64-mingw32-clang++ ]] || { echo "no Windows toolchain at $WT: run runtime/platform/win/setup-toolchain.sh"; exit 1; }
   CXX=$BIN/x86_64-w64-mingw32-clang++; SDL_CFLAGS=(-I$SDLW/include); SDL_LIBS=($SDLW/lib/libSDL3.dll.a)
   IMGUIOBJ=$ROOT/build/imgui/obj_win; IMFLAGS=(-D_FILE_OFFSET_BITS=64 -include $ROOT/runtime/platform/win32_compat.h)   # (the runtime build's flags: one set of objects for both)
-  OUT=${1:-$H/nativ.exe}; ROOTDEF=.
+  OUT=${1:-$H/nova-recomp.exe}; ROOTDEF=.
   # the resources: the manifest and an icon made from the brand PNGs (an .ico of PNG images, 16 to 256 px)
   W=$H/obj_win; mkdir -p $W
-  python3 - $ROOT/assets/brand/png $W/nativ.ico <<'EOF'
+  python3 - $ROOT/assets/brand/png $W/nova.ico <<'EOF'
 import struct, sys
 sizes = [16, 32, 48, 256]; imgs = [open(f"{sys.argv[1]}/icon-{s}.png", "rb").read() for s in sizes]
 head = struct.pack("<HHH", 0, 1, len(imgs)); off = 6 + 16 * len(imgs); dirs = b""
 for s, b in zip(sizes, imgs): dirs += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32, len(b), off); off += len(b)
 open(sys.argv[2], "wb").write(head + dirs + b"".join(imgs))
 EOF
-  print -r -- "1 ICON \"$W/nativ.ico\"
-1 24 \"$H/nativ.manifest\"" > $W/nativ.rc
-  $BIN/x86_64-w64-mingw32-windres $W/nativ.rc -O coff -o $W/nativ_res.o
-  LINK=($W/nativ_res.o -mwindows -static -lpthread)
+  print -r -- "1 ICON \"$W/nova.ico\"
+1 24 \"$H/nova-recomp.manifest\"" > $W/nova-recomp.rc
+  $BIN/x86_64-w64-mingw32-windres $W/nova-recomp.rc -O coff -o $W/nova_res.o
+  LINK=($W/nova_res.o -mwindows -static -lpthread)
 else
-  OUT=${1:-$H/nativ}
+  OUT=${1:-$H/nova-recomp}
   # an install's toolchain (runtime/platform/linux/setup-toolchain.sh; ATIV_LINUX_TOOLCHAIN, else <root>/toolchain when there is one):
   # zig's clang and libc++, SDL3 copied beside the launcher (found through $ORIGIN), nothing of the machine's but its C library
   LT=${ATIV_LINUX_TOOLCHAIN:-}; [[ -z $LT && -x $ROOT/toolchain/bin/c++ ]] && LT=$ROOT/toolchain

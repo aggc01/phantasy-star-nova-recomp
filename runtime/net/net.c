@@ -200,7 +200,7 @@ static const char *addr_str(const struct sockaddr_in *sa, char *buf, size_t n) {
  * plain socket that never reads ("ConnDummy") under its P2P one ("ConnEcho", vport 0xfffe). Here a port with P2P sockets
  * is a host UDP socket, a mux, and the guest sockets on it read through loopback UDP sockets of their own, which recv,
  * poll and epoll treat like any other: {address, port, vport} ahead of the data. P2P datagrams go framed {'N', 'P', the
- * source vport, the destination vport} (both as the guest stores them: network order; Nativ to Nativ, where a Vita's
+ * source vport, the destination vport} (both as the guest stores them: network order; Nova to Nova, where a Vita's
  * UDPP2P frames and encrypts its own way) and arrive at the socket bound to the destination vport; anything else arrives
  * at the plain socket sharing the port, which also sends through the mux (STUN sees the shared port). The P2P port, 3658,
  * moves to the next free one when another copy on this machine has it: getsockname reports the real port, which the
@@ -889,12 +889,12 @@ static void h_netctl_info(Cpu *c) {   /* (code, SceNetCtlInfo *): a 0x100-byte u
 	uint8_t *o = G(A1); memset(o, 0, 0x100);
 	char ip[32], mask[32]; game_ipv4(ip, mask, sizeof ip);
 	switch (A0) {
-	case 1: strcpy((char *)o, "Nativ"); break;                       /* CNF_NAME */
+	case 1: strcpy((char *)o, "Nova Recomp"); break;                 /* CNF_NAME */
 	case 2: break;                                                    /* DEVICE: wireless */
 	case 3: { static const uint8_t mac[6] = { 0x02, 0x41, 0x54, 0x49, 0x56, 0x01 }; memcpy(o, mac, 6); break; }   /* ETHER_ADDR (locally administered) */
 	case 4: WR32(A1, 1500); break;                                    /* MTU */
 	case 5: WR32(A1, 1); break;                                       /* LINK: up */
-	case 7: strcpy((char *)o, "Nativ"); break;                        /* SSID */
+	case 7: strcpy((char *)o, "Nova Recomp"); break;                  /* SSID */
 	case 8: WR32(A1, 2); break;                                       /* WIFI_SECURITY: WPA-PSK */
 	case 10: WR32(A1, 100); break;                                    /* RSSI_PERCENTAGE */
 	case 11: WR32(A1, 6); break;                                      /* CHANNEL */
@@ -1113,7 +1113,7 @@ static void h_netctl_if_state(Cpu *c) { if (A0) WR32(A0, 4); RET(0); }
 static void h_net_random32(Cpu *c) { if (!A0) { RET(0x80410116u); return; } uint32_t v; plat_random(&v, 4); WR32(A0, v); RET(0); }
 /* SceNetInternal_333F9CB3(s, cmd, arg): the kernel's UDPP2P crypto associations, set up by np_matching2's signaling ('P'
  * ioctls on its P2P sockets: 0x802450c8 flush, 0xc02450ca the local key (16 bytes at +0x10, sent to peers), 0x802450cb add a
- * peer, 0x802450cc remove one, 0x800250cf bind the echo socket). Nativ-to-Nativ P2P traffic is not encrypted: all succeed. */
+ * peer, 0x802450cc remove one, 0x800250cf bind the echo socket). Nova-to-Nova P2P traffic is not encrypted: all succeed. */
 static void h_net_internal_ioctl(Cpu *c) { if (A1 == 0xc02450cau && A2) plat_random(G(A2 + 0x10), 16); RET(0); }
 /* sceNetHtonll / sceNetNtohll(u64): the 64-bit swap, in r0:r1 (np_matching2 reads a room's password slot mask and a
  * member's join date with it: the stub's error code as the mask made every slot private, so no room could be joined) */

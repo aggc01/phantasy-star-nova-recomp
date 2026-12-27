@@ -1,7 +1,7 @@
 #!/bin/bash
 # Does a self-contained Linux install (dev/linux-install.sh) build a game on a machine with no compiler, no headers, no
 # development libraries and no Python -- a Steam Deck's SteamOS -- and does what it builds run?
-#   sealed_linux_build.sh <install folder> [title, default PCSE00640] [work folder, default ~/.cache/nativ-sealed]
+#   sealed_linux_build.sh <install folder> [title, default PCSE00640] [work folder, default ~/.cache/nova-recomp-sealed]
 # 1. A stand-in system: Arch Linux's bootstrap root (SteamOS is Arch underneath) with /usr/include deleted, as SteamOS ships
 #    it. It has bash, coreutils and glibc, and no gcc, clang, make, pkg-config, python or SDL.
 # 2. A test library holding a copy of the title's analysed game (this checkout's dump/decrypted/<title>, without its builds),
@@ -11,7 +11,7 @@
 #    build on this machine's GPU (this checkout's vitarecomp test, which runs the binary as built), and its frame compared
 #    with the title's reference.
 set -euo pipefail
-INST=$(cd "${1:?usage: sealed_linux_build.sh <install folder> [title] [work folder]}" && pwd); T=${2:-PCSE00640}; W=${3:-$HOME/.cache/nativ-sealed}
+INST=$(cd "${1:?usage: sealed_linux_build.sh <install folder> [title] [work folder]}" && pwd); T=${2:-PCSE00640}; W=${3:-$HOME/.cache/nova-recomp-sealed}
 H=$(cd "$(dirname "$0")/../.." && pwd)
 ROOTFS=$W/rootfs LIB=$W/library
 mkdir -p "$W"
@@ -39,21 +39,21 @@ EXTRA=(); while IFS= read -r l; do
   t=$(readlink -f "$SRC/${l#"$LIB/decrypted/$T/"}"); [[ -d $t ]] || continue
   ln -sfn "$t" "$l"; EXTRA+=(--ro-bind "$t" "$t")
 done < <(find "$LIB/decrypted/$T" -maxdepth 3 -type l)
-sealed() {   # a command inside the stand-in root: the install at /nativ, the library at /library, no network
-  bwrap --ro-bind "$ROOTFS" / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run --tmpfs /home --bind "$INST" /nativ --bind "$LIB" /library "${EXTRA[@]}" \
-    --unshare-all --die-with-parent --clearenv --setenv PATH /usr/bin --setenv HOME /tmp --setenv ATIV_DUMP /library --chdir /nativ "$@"
+sealed() {   # a command inside the stand-in root: the install at /nova-recomp, the library at /library, no network
+  bwrap --ro-bind "$ROOTFS" / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run --tmpfs /home --bind "$INST" /nova-recomp --bind "$LIB" /library "${EXTRA[@]}" \
+    --unshare-all --die-with-parent --clearenv --setenv PATH /usr/bin --setenv HOME /tmp --setenv ATIV_DUMP /library --chdir /nova-recomp "$@"
 }
-mkdir -p "$ROOTFS/nativ" "$ROOTFS/library"   # (mount points: the root is bound read-only)
+mkdir -p "$ROOTFS/nova-recomp" "$ROOTFS/library"   # (mount points: the root is bound read-only)
 sealed /bin/true || { echo "bubblewrap can't start the stand-in root"; exit 1; }
 sealed /bin/sh -c 'for x in cc gcc clang python3 python pkg-config; do command -v $x; done' | grep . && { echo "a compiler or Python is reachable inside: not sealed"; exit 1; }
 t0=$(date +%s)
-sealed /nativ/python/bin/python3 /nativ/pipeline/vitarecomp.py recompile "$T"
-sealed /nativ/python/bin/python3 /nativ/pipeline/vitarecomp.py build "$T"
+sealed /nova-recomp/python/bin/python3 /nova-recomp/pipeline/vitarecomp.py recompile "$T"
+sealed /nova-recomp/python/bin/python3 /nova-recomp/pipeline/vitarecomp.py build "$T"
 echo "sealed recompile + build: $(( $(date +%s) - t0 )) s"
 
 B=$(find "$LIB/decrypted/$T/recomp" -maxdepth 1 -name '*_host' -type f | head -1)
 [[ -n $B ]] || { echo "FAIL: no binary built"; exit 1; }
-worst=$(for f in "$B" "$(dirname "$B")/libSDL3.so.0" "$INST/launcher/nativ"; do objdump -T "$f" | grep -o 'GLIBC_[0-9.]*'; done | sort -t. -k2,2n -k3,3n -u | tail -1)
+worst=$(for f in "$B" "$(dirname "$B")/libSDL3.so.0" "$INST/launcher/nova-recomp"; do objdump -T "$f" | grep -o 'GLIBC_[0-9.]*'; done | sort -t. -k2,2n -k3,3n -u | tail -1)
 echo "binaries ask for glibc up to: ${worst#GLIBC_}"
 NEEDED=$(objdump -p "$B" | awk '/NEEDED/ {print $2}' | tr '\n' ' '); echo "the game binary needs: $NEEDED"
 for n in $NEEDED; do case $n in libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|ld-linux-x86-64.so.2|libSDL3.so.0|librt.so.1) ;; *) echo "FAIL: needs $n, which SteamOS may not have"; exit 1 ;; esac; done

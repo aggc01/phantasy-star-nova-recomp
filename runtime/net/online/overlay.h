@@ -33,7 +33,7 @@ int ov_linked_ip(uint32_t ip);   /* (network order) a copy is linked straight at
 void ov_regroup(const char comm[12]);   /* the copies of another group from here on */
 void ov_add_candidate(uint64_t id, uint32_t ip, uint16_t port);   /* (network order) where a copy heard of may be reached */
 int ov_counts(int *linked, int *known);   /* the copies linked now and known at all; the overlay's port (0: off) */
-void ov_relay(int on);   /* a node (servers/nativ-node): relays between the copies linked to it, of any game; before ov_start */
+void ov_relay(int on);   /* a node (servers/nova-node): relays between the copies linked to it, of any game; before ov_start */
 uint64_t ov_relayed(void);   /* a node: the bytes it has passed on */
 void ov_streams_dump(void);   /* every stream's state, to stderr (a proxy that gave up on its room: RECOMP_M2_LOG) */
 #endif

@@ -38,7 +38,7 @@ for t in cc:cc c++:c++ ar:ar ranlib:ranlib; do n=${t%%:*}; sub=${t##*:}
   tgt=; [[ $n == cc || $n == c++ ]] && tgt="-target x86_64-linux-gnu.$GLIBC"
   # (the compilers: each run's own local cache, deleted after it -- zig keeps a copy of every object it compiles there, which
   # would double a game build's disk use; libc++ and the libc stubs it builds once stay in the global cache)
-  if [[ -n $tgt ]]; then run='L=$(mktemp -d "${TMPDIR:-/tmp}/nativ-zig.XXXXXX") || exit 1
+  if [[ -n $tgt ]]; then run='L=$(mktemp -d "${TMPDIR:-/tmp}/nova-recomp-zig.XXXXXX") || exit 1
 ZIG_LOCAL_CACHE_DIR=$L "$D/zig/zig" '"$sub $tgt"' "$@"; r=$?; rm -rf "$L"; exit $r'
   else run='exec "$D/zig/zig" '"$sub"' "$@"'; fi
   cat > "bin/$n" <<EOF
