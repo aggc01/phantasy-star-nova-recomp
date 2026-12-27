@@ -3,12 +3,12 @@
   "channel": "stable",
   "components": {
     "engine": {
-      "content_sha256": "ddf95ad896643fa06cda4929d916e672e6f9c0e2d726cb501caffdb6bad82e69",
+      "content_sha256": "3b1f378005b0bb249f0fd4ac4a439ed1142cc30342d378b48c8c78ac2d2064ac",
       "files": 325,
-      "payload": "engine-ddf95ad896643fa0.zip",
+      "payload": "engine-3b1f378005b0bb24.zip",
       "rebuild": "full",
-      "sha256": "0375510283ffd1a6ada3ddfd30c9094aa7b721c01d96d804c0cd4113700ac474",
-      "size": 3660977
+      "sha256": "92c4ef57bd3f8bb100382933fb7b459d3670fd65e0607eb549b622a901a07c11",
+      "size": 3671522
     },
     "movies": {
       "content_sha256": "8b070a9f5709c5ecd7f29e4a417165bde68737e7d9b968955f86c8894b133b5e",
@@ -28,9 +28,14 @@
     }
   },
   "min_updater": 1,
-  "notes": "0.3.0 Beta: co-op over the network, a first version (F10 > Game > Play online, off until you turn it on), faster on NVIDIA cards at high resolutions, 4:3 screens, HUD size, field of view, 21:9 and 32:9 without stretching, and fixes for dialogue choices, the colour editor, wide screens, memory while minimized and saves. Download the full release for the new Setup: a progress bar, repair, and the add-ons (DLC) in English. The game is rebuilt (about 30 minutes).",
-  "published": "2026-12-23T13:36:06Z",
-  "release": 7,
+  "news": {
+    "payload": "news-debcfa1ca006825e.zip",
+    "sha256": "debcfa1ca006825e1b886d24559cf8be739230054f0b28b4c2a09e6198fb8a49",
+    "size": 442425
+  },
+  "notes": "0.3.5 Beta: story scenes no longer stand still above 120 FPS, heads and cameras move at their own speed, long hair no longer swings by itself above 60 FPS, and sticks no longer jump. One press in a menu moves one row, the item palette's bottom row uses the right slots, and the HUD keeps its size and its place while a message is up. The game is rebuilt (about 30 minutes). Download the full release for the new Setup window: patch notes with pictures, translations you add yourself, and new versions without your game files.",
+  "published": "2026-12-26T21:24:51Z",
+  "release": 8,
   "schema": 1,
-  "version": "0.3.0-beta"
+  "version": "0.3.5-beta"
 }
