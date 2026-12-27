@@ -15,10 +15,15 @@ void m2_online_start(const char *comm_id);
 /* the game's ad hoc group (net.c): discovery says whether this copy is in it, and lists the copies that are (their
  * addresses, network order, at most max) */
 void disc_adhoc(int joined);
+void disc_regroup(const char *comm_id);   /* the group joined: the search starts again when its id is another (a party code) */
 int disc_adhoc_peers(uint32_t *ips, int max);   /* the service, discovery, the overlay and the DHT now (np.c, at sceNpInit) */
 /* the online service at a glance (status.c): the F10 menu's Online rows; while a game plays online the same goes beside
  * the shared settings every 5 s (online_status.txt, the launcher's) */
-typedef struct { int started, port, linked, known, dht_nodes, rooms_heard, rooms_mine, clash; char name[17], pub[32]; } OnlineStatus;
+typedef struct { int started, port, linked, known, dht_nodes, rooms_heard, rooms_mine, clash;
+	int silent;   /* other copies listed on the internet that no link reaches */
+	int nat;      /* 0 not known, 1 one port toward everybody, 2 another toward each (nobody can find it) */
+	int upnp;     /* the router was asked for an open port: 0 no, 1 asking, 2 open, -1 it said no or didn't answer */
+	char name[17], pub[32]; } OnlineStatus;
 void online_status(OnlineStatus *s);
 void online_status_tick(void);   /* (discovery's once-a-second loop) */
 

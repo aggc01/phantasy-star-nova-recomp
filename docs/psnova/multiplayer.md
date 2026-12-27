@@ -1,7 +1,8 @@
 # Playing together
 
 From 0.3.0 Beta you can play quests together, each on your own PC. This is a first version. It has been tried with two
-players on one local network. Over the internet it is built in, but nobody has tried it yet: tell us how it goes in the
+players on one local network. Over the internet it depends on both connections (see
+[If you don't find each other](#if-you-dont-find-each-other)): tell us how it goes in the
 [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
 
 ## Before you start
@@ -15,8 +16,9 @@ players on one local network. Over the internet it is built in, but nobody has t
 1. **F10 → Game → Play online: On.** It is off until you do this. Other players can then see your online name and your
    computer's IP address, as in any peer-to-peer game. Copies that meet over the internet also list their address in
    the public BitTorrent DHT.
-2. **Party code:** agree on a word and type the same one on every PC, and you meet only each other. Leave it empty and
-   you meet everyone who is online.
+2. **Party code:** agree on a word and type the same one on every PC, and you meet only each other. Capitals and spaces
+   don't matter. Leave it empty and you meet everyone who is online. You can change it later: it applies the next time
+   you go to the Multiplayer Counter.
 3. Close the game and start it again. If Windows asks about the firewall, choose **Allow**.
 
 ## Form a party
@@ -36,9 +38,28 @@ If the leader quits the game, the others leave the quest too. The game doesn't p
 
 ## If you don't find each other
 
-- Check that Play online is on, that you started the game again after turning it on, and that the party code is the same.
-- On one network, allow UDP ports 36580 and 36581 in the firewall.
-- Some mobile, carrier and university networks don't let two PCs connect directly. The same local network works.
+First check that Play online is on, that you started the game again after turning it on, and that the party code is the
+same. Then go to the Multiplayer Counter on both PCs, wait a minute, and read **F10 → Game → Online now**:
+
+| Online now says | What it means | What to do |
+|---|---|---|
+| Linked with 1 other copy | You found each other. | Form and join the party. |
+| Looking for other players | Nobody with your party code is online yet. | Your friend goes to the counter too. Compare the code. |
+| Found 1 other player, no answer yet | Your friend is online, but one of the two networks keeps the other out. | Open a port, or use a VPN (below). |
+
+**On one network:** allow UDP ports 36580 and 36581 in the firewall.
+
+**Over the internet:** two ordinary home connections usually find each other on their own. Mobile internet, 5G home
+internet and some providers and universities put many customers behind one address, and nobody can reach you there. Two
+players like that can't connect directly. One player with an open port is enough:
+
+1. The player with the ordinary home connection turns on **F10 → Game → Open a port**. The row says *Open* when the router
+   agreed. If the router can't do it, forward **UDP port 36581** to that PC in the router's own settings.
+2. Both go to the Multiplayer Counter again.
+
+**If no port can be opened, use a VPN for friends**, such as Tailscale, ZeroTier or Radmin VPN: both of you install it and
+join the same network. Then type the address your friend's PC has in it into **F10 → Game → Friend's address** (one of you
+is enough), and go to the counter again. Everything between you goes through the VPN.
 
 ## Vita3K
 

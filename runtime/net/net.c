@@ -1048,11 +1048,13 @@ static void v3k_from(uint32_t ga) {   /* (the guest's from, already written by t
 /* discovery's game id for the group (the DHT's key too): "AH" and the group's name, which every copy of the game shares,
  * so with no party code all copies that go online meet in one group (the game lists every party). With a party code
  * (settings party_code, RECOMP_PARTY_CODE wins) it is "AH" and 10 hex digits of SHA-1(name, code): only copies with
- * the same code meet. */
+ * the same code meet. Capitals and spaces don't count: friends tell each other a word, not its spelling. */
 static int adhoc_comm(char comm[13]) {   /* 1: with a party code */
 	memset(comm, 0, 13); comm[0] = 'A'; comm[1] = 'H';
 	char code[64]; const char *e = getenv("RECOMP_PARTY_CODE");
 	if (e) snprintf(code, sizeof code, "%s", e); else settings_str("party_code", "", code, sizeof code);
+	char *w = code; for (const char *r = code; *r; r++) if ((unsigned char)*r > ' ') *w++ = *r >= 'A' && *r <= 'Z' ? (char)(*r + 32) : *r;
+	*w = 0;
 	if (code[0]) {
 		char k[96]; const int kn = snprintf(k, sizeof k, "%.9s/%s", (const char *)adhoc.name, code); uint8_t h[20]; sha1(k, (size_t)kn, h);
 		for (int i = 0; i < 5; i++) snprintf(comm + 2 + 2 * i, 3, "%02x", h[i]);
@@ -1066,7 +1068,7 @@ void net_adhoc_join(const uint8_t name[9]) {
 	if (v3k_on()) { v3k_start(); fprintf(stderr, "    net: ad hoc group '%.9s' joined (Vita3K's ad hoc on this network)\n", (const char *)name); return; }
 	char comm[13]; const int coded = adhoc_comm(comm);
 	fprintf(stderr, "    net: ad hoc group '%.9s' joined (%s%s)\n", (const char *)name, ov_on() ? "the overlay" : "this network only", coded ? ", a party code" : "");
-	m2_online_start(comm);
+	m2_online_start(comm); disc_regroup(comm);
 	disc_adhoc(1);
 }
 static void h_netctl_adhoc_inaddr(Cpu *c) {   /* (SceNetInAddr *): this copy's address, as the game's network info gives it */

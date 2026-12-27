@@ -27,7 +27,10 @@ void ov_allow_port(uint16_t port);
 /* discovery.c and basic_msg.c: their datagrams to every linked copy / one copy */
 void ov_broadcast_disc(const uint8_t *data, size_t n);
 int ov_send_basic(uint32_t dst_vip, const uint8_t *data, size_t n);
-void ov_probe(const char *host, uint16_t port);   /* a copy may be there: hellos until one answers (known peers, the DHT) */
+void ov_probe(uint32_t ip, uint16_t port);   /* (network order) a copy may be there: hellos whenever none is linked from there (the addresses named in the settings) */
+void ov_probe_addr(uint32_t ip, uint16_t port);   /* (network order) the DHT's: hellos for a few minutes, there and at the default port */
+int ov_linked_ip(uint32_t ip);   /* (network order) a copy is linked straight at that address */
+void ov_regroup(const char comm[12]);   /* the copies of another group from here on */
 void ov_add_candidate(uint64_t id, uint32_t ip, uint16_t port);   /* (network order) where a copy heard of may be reached */
 int ov_counts(int *linked, int *known);   /* the copies linked now and known at all; the overlay's port (0: off) */
 void ov_relay(int on);   /* a node (servers/nativ-node): relays between the copies linked to it, of any game; before ov_start */

@@ -30,6 +30,8 @@ void dht_set_port(uint16_t port);   /* (dht.c: the port it announces) */
 
 static char ctl_host[64], ctl_path[256], service[80], lan_ip[32]; static int ctl_port;
 static uint16_t internal_port, external_port; static int mapped;
+static volatile int state;   /* 0 off, 1 asking, 2 open, -1 no router answered or it refused */
+int upnp_state(void) { return state; }
 
 static int http(const char *host, int port, const char *req, char *out, size_t cap) {   /* the response, or -1 */
 	struct addrinfo hints, *res = 0; memset(&hints, 0, sizeof hints); hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
@@ -139,17 +141,17 @@ static void unmap(void) {
 }
 static void *upnp_main(void *arg) {
 	(void)arg;
-	if (find_gateway()) { fprintf(stderr, "    m2: upnp: no router answered (the overlay punches through instead)\n"); return 0; }
+	if (find_gateway()) { fprintf(stderr, "    m2: upnp: no router answered (the overlay punches through instead)\n"); state = -1; return 0; }
 	int lease = 3600;
 	for (uint16_t e = internal_port; e < internal_port + 8 && !mapped; e++) {
 		int st = add_mapping(e, lease);
 		if (st == 500 && lease) st = add_mapping(e, lease = 0);   /* (a router that only takes permanent leases) */
 		if (st == 200) { mapped = 1; external_port = e; }
 	}
-	if (!mapped) { fprintf(stderr, "    m2: upnp: the router at %s:%d refused a mapping\n", ctl_host, ctl_port); return 0; }
+	if (!mapped) { fprintf(stderr, "    m2: upnp: the router at %s:%d refused a mapping\n", ctl_host, ctl_port); state = -1; return 0; }
 	char out[4096], ext_ip[64] = "?"; if (soap("GetExternalIPAddress", "", out, sizeof out) == 200) tag(out, "NewExternalIPAddress", ext_ip, sizeof ext_ip);
 	fprintf(stderr, "    m2: upnp: the router forwards UDP %s:%u to this copy (%s:%u)\n", ext_ip, external_port, lan_ip, internal_port);
-	dht_set_port(external_port);
+	dht_set_port(external_port); state = 2;
 	atexit(unmap);
 	for (;;) {   /* (renewed before the lease ends) */
 		struct timespec t = { 1800, 0 }; nanosleep(&t, 0);
@@ -157,9 +159,10 @@ static void *upnp_main(void *arg) {
 	}
 	return 0;
 }
-void upnp_start(uint16_t port) {
+void upnp_start(uint16_t port) {   /* (again at every join of an ad hoc group: it may have been switched on since, or have failed) */
+	if (state > 0) return;
 	const char *e = getenv("RECOMP_ONLINE_UPNP");
 	if (e ? atoi(e) <= 0 : settings_int("online_upnp", 0) <= 0) return;
 	internal_port = port;
-	pthread_t t; pthread_create(&t, 0, upnp_main, 0); pthread_detach(t);
+	pthread_t t; state = 1; if (pthread_create(&t, 0, upnp_main, 0)) state = -1; else pthread_detach(t);
 }

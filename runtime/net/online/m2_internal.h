@@ -50,6 +50,8 @@ int disc_player(const char online_id[16], char host[64], uint16_t *port);   /* w
 int disc_room_server(const char online_id[16], char host[64], uint16_t *port);   /* where that player's copy serves rooms: 0 when known */
 int disc_name_clash(void);   /* this copy's player gave way to another of the same name: no joins this session */
 int disc_status(int *rooms);   /* 1 once discovery started, and the rooms heard of lately (no wait) */
+int dht_found(int *silent);   /* the kind of NAT (OnlineStatus.nat), and the other copies listed that no link reaches */
+int upnp_state(void);   /* OnlineStatus.upnp */
 int dht_counts(char where[32]);   /* the DHT's nodes, and this copy's address on the internet as a node saw it ("": none yet) */
 void disc_input(const uint8_t *b, size_t n, uint32_t from_vip);             /* a discovery packet from a linked copy (overlay.c) */
 

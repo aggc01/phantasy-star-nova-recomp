@@ -68,7 +68,8 @@ static uint32_t r32(const uint8_t *p) { return (uint32_t)r16(p) << 16 | r16(p + 
 static uint64_t r64(const uint8_t *p) { return (uint64_t)r32(p) << 32 | r32(p + 4); }
 
 enum { MAXPEERS = 8 };
-static struct sockaddr_in known[MAXPEERS]; static int nknown;   /* online_peers, resolved */
+static struct sockaddr_in known[MAXPEERS]; static int nknown;   /* online_peers, resolved (the sending thread's) */
+static int peers_read_again;   /* (the group was joined: a friend's address may have been typed since) */
 static void unicast(const uint8_t *b, size_t n, const struct sockaddr_in *to) { sendto(rx, (const char *)b, (int)n, 0, (const struct sockaddr *)to, sizeof *to); }   /* (from the discovery port: replies come back to it) */
 static size_t advert(uint8_t *b) {
 	RoomAd ads[8]; const int n = m2_rooms_snapshot(ads, 8);
@@ -223,9 +224,27 @@ static void *rx_main(void *arg) {
 	for (;;) { struct sockaddr_in from; socklen_t l = sizeof from; const int n = (int)recvfrom(rx, (char *)b, sizeof b, 0, (struct sockaddr *)&from, &l); if (n > 0 && !no_lan) heard(b, (size_t)n, &from, 0); }
 	return 0;
 }
+/* the addresses named in the settings (a friend's: "host" or "host:port", its overlay's port), on the sending thread: a name
+ * can take seconds to resolve, and the game waits for the thread that joins the group */
+static void peers_read(void) {
+	static char was[512]; char all[512]; const char *e = getenv("RECOMP_ONLINE_PEERS");
+	if (e) snprintf(all, sizeof all, "%s", e); else settings_str("online_peers", "", all, sizeof all);
+	if (!strcmp(all, was)) return;
+	snprintf(was, sizeof was, "%s", all); nknown = 0;
+	for (char *q = strtok(all, ", "); q && nknown < MAXPEERS; q = strtok(0, ", ")) {
+		char *colon = strchr(q, ':'); const int qp = colon ? atoi(colon + 1) : 0; if (colon) *colon = 0;
+		struct addrinfo hints, *res = 0; memset(&hints, 0, sizeof hints); hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
+		if (getaddrinfo(q, 0, &hints, &res) || !res) { fprintf(stderr, "    m2: discovery: peer %s: no such host\n", q); was[0] = 0; continue; }   /* (tried again at the next join) */
+		known[nknown] = *(struct sockaddr_in *)res->ai_addr; known[nknown].sin_port = htons(PORT); freeaddrinfo(res);
+		if (ov_port) ov_probe(known[nknown].sin_addr.s_addr, htons((uint16_t)(qp > 0 && qp < 65536 ? qp : 36581)));
+		nknown++;
+	}
+	fprintf(stderr, "    m2: discovery: %d address(es) named in the settings\n", nknown);
+}
 static void *tx_main(void *arg) {
-	(void)arg;
+	(void)arg; peers_read(); query(1);
 	for (;;) {
+		if (peers_read_again) { peers_read_again = 0; peers_read(); }
 		advertise(); query(0);   /* (the known peers: their adverts come back as replies) */
 		online_status_tick();
 		pthread_mutex_lock(&lock);
@@ -254,16 +273,25 @@ void disc_start(const char *comm_id) {
 	if (setsockopt(rx, IPPROTO_IP, IP_ADD_MEMBERSHIP, (const char *)&mr, sizeof mr)) fprintf(stderr, "    m2: discovery: can't join the group\n");
 	unsigned char ttl = 1, loop = 1;   /* the local network only; this machine's other copies hear it too */
 	setsockopt(tx, IPPROTO_IP, IP_MULTICAST_TTL, (const char *)&ttl, sizeof ttl); setsockopt(tx, IPPROTO_IP, IP_MULTICAST_LOOP, (const char *)&loop, sizeof loop);
+	started_ms = now_ms();
 	pthread_t t; pthread_create(&t, 0, rx_main, 0); pthread_detach(t); pthread_create(&t, 0, tx_main, 0); pthread_detach(t);
-	char peers[512]; const char *e = getenv("RECOMP_ONLINE_PEERS");
-	if (e) snprintf(peers, sizeof peers, "%s", e); else settings_str("online_peers", "", peers, sizeof peers);
-	for (char *q = strtok(peers, ", "); q && nknown < MAXPEERS; q = strtok(0, ", ")) {
-		char *colon = strchr(q, ':'); const int qp = colon ? atoi(colon + 1) : 0; if (colon) *colon = 0;   /* (host[:overlay port]) */
-		if (ov_port) ov_probe(q, (uint16_t)(qp ? qp : 36581));
-		struct addrinfo hints, *res = 0; memset(&hints, 0, sizeof hints); hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
-		if (getaddrinfo(q, 0, &hints, &res) || !res) { fprintf(stderr, "    m2: discovery: peer %s: no such host\n", q); continue; }
-		known[nknown] = *(struct sockaddr_in *)res->ai_addr; known[nknown].sin_port = htons(PORT); nknown++; freeaddrinfo(res);
+	fprintf(stderr, "    m2: discovery for %.12s on %s:%d\n", comm, GROUP, PORT);
+}
+/* an ad hoc game joins its group (net.c), under another id than before when a party code was typed, changed or cleared
+ * since: the copies heard of go, and the search starts again under the new one. (disc_start only starts once: until
+ * 0.3.5 a code typed after the first visit to the multiplayer counter did nothing before the next start.) */
+void upnp_start(uint16_t port);   /* (upnp.c) */
+void disc_regroup(const char *comm_id) {
+	if (!started_ms) return;
+	char c[12]; memset(c, 0, sizeof c); memcpy(c, comm_id, strnlen(comm_id, sizeof c));
+	if (memcmp(c, comm, sizeof c)) {
+		pthread_mutex_lock(&lock);
+		memcpy(comm, c, sizeof c);   /* (an advert being written meanwhile is of neither group: the next one is right) */
+		for (int i = 0; i < MAXREMOTE; i++) remote[i].from = peers[i].from = 0;
+		pthread_mutex_unlock(&lock);
+		if (ov_port) ov_regroup(c);
+		fprintf(stderr, "    m2: discovery: another group from here on, %.12s\n", c);
 	}
-	started_ms = now_ms(); query(1);
-	fprintf(stderr, "    m2: discovery for %.12s on %s:%d%s%s\n", comm, GROUP, PORT, nknown ? ", and peers " : "", nknown ? (e ? e : "(settings)") : "");
+	if (ov_port) upnp_start(ov_port);   /* (switched on since) */
+	peers_read_again = 1; disc_poke();
 }

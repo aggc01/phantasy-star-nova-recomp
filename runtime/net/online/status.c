@@ -1,7 +1,7 @@
 /* status.c: the online service at a glance (m2.h online_status) -- the F10 menu's Online rows, and online_status.txt
  * beside the shared settings, rewritten every 5 s while a game plays online, for the launcher ("online now" while its time
  * is fresh, else "last online"): time=<unix s>, game, name, linked, known, dht_nodes, public, rooms_heard, rooms_mine,
- * clash. A headless run (no shared settings) writes nothing.
+ * clash, silent, nat, upnp (m2.h OnlineStatus). A headless run (no shared settings) writes nothing.
  * The counts are gathered once a second on discovery's thread (online_status_tick), under the network's own locks, and
  * kept here; the menu only copies what was kept, under a lock of its own. It took the DHT's lock itself before
  * (2026-10-25), and when a DHT thread hung holding it, opening the Game page froze the whole game. */
@@ -23,7 +23,7 @@ static void gather(OnlineStatus *s) {   /* (discovery's thread: the network's lo
 	memset(s, 0, sizeof *s);
 	s->started = disc_status(&s->rooms_heard);
 	s->port = ov_on() ? ov_counts(&s->linked, &s->known) : 0;
-	s->dht_nodes = dht_counts(s->pub);
+	s->dht_nodes = dht_counts(s->pub); s->nat = dht_found(&s->silent); s->upnp = upnp_state();
 	RoomAd ads[8]; s->rooms_mine = s->started ? m2_rooms_snapshot(ads, 8) : 0;
 	s->clash = disc_name_clash();
 	np_online_id(s->name);
@@ -34,6 +34,9 @@ void online_status(OnlineStatus *s) {   /* (any thread, the menu's: never waits 
 void online_status_tick(void) {
 	OnlineStatus s; gather(&s);
 	pthread_mutex_lock(&kept_m); kept = s; pthread_mutex_unlock(&kept_m);
+	static int silent_was, nat_was;   /* (in the log, for a report: why nobody is found) */
+	if (s.silent != silent_was) { silent_was = s.silent; fprintf(stderr, "    m2: online: %d other address(es) listed for this group on the internet give no answer (%d linked)\n", s.silent, s.linked); }
+	if (s.nat != nat_was) { nat_was = s.nat; fprintf(stderr, "    m2: online: this network uses %s\n", s.nat == 2 ? "another port toward every address: others only get through if their own port is open" : "one port toward everybody"); }
 	static time_t last; const time_t now = time(0);
 	if (now - last < 5) return;
 	last = now;
@@ -41,7 +44,7 @@ void online_status_tick(void) {
 	snprintf(path, sizeof path, "%sonline_status.txt", dir); snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	FILE *f = fopen(tmp, "w"); if (!f) return;
 	const char *game = getenv("RECOMP_GAME_NAME");
-	fprintf(f, "time=%lld\ngame=%s\nname=%s\nlinked=%d\nknown=%d\ndht_nodes=%d\npublic=%s\nrooms_heard=%d\nrooms_mine=%d\nclash=%d\n",
-	        (long long)now, game ? game : "", s.name, s.linked, s.known, s.dht_nodes, s.pub, s.rooms_heard, s.rooms_mine, s.clash);
+	fprintf(f, "time=%lld\ngame=%s\nname=%s\nlinked=%d\nknown=%d\ndht_nodes=%d\npublic=%s\nrooms_heard=%d\nrooms_mine=%d\nclash=%d\nsilent=%d\nnat=%d\nupnp=%d\n",
+	        (long long)now, game ? game : "", s.name, s.linked, s.known, s.dht_nodes, s.pub, s.rooms_heard, s.rooms_mine, s.clash, s.silent, s.nat, s.upnp);
 	if (fclose(f) || rename(tmp, path)) remove(tmp);
 }

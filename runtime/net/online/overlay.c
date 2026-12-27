@@ -59,10 +59,11 @@ void plat_random(void *buf, size_t n);
 void dht_start(const char comm[12], uint16_t port);   /* (dht.c) */
 void dht_input(const uint8_t *b, size_t n, const struct sockaddr_in *from);
 void dht_tick(void);
+void dht_regroup(const char comm[12]);
 void upnp_start(uint16_t port);   /* (upnp.c) */
 
 enum { T_HELLO = 1, T_HELLO_ACK, T_KEEP, T_DGRAM, T_DISC, T_BASIC, T_SYN, T_SYNACK, T_DATA, T_ACK, T_RST, T_RELAY, T_RELAYED, T_PEERS };
-enum { HDR = 4 + 1 + 1 + 8 + 8, SEAL = 8 + 16, MAXPKT = 1500, MAXPEER = 64, MAXPROBE = 32, MAXCAND = 4, MSS = 1024, WIN = 32, MAXSTREAM = 32,
+enum { HDR = 4 + 1 + 1 + 8 + 8, SEAL = 8 + 16, MAXPKT = 1500, MAXPEER = 64, MAXPROBE = 64, MAXCAND = 4, MSS = 1024, WIN = 32, MAXSTREAM = 32,
        RBUF = 65536, DEFAULT_PORT = 36581 };   /* SEAL: a sealed packet's counter and tag */
 static int sock = -1, port; static uint64_t self; static uint32_t vip; static char comm[12];
 static uint8_t self_pk[32];   /* this copy's static key (crypto.c) */
@@ -84,7 +85,9 @@ typedef struct { int used, up; uint64_t id, learned, last_rx, last_tx, last_hell
 	uint64_t rl_at; size_t rl_bytes;   /* (a node: what it relayed for it this second) */
 	Link cur, old; } Peer;   /* (cur sends; a packet under old makes it cur again: the other side may not have the new one yet) */
 static Peer peers[MAXPEER];
-static struct { int used, keep; struct sockaddr_in a; uint64_t last, added; } probes[MAXPROBE];   /* endpoints with no copy id yet (keep: a known peer's; the DHT's go after 2 minutes unanswered) */
+/* endpoints with no copy id yet (keep: one named in the settings, a friend's or a relay's: said hello to whenever id, the
+ * copy that answered there, isn't linked; the DHT's go unanswered after a little longer than its next lookup takes) */
+static struct { int used, keep; struct sockaddr_in a; uint64_t last, added, id; } probes[MAXPROBE];
 
 static int sock_would_block(void) {
 #ifdef _WIN32
@@ -362,8 +365,8 @@ static void linked(Peer *p, const struct sockaddr_in *from) {   /* (lock held) *
 	if (p->via) fprintf(stderr, "    m2: overlay: linked to a copy through the relay at %s (virtual %s, sealed end to end)\n", ep(from, e, sizeof e), v);
 	else fprintf(stderr, "    m2: overlay: linked to a %s at %s (virtual %s, sealed)\n", !relay_mode && (p->is_relay || relay_ep(from)) ? "relay" : "copy", ep(from, e, sizeof e), v);
 }
-static void probe_done(const struct sockaddr_in *from) {   /* (lock held) a copy answered there */
-	for (int i = 0; i < MAXPROBE; i++) if (probes[i].used && probes[i].a.sin_addr.s_addr == from->sin_addr.s_addr && probes[i].a.sin_port == from->sin_port) probes[i].used = 0;
+static void probe_done(const struct sockaddr_in *from, uint64_t id) {   /* (lock held) a copy answered there */
+	for (int i = 0; i < MAXPROBE; i++) if (probes[i].used && probes[i].a.sin_addr.s_addr == from->sin_addr.s_addr && probes[i].a.sin_port == from->sin_port) { probes[i].id = id; probes[i].used = probes[i].keep; }
 }
 static void relay_forward(Peer *x, uint64_t to, const uint8_t *pkt, size_t len) {   /* (lock held; a node) x's packet on to the copy it names: T_RELAYED {u64 x's id, the packet} */
 	Peer *y = peer_by_id(to);
@@ -399,7 +402,7 @@ static void input_at(const uint8_t *b, size_t n, const struct sockaddr_in *from,
 		if (!p->up && !via) cand_add(p, from);
 		uint8_t a[12 + 32 + 32 + 32 + 16]; memcpy(a, pc, 12); memcpy(a + 12, self_pk, 32); memcpy(a + 44, r_pk, 32); memcpy(a + 76, d + 44, 32); memcpy(a + 108, proof, 16);
 		if (via) { uint8_t pk2[MAXPKT]; const size_t len = pack(pk2, T_HELLO_ACK, src, a, sizeof a, 0); relay_pkt(via, src, pk2, len); }
-		else { send_raw(from, T_HELLO_ACK, src, a, sizeof a, 0); probe_done(from); }
+		else { send_raw(from, T_HELLO_ACK, src, a, sizeof a, 0); probe_done(from, src); }
 		pthread_mutex_unlock(&lock);
 		return;
 	}
@@ -413,7 +416,7 @@ static void input_at(const uint8_t *b, size_t n, const struct sockaddr_in *from,
 		if (!p) p = peer_new(src);
 		session_install(p, tx, rx); p->initiating = 0; memcpy(p->pcomm, comm, 12);
 		const int was = p->up; p->up = 1; p->last_rx = now_ms();
-		if (via) p->via = via; else { p->at = *from; p->via = 0; p->last_direct = p->last_rx; probe_done(from); }
+		if (via) p->via = via; else { p->at = *from; p->via = 0; p->last_direct = p->last_rx; probe_done(from, src); }
 		if (!was) linked(p, from);
 		peer_send(p, T_KEEP, 0, 0);   /* (sealed: the responder's proof that this copy is who it said) */
 		pthread_mutex_unlock(&lock);
@@ -503,7 +506,8 @@ static void *timer_main(void *arg) {   /* hellos to copies not linked, keepalive
 		}
 		for (int i = 0; i < MAXPROBE; i++) {
 			if (!probes[i].used) continue;
-			if (!probes[i].keep && now - probes[i].added > 120000) { probes[i].used = 0; continue; }
+			if (!probes[i].keep && now - probes[i].added > 200000) { probes[i].used = 0; continue; }
+			if (probes[i].id) { const Peer *p = peer_by_id(probes[i].id); if (p && p->up) continue; }
 			if (now - probes[i].last >= 2000) { hello(&probes[i].a, 0); probes[i].last = now; }
 		}
 		pthread_mutex_unlock(&lock);
@@ -562,18 +566,33 @@ static void probe_add(const struct sockaddr_in *a, int keep) {
 	for (int k = 0; k < MAXPEER; k++) if (peers[k].used && peers[k].up && peers[k].at.sin_addr.s_addr == a->sin_addr.s_addr && peers[k].at.sin_port == a->sin_port) { pthread_mutex_unlock(&lock); return; }   /* (linked already) */
 	int i, free_i = -1; for (i = 0; i < MAXPROBE; i++) { if (probes[i].used && probes[i].a.sin_addr.s_addr == a->sin_addr.s_addr && probes[i].a.sin_port == a->sin_port) break; if (!probes[i].used && free_i < 0) free_i = i; }
 	if (i < MAXPROBE) probes[i].added = now_ms();
-	else if (free_i >= 0) { probes[free_i].used = 1; probes[free_i].keep = keep; probes[free_i].a = *a; probes[free_i].last = 0; probes[free_i].added = now_ms(); }
+	else if (free_i >= 0) { probes[free_i].used = 1; probes[free_i].keep = keep; probes[free_i].a = *a; probes[free_i].last = probes[free_i].id = 0; probes[free_i].added = now_ms(); }
 	pthread_mutex_unlock(&lock);
 }
-void ov_probe(const char *host, uint16_t p) {
-	struct addrinfo hints, *res = 0; memset(&hints, 0, sizeof hints); hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
-	if (getaddrinfo(host, 0, &hints, &res) || !res) { fprintf(stderr, "    m2: overlay: %s: no such host\n", host); return; }
-	struct sockaddr_in a = *(struct sockaddr_in *)res->ai_addr; a.sin_port = htons(p); freeaddrinfo(res);
-	probe_add(&a, 1);
+static struct sockaddr_in at_of(uint32_t ip, uint16_t p) { struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_addr.s_addr = ip; a.sin_port = p; return a; }
+void ov_probe(uint32_t ip, uint16_t p) { const struct sockaddr_in a = at_of(ip, p); probe_add(&a, 1); }
+int ov_linked_ip(uint32_t ip) {   /* a copy linked straight, at that address */
+	int r = 0; pthread_mutex_lock(&lock);
+	for (int i = 0; i < MAXPEER && !r; i++) r = peers[i].used && peers[i].up && !peers[i].via && peers[i].at.sin_addr.s_addr == ip;
+	pthread_mutex_unlock(&lock); return r;
 }
-void ov_probe_addr(uint32_t ip, uint16_t p) {   /* (network order: the DHT's) */
-	struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_addr.s_addr = ip; a.sin_port = p;
-	probe_add(&a, 0);
+/* the DHT's: the port the copy's router uses for what it sends -- and the overlay's own port at that address, for a copy
+ * whose player forwarded it on the router: a router that picks another port for what goes out keeps the forwarded one open
+ * all the same, and the DHT never hears of it (issue 36: forwarding the port changed nothing) */
+void ov_probe_addr(uint32_t ip, uint16_t p) {
+	struct sockaddr_in a = at_of(ip, p); probe_add(&a, 0);
+	if (p != htons(DEFAULT_PORT) && !ov_linked_ip(ip)) { a.sin_port = htons(DEFAULT_PORT); probe_add(&a, 0); }
+}
+/* another group from here on (an ad hoc game's party code, typed or changed since): the copies of the one before go, and
+ * the search starts again under the new id. The endpoints named in the settings stay, asked again */
+void ov_regroup(const char comm_id[12]) {
+	pthread_mutex_lock(&lock);
+	for (int i = 0; i < MAXSTREAM; i++) stream_close(&streams[i], 1);
+	for (int i = 0; i < MAXPEER; i++) peers[i].used = 0;
+	for (int i = 0; i < MAXPROBE; i++) { probes[i].used = probes[i].used && probes[i].keep; probes[i].id = probes[i].last = 0; }
+	memcpy(comm, comm_id, 12);
+	pthread_mutex_unlock(&lock);
+	dht_regroup(comm_id);
 }
 void ov_send_udp(const struct sockaddr_in *to, const uint8_t *b, size_t n) { if (sock >= 0) sendto(sock, (const char *)b, (int)n, 0, (const struct sockaddr *)to, sizeof *to); }
 void ov_add_candidate(uint64_t id, uint32_t ip, uint16_t p) {

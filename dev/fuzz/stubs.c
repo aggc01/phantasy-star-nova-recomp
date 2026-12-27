@@ -44,7 +44,12 @@ W uint32_t ov_vip_of(uint64_t id) { return (uint32_t)id; }
 W void ov_allow_port(uint16_t port) { (void)port; }
 W void ov_broadcast_disc(const uint8_t *d, size_t n) { (void)d; (void)n; }
 W int ov_send_basic(uint32_t vip, const uint8_t *d, size_t n) { (void)vip; (void)d; (void)n; return -1; }
-W void ov_probe(const char *host, uint16_t port) { (void)host; (void)port; }
+W void ov_probe(uint32_t ip, uint16_t port) { (void)ip; (void)port; }
+W int ov_linked_ip(uint32_t ip) { (void)ip; return 0; }
+W void ov_regroup(const char comm[12]) { (void)comm; }
+W void dht_regroup(const char comm[12]) { (void)comm; }
+W int dht_found(int *silent) { *silent = 0; return 0; }
+W int upnp_state(void) { return 0; }
 W void ov_add_candidate(uint64_t id, uint32_t ip, uint16_t port) { (void)id; (void)ip; (void)port; }
 W int ov_stream_open(uint32_t vip, uint16_t port) { (void)vip; (void)port; return -1; }
 W void ov_probe_addr(uint32_t ip, uint16_t p) { (void)ip; (void)p; }
