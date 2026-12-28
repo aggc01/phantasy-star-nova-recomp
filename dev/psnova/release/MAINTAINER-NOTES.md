@@ -4,7 +4,7 @@ These notes are for whoever builds and shares the release. They are not for play
 
 ## 0.3.6 Beta (28 December 2026)
 
-Feed release 9, version `0.3.6-beta`. Not published yet.
+Feed release 9, version `0.3.6-beta`, built from 317d365. Published 2026-12-28: GitHub release `v0.3.6` (tag at 96ff43b, which adds only this file on top of 317d365), marked latest, asset the 317d365 ZIP (downloaded again, the SHA-256 matches); psnova pushed to 96ff43b; feed commit f6424b6 on `update-feed`. Verified: the live manifest, signature and four payloads are byte-identical to the signed ones; Setup 0.3.0 and 0.3.5 find release 9 (4.8 MB, full rebuild), and the clean 0.3.6 install says it is up to date. The next feed release is 10.
 
 ### What changed since 0.3.5 Beta
 
@@ -25,7 +25,7 @@ A first build of 27 December (from the texts' first commit) passed all its tests
 - `release.json` release 9, version `0.3.6-beta`; `version.txt` `0.3.6-beta`; `source_version.txt` `317d365 2026-12-28`. Folder: 9697 files, 807 MB.
 - ZIP `Phantasy-Star-Nova-Recomp-0.3.6-beta-windows.zip`: 9696 files, 262,764,274 bytes, SHA-256 `4082ff0895f3c20f7affc8b3dfb72a470a28217e119397a89087b048ce0a869d`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
 
-### Feed release 9 (signed, not published)
+### Feed release 9 (published 2026-12-28, feed commit f6424b6)
 
 Verified with the main public key: `engine-77cb18cf38771320.zip` (3,681,973 bytes), `text-86613ab925e2359d.zip` (1,073,068 bytes), `movies-676a6b9348dc86b6.zip` (77,400 bytes; only its copy of the menu lines changed, the subtitles are the same) and `news-26395d8918618ad2.zip` (240,948 bytes): the patch notes with their pictures.
 
