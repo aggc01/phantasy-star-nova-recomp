@@ -2,38 +2,43 @@
 
 These notes are for whoever builds and shares the release. They are not for players. The player-facing instructions are in [README.md](README.md). Delete this file from the download if you do not want to share it.
 
-## 0.3.6 Beta (27 December 2026)
+## 0.3.6 Beta (28 December 2026)
 
 Feed release 9, version `0.3.6-beta`. Not published yet.
 
 ### What changed since 0.3.5 Beta
 
-**The engine only.** Setup's own files are those of 0.3.5. As with every engine update, Setup does the full build again from the prepared game, about half an hour.
+**The engine and the text.** Setup's own files are those of 0.3.5, but for one line of `setup.py` (which variables of the PC it keeps from the build). As with every engine update, Setup does the full build again from the prepared game, about half an hour.
 
 - **The loading screen that never ended** (issues 39 and 19; b4ee0a8; `psn_bake` in `packs\PCSG00351\hooks.c`, `kernel_thread_gone` in `runtime\core\kernel.c`). The game lets the thread that packs a character's texture go and only then writes "not done" for it. The Vita gives that thread the lowest priority; here all threads run alike, and on a processor with four threads it could end first, so its "done" was written over. A part whose thread is gone without its "done" gets it back, and the log says so: "part N's thread ended before its start was noted; the load goes on". Seen only with the game's own thread held back by hand; the call counts in a player's log fit. `RECOMP_PSN_BAKE_FIX=0` turns it off.
 - **Co-op over the internet** (issue 36; aa4d183; `runtime\net\online`): port 36581 is asked at every address that is found, so a forwarded port works; the party code is read at every join, and capitals and spaces in it no longer count, so a code that has them does not meet a 0.3.5 copy; `online_peers` and `online_upnp` have rows in F10. Tried with a simulation of routers and with two copies on one PC, not over the internet.
 - **F10, the window and the presets** (issue 32; 6f710a1): the menu's rows take a controller; the pointer is free in a window until play; Borderless on AMD with Vulkan is one pixel row taller than the screen, so the driver does not switch to exclusive fullscreen by itself (not confirmed on such a card); a window mode that never showed a picture is given up at the next start (`window_mode_trial`); older cards start at Medium.
+- **The crew's names** (issue 41; 437ce6a, 3df35af, 05e90f8; `packs\PCSG00351\english\build_text.py`): only the 22 rows of the story's characters in `NpcBaseParameter.csv` had English names; the other 363, the crew of the Cold Sleep Counter, stayed in Japanese, so a password's special member looked like a random one. All rows take their name from `names.json` now, and saves show them at once: the game looks names up by number. After a change of the menu texts run `sync_movie_fit.py`; the feed tool refuses to sign without it.
+- **The recomp's own name** (b61db5b): menus, forms, guides, logo; online names start with `nva_`. `runtime\net\online\dht.c` keeps the old word its meeting key is made from, so that older copies are still found. Nothing that copies send each other changed.
 - **PC keys** (issues 37 and 34; c441d66; `packs\PCSG00351\pcplay.c`): moving while a main palette button is held, and the aim camera.
 
-### How it was built (27 December 2026)
+### How it was built (28 December 2026)
 
-- From 62201b0 and the 0.3.5 release folder: 415 text files come from the commit (only `release.json` differs, with this release's number), 24 of them changed. `engine\python`, `engine\toolchain`, FFmpeg and the Setup launcher are the 0.3.5 files, compared by SHA-256 (9275 files).
-- `release.json` release 9, version `0.3.6-beta`; `version.txt` `0.3.6-beta`; `source_version.txt` `62201b0 2026-12-27`. Folder: 9696 files, 807 MB.
-- ZIP `Phantasy-Star-Nova-Recomp-0.3.6-beta-windows.zip`: 9695 files, 262,624,290 bytes, SHA-256 `33d0924d3d6fbd60d49ec23201432ff15d23f084c436ae2031ac1807b94acf75`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
+A first build of 27 December (from the texts' first commit) passed all its tests, was never published and is replaced by this one.
+
+- From 317d365 and the 0.3.5 release folder: 415 text files come from the commit (only `release.json` differs, with this release's number), 80 of them changed and three have a new name. `engine\python`, `engine\toolchain`, FFmpeg and the Setup launcher are the 0.3.5 files, compared by SHA-256 (9275 files).
+- `release.json` release 9, version `0.3.6-beta`; `version.txt` `0.3.6-beta`; `source_version.txt` `317d365 2026-12-28`. Folder: 9697 files, 807 MB.
+- ZIP `Phantasy-Star-Nova-Recomp-0.3.6-beta-windows.zip`: 9696 files, 262,764,274 bytes, SHA-256 `4082ff0895f3c20f7affc8b3dfb72a470a28217e119397a89087b048ce0a869d`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
 
 ### Feed release 9 (signed, not published)
 
-Verified with the main public key: `engine-9c2fa039350fdca6.zip` (3,681,748 bytes), `text-c4adaa92aaf89201.zip` (1,069,981 bytes) and `movies-8b070a9f5709c5ec.zip` (77,869 bytes), both the same as in release 8, and `news-80c2197ee38220a6.zip` (91,098 bytes): the patch notes with their picture.
+Verified with the main public key: `engine-77cb18cf38771320.zip` (3,681,973 bytes), `text-86613ab925e2359d.zip` (1,073,068 bytes), `movies-676a6b9348dc86b6.zip` (77,400 bytes; only its copy of the menu lines changed, the subtitles are the same) and `news-26395d8918618ad2.zip` (240,948 bytes): the patch notes with their pictures.
 
-### Tests (27 December 2026)
+### Tests (28 December 2026)
 
-Each install was played on its own files, with the last picture of every run looked at.
+Each install was played on its own files, with the last picture of every run looked at. The text archive of the clean install is the development one byte for byte, and the feed's four parts hold the same files as the ZIP.
 
-- **Automatic update from 0.3.5, passed.** A local signed feed and a fresh 0.3.5 install: exit 0 after 25.7 min, player files unchanged, 28 of 28 add-ons in English, rollback offered. base-walk 60.0 fps, mission-field 59.94 and 59.99. The first try was stopped by the test's own guard, as other programs had filled the drive; the 0.3.5 build stayed in place, and the next try started from it.
-- **The ZIP extracted over a 0.3.5 install with its game files gone, passed.** Exit 0 after 22.8 min, player files unchanged, 28 of 28 add-ons in English. base-walk 60.0, mission-field 60.03 and 59.99.
-- **Clean install, passed.** From the exact ZIP into a folder with `é`: exit 0 after 36 min, 8.8 GB memory peak, 28 of 28 add-ons in English, and all 116 add-on opens came from the English files. The same build ID as the ZIP over 0.3.5. base-walk 60.0, mission-field 60.01 in both parts; the preset auto-pick chose Very high and held 60.
-- **On all three:** the save from issue 19 loads (30 fps setting, 29.6 to 29.9 after the load), the item palette's five buttons light their own cells, and the hair and stick routes run at 240 fps. The hair route can end on a dark picture: the character runs out through the gate, and the planet map follows (seen in three longer runs).
-- **On the development build (b4ee0a8):** the moves with a main palette button held and the aim camera (issues 37 and 34), 59.98 fps; F10 with a controller (issue 32).
+- **Automatic update from 0.3.5, passed.** A local signed feed and a fresh 0.3.5 install: exit 0 after 32.3 min, player files unchanged, 28 of 28 add-ons in English, rollback offered. base-walk 60.0 fps, mission-field 59.39 (four slow frames, the worst 59.5 ms; not seen in the other four runs) and 60.03.
+- **The ZIP extracted over a 0.3.5 install with its game files gone, passed.** Exit 0 after 30.9 min, player files unchanged, 28 of 28 add-ons in English. base-walk 59.98 to 60.02, mission-field 60.0 and 60.01.
+- **Clean install, passed.** From the exact ZIP into a folder with `é`: exit 0 after 31 min, 8.8 GB memory peak, 28 of 28 add-ons in English. base-walk 60.0 to 60.02, mission-field 59.99 in both parts; the preset auto-pick chose Very high and held 59.99 and 60.0.
+- **Co-op between 0.3.5 and 0.3.6, passed both ways.** Two copies on one PC without the internet, each version once as host: linked, and both players stand in the same quest. The new online name is no obstacle.
+- **On all three installs:** the save from issue 19 loads, the item palette's five buttons light their own cells, and the hair and stick routes run at 240 fps. The hair route can end on a dark picture: the character runs out through the gate, and the planet map follows (the map's own picture is loaded in that same second).
+- **On the development build:** the moves with a main palette button held and the aim camera (issues 37 and 34), 59.99 fps; crew members called by password have their names (issue 41). F10 with a controller (issue 32) was tried on the first build.
 - Setup's own ten tests pass. Give them a full path as work folder (four of them compare full paths), and run the window tests one at a time.
 - Not tested: the endless loading on a processor with four threads (it never happens by itself here, only with the game's own thread held back), co-op over the internet, Borderless on an AMD card, installing from the live feed, Windows 10, a physical controller, pressing Roll back from 0.3.6.
 
