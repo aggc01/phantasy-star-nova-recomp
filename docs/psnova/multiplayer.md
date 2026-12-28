@@ -34,7 +34,8 @@ players on one local network. Over the internet it depends on both connections (
 2. The leader picks the quest and chooses **Start Quest**.
 3. When the others see "A quest has been selected", they choose **Depart**.
 
-If the leader quits the game, the others leave the quest too. The game doesn't pause for the weapon wheel in co-op.
+If the leader quits the game, the others leave the quest too. The game never pauses in co-op: it runs on behind the F10
+menu and the weapon wheel, and while another window is in front.
 
 ## If you don't find each other
 

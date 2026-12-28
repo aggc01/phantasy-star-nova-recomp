@@ -24,7 +24,7 @@
 
 extern int (*window_wheel_request)(void); extern void (*window_wheel_point)(float, float, int); extern void (*window_wheel_step)(int);
 extern void (*window_wheel_close)(int); extern int (*window_wheel_get)(WindowWheel *); extern int (*window_wheel_busy)(void);
-int overlay_wheel_pause(int on); int overlay_is_open(void); int overlay_dialog_active(void); int overlay_game_paused(void);
+int overlay_wheel_pause(int on); int overlay_is_open(void); int overlay_dialog_active(void); int overlay_has_input(void);
 
 enum { CLOSED, REQUESTED, OPEN };
 enum { SESSION_UNKNOWN, SESSION_SOLO, SESSION_COOP };
@@ -56,7 +56,7 @@ static void close_locked(int select) {
 
 static int w_request(void) {
 	pthread_mutex_lock(&wl);
-	const int ok = W.state == CLOSED && ready(display_frames()) && !overlay_game_paused();
+	const int ok = W.state == CLOSED && ready(display_frames()) && !overlay_has_input();
 	if (ok) { W.state = REQUESTED; W.session = SESSION_UNKNOWN; W.selected = -1; W.x = W.y = 0; }
 	if (tr()) fprintf(stderr, "    psn wheel: %s (frame %llu)\n", ok ? "asked for" : "not now", (unsigned long long)display_frames());
 	pthread_mutex_unlock(&wl);
@@ -97,8 +97,17 @@ int psn_field_active(void) { pthread_mutex_lock(&wl); const int v = ready(displa
 static int w_busy(void) { pthread_mutex_lock(&wl); const int b = W.state != CLOSED; pthread_mutex_unlock(&wl); return b; }
 
 /* co-op or not: the game's own "SF_MultiPlay" flag, looked up in its flag dictionary (fn_81703ce8 on *0x82493ef0) and read
- * from its save-backed bit set (*0x82493eac + 0x3b23c), as the mod does; a scratch string below this thread's guest stack */
+ * from its save-backed bit set (*0x82493eac + 0x3b23c), as the mod does; a scratch string below this thread's guest stack.
+ * The flag's number is looked up once; the window's thread reads the flag by it (psn_together) */
+static int mp_flag = -1;
+static int session_now(void) {
+	const int index = __atomic_load_n(&mp_flag, __ATOMIC_ACQUIRE); const uint32_t save = RD32(0x82493eacu);
+	if (index < 0 || !save) return SESSION_UNKNOWN;
+	return RD32(save + 0x3b23cu + ((uint32_t)index / 32u) * 4u) & (1u << ((uint32_t)index % 32u)) ? SESSION_COOP : SESSION_SOLO;
+}
+static int psn_together(void) { return __atomic_load_n(&mp_flag, __ATOMIC_ACQUIRE) >= 0 && session_now() == SESSION_COOP; }
 static int read_session(Cpu *cpu) {
+	if (__atomic_load_n(&mp_flag, __ATOMIC_ACQUIRE) >= 0) return session_now();
 	const uint32_t flags = RD32(0x82493ef0u), save = RD32(0x82493eacu);
 	const GuestFn flag_index = recomp_lookup(0x81703ce8u);
 	if (!flags || !save || !flag_index) return SESSION_UNKNOWN;
@@ -111,8 +120,13 @@ static int read_session(Cpu *cpu) {
 	if (call.stop) { cpu->stop = call.stop; return SESSION_UNKNOWN; }
 	const uint32_t index = RD32(scratch);
 	if (index >= 4096 || !RD8(scratch + 4u)) return SESSION_UNKNOWN;
-	return RD32(save + 0x3b23cu + (index / 32u) * 4u) & (1u << (index % 32u)) ? SESSION_COOP : SESSION_SOLO;
+	__atomic_store_n(&mp_flag, (int)index, __ATOMIC_RELEASE);
+	return session_now();
 }
+/* asked by the window's thread (overlay.cpp): the menu and the pauses leave the game running in a party. The party's own flag
+ * holds while the copies leave their group and join it again, as each room and quest loads */
+extern int (*window_game_together)(void);
+__attribute__((constructor)) static void together_early(void) { window_game_together = psn_together; }
 
 void recomp_hook_psn_wheel_tick(Cpu *c) {
 	const uint32_t actor = c->r[0];
@@ -128,6 +142,7 @@ void recomp_hook_psn_wheel_tick(Cpu *c) {
 	if (allowed) W.equipped = equipped;
 	const int requested = W.state == REQUESTED;
 	pthread_mutex_unlock(&wl);
+	static int tries; if (__atomic_load_n(&mp_flag, __ATOMIC_RELAXED) < 0 && tries < 100) { tries++; read_session(c); }   /* (the flag's number, for psn_together) */
 	if (!requested) return;
 	unsigned occ = 0, ty[WHEEL_SETS] = {0};
 	for (int i = 0; i < WHEEL_SETS; i++) {
@@ -157,7 +172,7 @@ void psn_wheel_frame(void) {
 void recomp_ihook_psn_wheel_open(Cpu *c, int reg) {
 	(void)reg;
 	pthread_mutex_lock(&wl);
-	if (W.commit >= 0 && W.trigger == c->r[4] && display_frames() - W.commit_frame <= 2 && !overlay_game_paused()) { c->r[0] = 1; W.opening = 1; }
+	if (W.commit >= 0 && W.trigger == c->r[4] && display_frames() - W.commit_frame <= 2 && !overlay_has_input()) { c->r[0] = 1; W.opening = 1; }
 	pthread_mutex_unlock(&wl);
 }
 void recomp_ihook_psn_wheel_confirm(Cpu *c, int reg) {

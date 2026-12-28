@@ -73,7 +73,7 @@
 extern "C" {
 int gfx_gpu_ui_filter_default_hd(void);
 #include "online/m2.h"   /* (online_status: the Game page's Online now) */
-int net_online(void); int net_online_default(void); const char *net_online_needs(void);
+int net_adhoc_active(void); int net_adhoc_just_left(void); extern int (*window_game_together)(void); int net_online(void); int net_online_default(void); const char *net_online_needs(void);
 /* display.c */
 void display_set_paused(int on);
 /* window.c */
@@ -265,7 +265,19 @@ int overlay_is_open(void) { return g_ctx && g_open; }
  * audio actually poll) */
 static std::atomic<bool> g_focus_paused;   /* settings "focus_pause": paused while another window has the focus (window.c's focus events) */
 static std::atomic<bool> g_wheel_paused;    /* a game's weapon wheel is open and pauses it (game_wheel.h; Phantasy Star Nova: packs/PCSG00351/wheel.c) */
-static void apply_pause(void) { display_set_paused(g_open || g_paused || g_focus_paused || g_wheel_paused); }
+static std::atomic<bool> g_held;           /* the game is held now: what overlay_game_paused gives, and what the clock was last told */
+static std::atomic<bool> g_together;       /* playing together: nothing holds the game (overlay.h) */
+static std::mutex g_pause_m;               /* (the window's thread, and the game's own through the weapon wheel) */
+/* in the group, or between two rooms of the party: the copies leave the group and join it again as each one loads. Only for a minute:
+ * the game's own word (window_game_together) can stay on after a party ended */
+static bool together_now(void) { return net_adhoc_active() || (net_adhoc_just_left() && window_game_together && window_game_together()); }
+static void apply_pause(void) {
+	std::lock_guard<std::mutex> l(g_pause_m);
+	const bool want = g_open || g_paused || g_focus_paused || g_wheel_paused, was = g_together; g_together = together_now();
+	if (was != g_together) std::fprintf(stderr, "    window: %s\n", g_together ? "playing together: the menu and the pauses don't stop the game now" : "no longer playing together: they stop it again");
+	g_held = want && !g_together; display_set_paused(g_held);
+}
+void overlay_pause_follow(void) { if (g_ctx && g_together != together_now()) apply_pause(); }
 extern "C" void overlay_focus_changed(int focused) { g_focus_paused = !focused && settings_int("focus_pause", 0) != 0; if (g_ctx) apply_pause(); }
 static int g_rebind = -1;   /* the Controls page's Rebind: the next key pressed goes to this action */
 static int g_pc_rebind = -1, g_pc_mouse_up;   /* the PC keys' Change: action x 2 + slot; the next key or mouse button (after the click that asked) goes there */
@@ -284,7 +296,8 @@ void overlay_close(void) {   /* closing the menu resumes: a Game > Pause doesn't
 }
 void overlay_toggle(void) { if (g_open) overlay_close(); else overlay_open(); }
 void overlay_set_paused(int on) { if (g_ctx) { g_paused = on != 0; apply_pause(); } }
-int overlay_game_paused(void) { return g_ctx && (g_open || g_paused || g_focus_paused || g_wheel_paused); }
+int overlay_game_paused(void) { return g_ctx && g_held; }
+int overlay_has_input(void) { return g_ctx && (g_open || g_held); }
 extern "C" int overlay_wheel_pause(int on) { if (!g_ctx) return 0; g_wheel_paused = on != 0; apply_pause(); return on != 0; }
 int overlay_wants_quit(void) { return g_want_quit.exchange(false); }
 int overlay_quit_confirm(void) {   /* (window.c, on a request to close the window) 1: the card is up now; 0: it already was, or can't be: quit */
@@ -397,7 +410,7 @@ static void set_osd(int level) { metrics_osd_set(level); settings_set_int("osd",
  * beside them -- keep in sync with its event loop). The bar's own shortcut texts name the same keys. */
 static const char *const g_shortcuts[][3] = {
 	{"Menu bar", "Move the mouse to the top edge (Esc hides it)", "Tap the tab at the top centre (touch screen)"},
-	{"This menu (pauses the game)", "F10 (Esc closes it)", "Guide, or Back + Start together"},
+	{"This menu (pauses the game, not in co-op)", "F10 (Esc closes it)", "Guide, or Back + Start together"},
 	{"On-screen stats: off, FPS, full", "F1", "\u2014"},
 	{"Resolution: 1\u00d7 to 6\u00d7", "F2", "\u2014"},
 	{"The rear camera's lamp", "F7", "\u2014"},
@@ -478,7 +491,7 @@ static void page_display(void) {
 		const float k = (float)settings_float("menu_size", 1.0); int v = k < 0.95f ? 0 : k > 1.05f ? 2 : 1;
 		if (gl::choice(names, 3, &v)) { settings_set_float("menu_size", ks[v]); settings_save(); }
 	}
-	gl::row("When the window loses focus", "Keep running, or pause until you come back to the game's window.");
+	gl::row("When the window loses focus", "Keep running, or pause until you come back to the game's window. Co-op never pauses.");
 	{ static const char *const names[2] = {"Keep running##fp", "Pause##fp"}; int v = settings_int("focus_pause", 0) != 0; if (gl::choice(names, 2, &v)) { settings_set_int("focus_pause", v); settings_save(); } }
 	gl::rows_end();
 }
@@ -966,7 +979,7 @@ static void page_help(void) {
 	int v = SDL_GetVersion();
 	ImGui::TextDisabled("%s  ·  Dear ImGui %s  ·  SDL %d.%d.%d", title && *title ? title : "unknown title", IMGUI_VERSION, SDL_VERSIONNUM_MAJOR(v), SDL_VERSIONNUM_MINOR(v), SDL_VERSIONNUM_MICRO(v));
 	ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.3f));
-	gl::muted_wrapped("The menu bar: move the mouse to the top edge of the window (or tap the tab there). This menu: F10, or the PS button; the game pauses while it's up.");
+	gl::muted_wrapped("The menu bar: move the mouse to the top edge of the window (or tap the tab there). This menu: F10, or the PS button; the game pauses while it's up, except in co-op.");
 }
 
 /* ---- the Saves page (save_backups.c has the why): copies of the game's own save, kept outside the game, to get back to
@@ -1059,6 +1072,9 @@ static void page_saves(void) {
 	if (g_nbk < 0) backups_rescan();
 	/* Put the actions and current save above the backup history. */
 	gl::muted_wrapped("Create a copy of your current game saves. Restoring a backup first copies the saves it replaces.");
+	const bool busy = g_together;   /* (the game runs on behind the menu, and may be writing its save) */
+	if (busy) gl::muted_wrapped("Not while you play with others: the game runs on behind this menu and may be saving. Leave the party first.");
+	ImGui::BeginDisabled(busy);
 	if (gl::rows_begin("savenow")) {
 		gl::row("Current save");
 		if (g_bk_have) save_words(g_bk_cur); else ImGui::TextDisabled("No save yet");
@@ -1120,6 +1136,7 @@ static void page_saves(void) {
 			ImGui::EndPopup();
 		}
 	} else g_bk_ask = -1;
+	ImGui::EndDisabled();
 }
 
 /* ---- the full menu (build_ui): a panel over the paused, dimmed game -- the game's name and a Paused chip, the
@@ -1182,7 +1199,7 @@ static void build_ui(void) {
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	const float m = 14 * s, gap = 12 * s;
 
-	/* the title tab, top left: "Options" over the section in small capitals; the game and PAUSED top right */
+	/* the title tab, top left: "Options" over the section in small capitals; the game and PAUSED (or, in co-op, that it isn't) top right */
 	const char *name = std::getenv("RECOMP_GAME_NAME");
 	if (!name || !*name) name = nova_title() ? "Phantasy Star Nova" : std::getenv("RECOMP_TITLE");
 	if (!name || !*name) name = "Phantasy Star Nova Recomp";
@@ -1199,8 +1216,8 @@ static void build_ui(void) {
 		dl->AddText(nullptr, fs * 0.72f, ImVec2(ix + 44 * s, 2 * s + fs * 1.75f - 2 * s), gl::col(L.subtitle), up);
 		const ImVec2 ns = ImGui::CalcTextSize(name);
 		dl->AddText(ImVec2(W - m - ns.x, 26 * s + (tab_h - 26 * s - ns.y) * 0.5f), gl::col(L.text), name);
-		const float ps = fs * 0.72f; const ImVec2 pz = ImGui::GetFont()->CalcTextSizeA(ps, FLT_MAX, 0, "PAUSED");
-		dl->AddText(nullptr, ps, ImVec2(W - m - ns.x - fs - pz.x, 26 * s + (tab_h - 26 * s - pz.y) * 0.5f), gl::col(L.subtitle), "PAUSED");
+		const float ps = fs * 0.72f; const char *state = g_together ? "ONLINE, NOT PAUSED" : "PAUSED"; const ImVec2 pz = ImGui::GetFont()->CalcTextSizeA(ps, FLT_MAX, 0, state);
+		dl->AddText(nullptr, ps, ImVec2(W - m - ns.x - fs - pz.x, 26 * s + (tab_h - 26 * s - pz.y) * 0.5f), gl::col(g_together ? L.title : L.subtitle), state);
 	}
 
 	/* L1 / R1 (or Ctrl+Tab, Ctrl+Shift+Tab) step the sections from anywhere; the new page's first row takes the focus */
@@ -1355,7 +1372,7 @@ void overlay_bar_dismiss(void) { if (!g_ctx) return; if (g_intro) intro_end(); e
 int overlay_mouse_captured(void) { return g_ctx && g_has_window && g_mouse_captured; }
 
 static void menu_game(void) {
-	if (ImGui::MenuItem(g_paused ? "Resume" : "Pause")) overlay_set_paused(!g_paused);
+	if (ImGui::MenuItem(g_paused ? "Resume" : g_together ? "Pause (not in co-op)" : "Pause", nullptr, false, g_paused || !g_together)) overlay_set_paused(!g_paused);
 	ImGui::TextUnformatted("Volume"); ImGui::SameLine(); volume_slider();
 	if (ImGui::MenuItem("Capture frame", "F12")) g_want_capture = true;
 	if (ImGui::MenuItem("Full menu…", "F10")) overlay_open();
@@ -2121,6 +2138,7 @@ static void build_closed(void) {
 	if (g_has_window) {   /* the shader prep (gfx_gpu.c): the card when it asks (after the touch card), the corner line while skipped, a toast when done */
 		int done, total; double eta; const int ps = gfx_gpu_shader_prep(&done, &total, &eta);
 		if (g_layout_ask && !g_layout_card && !g_intro && !g_open) { g_layout_card = true; g_open = true; apply_pause(); }   /* (the game waits for it: before the prep card) */
+		else if (ps == 1 && g_together) gfx_gpu_shader_prep_skip();   /* (in co-op the shaders build behind the game: the card would only cover it) */
 		else if (ps == 1 && !g_intro && !g_open && !g_layout_card) { g_prep_card = true; g_open = true; apply_pause(); }
 		else if (ps == 2 && total > 0) build_prep_corner(w, hgt, done, total);
 		else if (ps == 3) overlay_toast_titled("Shaders ready", "Built for this computer: no more pauses to build them.", 4.0);
@@ -2133,7 +2151,7 @@ static void build_closed(void) {
 		build_save_dialog(w, hgt);
 		build_name_editor(w, hgt);
 	}
-	if (g_paused && !g_intro) build_pause_banner(w, hgt);
+	if (g_paused && g_held && !g_intro) build_pause_banner(w, hgt);
 	toasts_take(t);
 	if (g_ntoasts) build_toasts(w, hgt, t);
 	build_slot_labels(hgt);

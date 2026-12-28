@@ -1063,8 +1063,11 @@ static int adhoc_comm(char comm[13]) {   /* 1: with a party code */
 	for (int i = 0; i < 9 && adhoc.name[i]; i++) comm[2 + i] = adhoc.name[i] > 0x20 && adhoc.name[i] < 0x7f ? (char)adhoc.name[i] : '_';
 	return 0;
 }
+static uint64_t adhoc_left;   /* when it left the group (ms), 0: never in one */
+int net_adhoc_active(void) { return __atomic_load_n(&adhoc.joined, __ATOMIC_ACQUIRE); }
+int net_adhoc_just_left(void) { const uint64_t t = __atomic_load_n(&adhoc_left, __ATOMIC_ACQUIRE); return t && stage_ms() - t < 60000; }
 void net_adhoc_join(const uint8_t name[9]) {
-	memcpy(adhoc.name, name, 9); adhoc.joined = 1; adhoc.said = -1;
+	memcpy(adhoc.name, name, 9); adhoc.said = -1; __atomic_store_n(&adhoc.joined, 1, __ATOMIC_RELEASE);
 	if (v3k_on()) { v3k_start(); fprintf(stderr, "    net: ad hoc group '%.9s' joined (Vita3K's ad hoc on this network)\n", (const char *)name); return; }
 	char comm[13]; const int coded = adhoc_comm(comm);
 	fprintf(stderr, "    net: ad hoc group '%.9s' joined (%s%s)\n", (const char *)name, ov_on() ? "the overlay" : "this network only", coded ? ", a party code" : "");
@@ -1095,7 +1098,7 @@ static void h_netctl_adhoc_peers(Cpu *c) {
 	RET(0);
 }
 static void h_netctl_adhoc_disconnect(Cpu *c) {
-	if (adhoc.joined) { adhoc.joined = 0; if (!v3k_on()) disc_adhoc(0); fprintf(stderr, "    net: ad hoc group left\n"); }
+	if (adhoc.joined) { __atomic_store_n(&adhoc_left, stage_ms(), __ATOMIC_RELEASE); __atomic_store_n(&adhoc.joined, 0, __ATOMIC_RELEASE); if (!v3k_on()) disc_adhoc(0); fprintf(stderr, "    net: ad hoc group left\n"); }
 	RET(0);
 }
 static void h_net_shutdown(Cpu *c) {   /* (s, how): a stream's host socket shut down; a datagram socket has nothing to do */

@@ -891,7 +891,7 @@ int nova_menu_event(const SDL_Event *event, int x, int y)
     if ((event->type == SDL_EVENT_MOUSE_BUTTON_DOWN || event->type == SDL_EVENT_MOUSE_BUTTON_UP) &&
         event->button.which == NOVA_TEST_PROBE_MOUSE)
         return display_probe(event, x, y);
-    if (!enabled() || overlay_game_paused() || overlay_dialog_active())
+    if (!enabled() || overlay_has_input() || overlay_dialog_active())
         return 0;
     const bool key_down = event->type == SDL_EVENT_KEY_DOWN;
     const bool key_up = event->type == SDL_EVENT_KEY_UP;
@@ -1540,7 +1540,7 @@ void nova_title_tick(Cpu *cpu)
     title.ready = ready;
     pthread_mutex_unlock(&menu_lock);
 
-    if (!ready || !selection || overlay_game_paused() || overlay_dialog_active())
+    if (!ready || !selection || overlay_has_input() || overlay_dialog_active())
         return;
     const GuestFn highlight = recomp_lookup(0x81683b52u);
     const GuestFn activate = recomp_lookup(0x81683dc6u);
@@ -2790,13 +2790,13 @@ void nova_menu_pad(uint32_t *buttons)
     atomic_store_explicit(&prompt_seen, live_prompt ? frame : 0, memory_order_release);
     if (prompt.requested >= 0 && (!live_prompt || frame - prompt.request_frame > REQUEST_LIFE))
         prompt.requested = -1;
-    if (live_prompt && prompt.requested >= 0 && !overlay_game_paused() && !overlay_dialog_active()) {
+    if (live_prompt && prompt.requested >= 0 && !overlay_has_input() && !overlay_dialog_active()) {
         *buttons |= prompt.confirm ? nova_menu_confirm_button() : MENU_DOWN;
         prompt.sent = true;
     }
     if (prompt.step && (!live_prompt || frame - prompt.step_frame > REQUEST_LIFE))
         prompt.step = 0;
-    if (live_prompt && prompt.step && prompt.requested < 0 && !overlay_game_paused() && !overlay_dialog_active())
+    if (live_prompt && prompt.step && prompt.requested < 0 && !overlay_has_input() && !overlay_dialog_active())
         *buttons |= prompt.step < 0 ? MENU_LEFT : MENU_RIGHT;
     // A message window's layout is shown a few frames before its widget registers and a few after it
     // closes; those frames belong to the message adapter. A panel counts once it has stood PANEL_SETTLE
@@ -2809,7 +2809,7 @@ void nova_menu_pad(uint32_t *buttons)
         panel.requested = -1;
     // A press, a frame up, and the next step once the window's focus cast has turned (STEP_GAP, STEP_RETRY).
     if (live_panel && panel.requested >= 0 && frame - panel.step_frame >= STEP_GAP &&
-        (panel.focus != panel.step_focus || frame - panel.step_frame >= STEP_RETRY) && !overlay_game_paused() &&
+        (panel.focus != panel.step_focus || frame - panel.step_frame >= STEP_RETRY) && !overlay_has_input() &&
         !overlay_dialog_active()) {
         if (panel.focus != panel.requested) {
             const bool forward = panel.requested > panel.focus;
@@ -2831,7 +2831,7 @@ void nova_menu_pad(uint32_t *buttons)
     atomic_store_explicit(&choice_seen, live_choice ? frame : 0, memory_order_release);
     if (choice.requested >= 0 && (!live_choice || frame - choice.request_frame > REQUEST_LIFE))
         choice.requested = -1;
-    if (live_choice && choice.requested >= 0 && !overlay_game_paused() && !overlay_dialog_active()) {
+    if (live_choice && choice.requested >= 0 && !overlay_has_input() && !overlay_dialog_active()) {
         // Step first; the confirm follows once the focus is on the wanted choice.
         const bool there = (int)RD32(choice.object + 0x198u) == choice.requested;
         if (!there)
@@ -2905,7 +2905,7 @@ void nova_menu_pad(uint32_t *buttons)
         help_bar.held_until = frame + 4;
         help_bar.press = 0;
     }
-    if (help_bar.held && frame <= help_bar.held_until && !overlay_game_paused() && !overlay_dialog_active())
+    if (help_bar.held && frame <= help_bar.held_until && !overlay_has_input() && !overlay_dialog_active())
         *buttons |= help_bar.held;
     else
         help_bar.held = 0;
@@ -2958,7 +2958,7 @@ void nova_menu_pad(uint32_t *buttons)
     const bool scene_touch = enabled() && !nova_world_active() && !live_prompt && !live_panel && !live_choice &&
                              !root_menu && !recently_seen(&tutorial_seen) && !live_title &&
                              !recently_seen(&advance_seen) && !seen_within(&runner_seen, EVENT_WINDOW) &&
-                             !overlay_game_paused() && !overlay_dialog_active();
+                             !overlay_has_input() && !overlay_dialog_active();
     if (scene_touch) {
         control_touch_targets();
         scene_touch_targets(frame, ready);
@@ -2984,7 +2984,7 @@ void nova_menu_pad(uint32_t *buttons)
     if (grid.requested >= 0 && (!grid.found || grid.requested >= (int)grid.count || live_prompt || live_choice ||
                                 frame - grid.request_frame > 300 || grid.presses > GRID_PRESSES))
         grid.requested = -1;
-    if (grid.requested >= 0 && !overlay_game_paused() && !overlay_dialog_active()) {
+    if (grid.requested >= 0 && !overlay_has_input() && !overlay_dialog_active()) {
         const float x = (grid.cursor.left + grid.cursor.right) * 0.5f, y = (grid.cursor.top + grid.cursor.bottom) * 0.5f;
         grid.still = fabsf(x - grid.last_x) < 0.5f && fabsf(y - grid.last_y) < 0.5f ? grid.still + 1 : 0;
         grid.last_x = x;
@@ -3011,7 +3011,7 @@ void nova_menu_pad(uint32_t *buttons)
                 grid.requested = -1;
         }
     }
-    if (strip.requested >= 0 && !overlay_game_paused() && !overlay_dialog_active()) {
+    if (strip.requested >= 0 && !overlay_has_input() && !overlay_dialog_active()) {
         NovaRect icons[STRIP_LIMIT];
         int lit = -1;
         const unsigned icon_count = strip_state(options.list, icons, &lit);
@@ -3033,7 +3033,7 @@ void nova_menu_pad(uint32_t *buttons)
     if (column < 0 && options.paired && options.requested >= 0 && !options.sent && frame - options.paired_frame < 20 &&
         (options.action == LIST_DECREASE || options.action == LIST_INCREASE)) {
         options.request_frame = frame;  // the row took the focus just now: its box lights a frame or two later
-    } else if (column >= 0 && column != options.column && options.column_presses < 4 && !overlay_game_paused() &&
+    } else if (column >= 0 && column != options.column && options.column_presses < 4 && !overlay_has_input() &&
                !overlay_dialog_active()) {
         if (frame - options.column_frame >= STEP_RETRY) {
             // Held a few frames as a hint click is: the list does not read every input frame.
@@ -3046,7 +3046,7 @@ void nova_menu_pad(uint32_t *buttons)
                 fprintf(stderr, "nova-settings column frame=%" PRIu64 " lit=%d want=%d\n", frame, column, options.column);
         }
         options.request_frame = frame;  // the value press is still to come
-    } else if (ready && !live_prompt && options.requested >= 0 && !overlay_game_paused() && !overlay_dialog_active()) {
+    } else if (ready && !live_prompt && options.requested >= 0 && !overlay_has_input() && !overlay_dialog_active()) {
         // The confirm is the menus' own button: Circle, or Cross with Recomp's Confirm button set to Cross.
         const uint32_t buttons_for[] = {MENU_DOWN, nova_menu_confirm_button(), MENU_LEFT, MENU_RIGHT};
         *buttons |= buttons_for[options.action];

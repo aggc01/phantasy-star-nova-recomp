@@ -51,9 +51,16 @@ void overlay_close(void);
 void overlay_toggle(void);
 /* Game > Pause in the menu bar: the game held without the menu (a banner says so). overlay_game_paused
  * is the one flag display.c and window.c's audio poll: the full menu open OR this pause. Closing the
- * full menu (Resume, Escape, F10) clears this pause too. */
+ * full menu (Resume, Escape, F10) clears this pause too.
+ * Never while you play together (this copy is in its game's ad hoc group, or the game says it is in a party): a copy that
+ * stops answering is dropped by the others within seconds, and the host's own room closes. The menu is then drawn over the
+ * running game, which gets no input. overlay_pause_follow, once a loop on the window's thread: that changed meanwhile. */
+void overlay_pause_follow(void);
 void overlay_set_paused(int on);
 int overlay_game_paused(void);
+/* the menu has the keyboard, the mouse and the pad, or the game is held: what a pack's own mouse and key adapters ask before they
+ * act for you (the game runs on behind the menu while you play together) */
+int overlay_has_input(void);
 
 /* the menu bar (overlay.cpp's own header comment): drawn by overlay_marks while the full menu is closed,
  * from the mouse events window.c forwards to overlay_process_event at all times. overlay_mouse_captured:

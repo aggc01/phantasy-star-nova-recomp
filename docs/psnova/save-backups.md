@@ -14,7 +14,8 @@
 
 These are copies of the game's own saves, not save states: a backup holds what the game last saved, not the moment
 you made it. A recompiled game runs as the PC's own code on its own threads, so its running state can't be written to
-a file and resumed the way an emulator's can. The menu pauses the game, so it isn't writing its save during a copy.
+a file and resumed the way an emulator's can. The menu pauses the game, so it isn't writing its save during a copy. In co-op the game runs on behind the menu, so
+this page waits until you have left the party.
 
 ## Deleting a save slot
 

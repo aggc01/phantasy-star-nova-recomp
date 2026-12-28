@@ -325,6 +325,7 @@ int (*window_game_target_locked)(void); int (*window_game_weapons)(unsigned); in
  * (window_game_world_active); the adapters' presses join the pad (window_game_pad). NULL: a game without them. */
 union SDL_Event; int (*window_game_menu_event)(const SDL_Event *, int, int); int (*window_game_touch_pass)(const SDL_Event *);
 void (*window_game_pad)(uint32_t *, uint8_t *); int (*window_game_world_active)(void);
+int (*window_game_together)(void);            /* a game's own word that you are in a party with other players now (overlay.cpp: nothing pauses it then) */
 /* a game's menu that reads the left stick (Phantasy Star Nova's colour editor: its cursor on the stick, a slider on the
  * D-pad): there the PC layout leaves the Move keys to the stick, and the arrows stay the D-pad. NULL: none. */
 int (*window_game_stick_menu)(void);
@@ -2106,6 +2107,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 
 
 		if (!gpu) { SDL_Delay(1); continue; }
+		overlay_pause_follow();   /* (the game's ad hoc group joined or left while the menu is up) */
 		if (overlay_game_paused()) { extern void gfx_shader_prep_tick(void); gfx_shader_prep_tick(); }   /* (a paused game doesn't present: the shader warm-up steps on from here, its prep card's too) */
 		{	/* minimized, hidden or covered (an alt-tab out of fullscreen): no swapchain acquire, submit or present until the
 			 * window shows again; the game plays on, its newest frame taken as shown so its slots keep turning. A report's

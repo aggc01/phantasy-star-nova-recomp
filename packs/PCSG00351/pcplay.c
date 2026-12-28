@@ -30,7 +30,7 @@
 #include <pthread.h>
 
 int window_mouse_delta(float *dx, float *dy); float window_mouse_sens(void); int window_mouse_invert(void); int window_raw_look(void);
-int window_kbm_active(void); int window_pc_layout(void); int overlay_game_paused(void); int overlay_dialog_active(void); int overlay_is_open(void);
+int window_kbm_active(void); int window_pc_layout(void); int overlay_has_input(void); int overlay_dialog_active(void); int overlay_is_open(void);
 extern int (*window_game_target_locked)(void);
 extern int (*window_game_weapons)(unsigned held);   /* window.c: the four weapon actions held (bits 0-3), 1 if the game takes them now */
 extern int (*window_game_dodge)(void);
@@ -84,7 +84,7 @@ void recomp_hook_psn_pc_tick(Cpu *c) {
 	const uint32_t layer = RD32(ctl + 0x44u);
 	if (!layer || !RD8(layer + 0x2du)) return;
 	const uint64_t f = display_frames();
-	const int active = pc_on() && !overlay_game_paused() && !overlay_dialog_active();
+	const int active = pc_on() && !overlay_has_input() && !overlay_dialog_active();
 	unsigned phase[2] = {0, 0};
 	pthread_mutex_lock(&pl);
 	const int same = P.controller == ctl, dodge = active && P.dodge && same && f - P.dodge_frame <= 3;
@@ -180,7 +180,7 @@ static void delta(Cpu *c, int tps) {
 	static _Thread_local uint32_t prev_cam; static _Thread_local uint64_t prev_frame;
 	window_game_target_locked = target_locked; window_game_center = pc_center;
 	if (!cam || cam != active_camera) return;
-	if (!pc_on() || !window_raw_look() || overlay_game_paused() || overlay_dialog_active()) { prev_cam = 0; return; }
+	if (!pc_on() || !window_raw_look() || overlay_has_input() || overlay_dialog_active()) { prev_cam = 0; return; }
 	const uint64_t f = display_frames();
 	float dx = 0, dy = 0;
 	if (cam != prev_cam || f != prev_frame) {
@@ -211,7 +211,7 @@ static void tps_reach(Cpu *c, uint32_t cam) {   /* fn_816c51fc, before it moves 
 void recomp_ihook_psn_pc_delta_normal(Cpu *c, int reg) { (void)reg; delta(c, 0); }
 void recomp_ihook_psn_pc_delta_tps(Cpu *c, int reg) { (void)reg; delta(c, 1); }
 static int take_center(uint32_t cam, uint32_t vt) {
-	if (!cam || cam != active_camera || RD32(cam) != vt || overlay_is_open() || overlay_game_paused()) return 0;
+	if (!cam || cam != active_camera || RD32(cam) != vt || overlay_has_input()) return 0;
 	pthread_mutex_lock(&cl);
 	const int v = center_pending && display_frames() - center_frame <= 3; center_pending = 0;
 	pthread_mutex_unlock(&cl);

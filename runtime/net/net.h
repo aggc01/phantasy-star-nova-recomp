@@ -24,6 +24,8 @@ int net_online_default(void);
 const char *net_online_needs(void);
 /* the network check dialog in ad hoc mode joins the game's ad hoc group of that name (9 bytes): net.c's ad hoc section */
 void net_adhoc_join(const uint8_t name[9]);
+int net_adhoc_active(void);   /* this copy is in its game's ad hoc group: others may be waiting on it, so nothing pauses it (overlay.cpp) */
+int net_adhoc_just_left(void);   /* it left it within the last minute: maybe only to join it again, as the next room or quest loads */
 int net_adhoc_vita3k(void);   /* ad hoc with Vita3K on this network (settings adhoc_with = vita3k): net.c */
 
 /* http.c: a game server answered inside this process -- a pack's stand-in for its long-gone server (Killzone's server.c),

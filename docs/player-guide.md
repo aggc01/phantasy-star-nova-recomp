@@ -115,7 +115,7 @@ appears only once.
 **Keys while playing:**
 
 - **F10**, or the PS button: the in-game menu, with display, controls, frame rate and field of view. The game
-  pauses while it's open.
+  pauses while it's open, except while you play co-op.
   Graphics starts with a preset (Low, Medium, High, Very high). At the first start, with no graphics settings yet,
   the game measures your GPU for a minute of play and picks one for you; Restore defaults goes back to that pick.
   In Phantasy Star Nova, Graphics > Bloom sets the game's glow from 0% (off) to 100% (the default). The glow also lights
