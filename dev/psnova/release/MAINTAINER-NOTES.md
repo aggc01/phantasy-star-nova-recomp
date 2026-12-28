@@ -1,6 +1,41 @@
-# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.3.6 Beta
+# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.3.7 Beta
 
 These notes are for whoever builds and shares the release. They are not for players. The player-facing instructions are in [README.md](README.md). Delete this file from the download if you do not want to share it.
+
+## 0.3.7 Beta (28 December 2026)
+
+Feed release 10, version `0.3.7-beta`, built from 90102c1.
+
+### What changed since 0.3.6 Beta
+
+**The engine only.** Setup's own files and the English text are those of 0.3.6. As with every engine update, Setup does the full build again from the prepared game, about half an hour. Two of the three changes add hooks, so the generated C differs (`game.h`, `game_part40.c`, `game_part42.c`, `game_part44.c`).
+
+- **Labels on wide screens** (issue 4; 85b05aa; `hud_label` and `hud_at_point` in `runtime\gfx\gfx_gpu.c`, `psn_label_point` in `packs\PCSG00351\widescreen.c`): on a wide or 4:3 screen every group of the HUD is laid out about an anchor picked from its box, and only very flat groups counted as labels. "Storage", the levels over enemies and the target mark changed their anchor as the camera turned, by up to a sixth of the screen's width at 32:9. The game places all of them with one function (0x8195ed7e); the hook takes the points it returns, and a small group on such a point keeps its own middle. `RECOMP_HUD_POINTS=0` turns it off, `RECOMP_HUD_LOG=2` prints the groups.
+- **The back palette with the PC keys** (issue 37; cee2639; `packs\PCSG00351\pcplay.c`): Q and E press the back palette without turning the game's palette side, and three more places of the game read that side. Quick Weapon Switch took the new weapon's front attack or did nothing, and a normal attack that is only on the back palette stayed on its first hit. Three hooks give the side of the key that is down; a controller and the Classic layout are untouched.
+- **The mouse camera while your character sits** (issue 37; 8373961; `mouse_looks` in `packs\PCSG00351\pcmenu.c`): 0.3.6 let the mouse turn the camera outside the field only after 1.5 seconds, so that the cursor does not blink between two menus of a counter, and a chair waited too. The function now remembers what it last said: from walking the mouse keeps the camera, after a menu or a loading screen the wait stays.
+
+### How it was built (28 December 2026)
+
+- From 90102c1 and the 0.3.6 release folder: 415 text files come from the commit (only `release.json` differs, with this release's number), eight of them changed. `engine\python`, `engine\toolchain`, FFmpeg and both launchers are the 0.3.6 files, compared by SHA-256 (9275 files).
+- `release.json` release 10, version `0.3.7-beta`; `version.txt` `0.3.7-beta`; `source_version.txt` `90102c1 2026-12-28`. Folder: 9696 files, 807 MB.
+- ZIP `Phantasy-Star-Nova-Recomp-0.3.7-beta-windows.zip`: 9695 files, 262,677,580 bytes, SHA-256 `5c3d748f81119207882cc0eda77189ab0cf3e247f99a1b2dd7e5d82c5c7fb996`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
+
+### Feed release 10
+
+Verified with the main public key: `engine-18a8335da7cb9366.zip` (3,683,573 bytes) and `news-f2d0ff151361f087.zip` (110,897 bytes) are new; `text-86613ab925e2359d.zip` and `movies-676a6b9348dc86b6.zip` are release 9's.
+
+### Tests (28 December 2026)
+
+Each install was played on its own files, with the last picture of every run looked at. The text archive of all three installs is the development one byte for byte.
+
+- **Automatic update from 0.3.6, passed.** A local signed feed and a fresh 0.3.6 install: exit 0 after 25.6 min, player files unchanged, 28 of 28 add-ons in English, rollback offered. base-walk 59.62 to 60.02 fps, mission-field 59.88 and 60.01.
+- **The ZIP extracted over a 0.3.6 install with its game files gone, passed.** Exit 0 after 17.4 min, 8.8 GB memory peak, player files unchanged, 28 of 28 add-ons in English. base-walk 60.0 in all three parts, mission-field 60.0 and 59.99.
+- **Clean install, passed.** From the exact ZIP into a folder with `é`: exit 0 after 40.3 min, 8.8 GB memory peak, 28 of 28 add-ons in English, and all 92 add-on opens came from the English files. mission-field 59.99 and 60.0; the preset auto-pick chose Very high and held 59.99 and 60.01. base-walk 60.02 and 60.0, with 58.6 in its first part: one stop of 0.4 s, not seen on the other two installs.
+- **Co-op between 0.3.6 and 0.3.7, passed both ways.** Two copies on one PC without the internet, each version once as host: both players stand in the same quest.
+- **On all three installs:** at 32:9 no label over a place or a person changed its anchor while the camera turned; the PC keys' route (issues 37 and 34) holds 59.96 to 60.0 fps; the save from issue 19 loads; the item palette's buttons light their own cells; the hair and stick routes run at 240 fps.
+- **On the development build:** the mouse camera from a chair, followed frame by frame: it turns with the first movement, and the wait after a menu is still there. The test tool's own mouse input goes around this check, so no route can show it.
+- Setup's own ten tests pass.
+- Not tested: a real ultra-wide screen, co-op over the internet, installing from the live feed, Windows 10, AMD and Intel cards, a physical controller, pressing Roll back from 0.3.7.
 
 ## 0.3.6 Beta (28 December 2026)
 
