@@ -548,15 +548,17 @@ int window_get_fullscreen(void) { return win && (SDL_GetWindowFlags(win) & SDL_W
 /* ---- window mode (settings "window_mode": 0 windowed, 1 borderless fullscreen -- the desktop's own mode, what "fullscreen" has
  * always been -- 2 exclusive fullscreen at the desktop's resolution; "fullscreen" 0/1 kept beside it for older builds), and the
  * monitor (settings "display_index", SDL_GetDisplays' order). The menu's Display page; both on the window thread */
+static int full_plain;   /* (below) Fullscreen was asked for and opened as Borderless is */
 int window_get_mode(void) {
 	if (!win || !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN)) return 0;
-	return SDL_GetWindowFullscreenMode(win) ? 2 : 1;
+	return full_plain || SDL_GetWindowFullscreenMode(win) ? 2 : 1;
 }
 /* Borderless on an AMD card (Vulkan): the window one pixel row taller than the screen, the row out of sight. AMD's driver takes a
  * window of exactly the screen's size for its own exclusive fullscreen, and with a 4K desktop that switch never came back: a
  * black screen, the window loop stuck in the swapchain, "not responding" until it was killed (issue 32: RX 580, 3840 x 2160;
- * the same PC at 1080p was fine). Not on other cards: their drivers may use the exact size for variable refresh.
- * RECOMP_BORDERLESS_OVERSCAN=0|1 picks */
+ * the same PC at 1080p was fine). That PC's player says it works this way (0.3.7). Fullscreen is this same window there: SDL's own
+ * way sets the display's mode again and makes the window exactly the screen's size, and hung in the same way every time. Not on
+ * other cards: their drivers may use the exact size for variable refresh. RECOMP_BORDERLESS_OVERSCAN=0|1 picks */
 static SDL_GPUDevice *gpu;   /* (below, with the present path) */
 static int overscan_wanted(void) {
 	static int v = -1;
@@ -567,8 +569,9 @@ static int overscan_wanted(void) {
 	}
 	return v;
 }
+int window_fullscreen_plain(void) { return overscan_wanted(); }   /* (the menu's text) Fullscreen is the same window as Borderless on this card */
 static void overscan_apply(void) {   /* after every change of the window's size: SDL puts the screen's own back */
-	if (win && window_get_mode() == 1 && overscan_wanted()) plat_window_overscan(SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0));
+	if (win && (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) && !SDL_GetWindowFullscreenMode(win) && overscan_wanted()) plat_window_overscan(SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0));
 }
 /* a fullscreen mode is on trial until its pictures have reached the screen for a while (mode_trial_present). If the switch hangs
  * the game instead, the mark stays in the settings file and the next start opens in a window: without it every start went back
@@ -589,9 +592,13 @@ static void mode_trial_present(uint32_t w, uint32_t h) {
 }
 static void apply_mode(int m) {
 	if (!win) return;
-	fprintf(stderr, "    window: to %s\n", mode_name(m));
+	const int plain = m == 2 && overscan_wanted(), was = window_get_mode();
+	fprintf(stderr, "    window: to %s%s\n", mode_name(m), plain ? " (on this card the same window as Borderless)" : "");
 	if (m) mode_trial_start(m); else mode_trial_end();
-	if (m == 2) {
+	const int same = m && was && (plain || m == 1) && !SDL_GetWindowFullscreenMode(win);   /* (Borderless to a Fullscreen that is the same window, or back: nothing to switch) */
+	full_plain = plain;
+	if (same) { overscan_apply(); return; }
+	if (m == 2 && !plain) {
 		const SDL_DisplayMode *dm = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(win));
 		SDL_SetWindowFullscreenMode(win, dm);   /* (the desktop's resolution and refresh, exclusive) */
 	} else SDL_SetWindowFullscreenMode(win, NULL);   /* (borderless: the desktop's own mode) */

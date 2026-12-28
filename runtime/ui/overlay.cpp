@@ -79,7 +79,7 @@ void display_set_paused(int on);
 /* window.c */
 int window_get_aspect(void); void window_set_aspect(int mode);
 int window_get_fullscreen(void); void window_set_fullscreen(int on);
-int window_get_mode(void); void window_set_mode(int m);   /* 0 windowed, 1 borderless, 2 exclusive fullscreen */
+int window_get_mode(void); int window_fullscreen_plain(void); void window_set_mode(int m);   /* 0 windowed, 1 borderless, 2 exclusive fullscreen */
 int window_display_count(void); int window_display_label(int i, char *buf, int n); int window_display_current(void); void window_display_set(int i);
 int window_focused(void);
 int metrics_frame_times(float *ms, int max);
@@ -445,7 +445,9 @@ static void slider_row(const char *id, float *v, float lo, float hi, const char 
 }
 static void page_display(void) {
 	if (!gl::rows_begin("display")) return;
-	gl::row("Window mode", "Windowed: a window you can move and size. Borderless: fills the screen, switches at once and keeps other windows a click away. Fullscreen: takes the screen over at the desktop's resolution; some screens go black for a few seconds as they switch.");
+	gl::row("Window mode", window_fullscreen_plain()
+		? "Windowed: a window you can move and size. Borderless: fills the screen, switches at once and keeps other windows a click away. Fullscreen: on your AMD card it opens the same way as Borderless, because the driver's own switch can freeze the game."
+		: "Windowed: a window you can move and size. Borderless: fills the screen, switches at once and keeps other windows a click away. Fullscreen: takes the screen over at the desktop's resolution; some screens go black for a few seconds as they switch.");
 	{ static const char *const names[3] = {"Windowed##wm", "Borderless##wm", "Fullscreen##wm"}; int v = window_get_mode(); if (gl::choice(names, 3, &v)) window_set_mode(v); }
 	{	const int n = window_display_count();
 		gl::row("Monitor", n > 1 ? "The screen the game is on, and opens on next time." : "The screen the game is on (one connected).");
@@ -753,6 +755,10 @@ static void page_game(void) {
 		gl::row("Play online", "The game's online modes with other Phantasy Star Nova Recomp players, on your network and over the internet. They see your online name and your computer's IP address, as in any peer-to-peer game. Applies the next time the game starts.");
 		if (net_online_needs()) { char t[128]; snprintf(t, sizeof t, "Needs update %s: this copy is another version, and rooms only match their own. Add the update in the launcher.", net_online_needs()); ImGui::TextWrapped("%s", t); }
 		else { bool on = settings_int("online", net_online_default()) != 0; if (gl::toggle("online", &on)) { settings_set_int("online", on ? 1 : 0); settings_save(); } }
+		/* what the switch says and what this game started with can differ until the next start: say so, and show the rows that go with
+		 * the switch already (issue 32: Open a port was gone until a restart after Play online was turned off and on) */
+		const bool online_set = !net_online_needs() && settings_int("online", net_online_default()) != 0, online_now = net_online() != 0;
+		if (online_set != online_now) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextUnformatted(online_set ? "On from the next start of the game" : "Off from the next start of the game"); ImGui::PopStyleColor(); }
 		if (net_online()) {   /* how it stands (status.c), every half second */
 			static OnlineStatus st; static double at = -1; const double now = ImGui::GetTime();
 			if (at < 0 || now - at > 0.5) { online_status(&st); at = now; }
@@ -784,11 +790,11 @@ static void page_game(void) {
 			if (ImGui::IsItemDeactivatedAfterEdit() && ok) { settings_set_str("online_id", oid); settings_save(); }
 			if (!ok) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextUnformatted("Not saved: letters, digits, '-' or '_' only"); ImGui::PopStyleColor(); }
 		}
-		if (net_online()) {
+		if (online_set || online_now) {
 			gl::row("Open a port", "Asks your router (UPnP) to let other players in while the game runs, and closes the port when you quit. It helps when a friend can't reach you. Some routers and most mobile internet can't do it.");
 			bool up = settings_int("online_upnp", 0) != 0; if (gl::toggle("upnp", &up)) { settings_set_int("online_upnp", up ? 1 : 0); settings_save(); }
 			OnlineStatus us; online_status(&us);
-			const char *u = !up ? nullptr : us.upnp == 2 ? "Open" : us.upnp == 1 ? "Asking the router" : us.upnp < 0 ? "The router didn't open one" : "Asked for when you next go online";
+			const char *u = !up || !online_now ? nullptr : us.upnp == 2 ? "Open" : us.upnp == 1 ? "Asking the router" : us.upnp < 0 ? "The router didn't open one" : "Asked for when you next go online";
 			if (u) { ImGui::PushStyleColor(ImGuiCol_Text, gl::L().muted); ImGui::TextUnformatted(u); ImGui::PopStyleColor(); }
 		}
 		if (game_option("adhoc")) {   /* (a game whose multiplayer is ad hoc: net.c's party code) */

@@ -74,8 +74,8 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - **A2.** An outside frame limiter (the NVIDIA App, RivaTuner) could make the game crawl. A fix is in, waiting for a
   player with one to confirm it. The F10 frame rate is still the better way.
 - **A4.** Stretched triangles on AMD cards: a fix is in since Beta 2, waiting for an AMD player to confirm it.
-- Borderless on AMD cards with a 4K screen could stay black. A way around it is in since 0.3.6 Beta, waiting for an AMD player to
-  confirm it.
+- Fullscreen on AMD cards with a 4K screen could freeze the game. In the next version it opens the way Borderless does there, which
+  an AMD player says works; waiting for them to try Fullscreen itself.
 - Co-op between two networks that both hide their players (most mobile internet, some providers) needs a VPN
   ([multiplayer.md](multiplayer.md#if-you-dont-find-each-other)).
 - A frame rate that drops near the end of a mission and stays low, for one player. Not seen here yet.

@@ -1,0 +1,20 @@
+# Issue 32: from a window to Borderless, to Fullscreen, and all the way back with F10 > Display > Window mode, at the title, by
+# controller. On an AMD card (here forced: RECOMP_BORDERLESS_OVERSCAN) Fullscreen is the same window as Borderless, one row taller
+# than the screen: the display's mode is never set. The log has "window: to Fullscreen (on this card the same window as Borderless)"
+# and "the first picture after N ms"; window_mode_trial is 0 again at the end.
+# Run (test build): ROUTE_EXE=<worktree>/build/<out>/guest/game_host.exe python dev/psnova/route.py run issue32-fullscreen
+description = "issue 32: a window to Borderless, Fullscreen and back in F10"
+fixture = "empty-2026-11-26"
+end = 1300
+shots = [900, 1250]
+gfx = "gpu"
+clock = "real"
+
+[settings]
+frame_rate = 60
+
+[env]
+SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = "1"
+RECOMP_BORDERLESS_OVERSCAN = "1"
+RECOMP_KEY_SCRIPT = "1000:down:F10;1004:up:F10"
+RECOMP_PAD_SCRIPT = "900:up:a;1060:down:dpdown;1064:up:dpdown;1100:down:dpright;1104:up:dpright;1400:down:dpright;1404:up:dpright;1700:down:dpleft;1704:up:dpleft;1900:down:dpleft;1904:up:dpleft;2100:down:b;2104:up:b"

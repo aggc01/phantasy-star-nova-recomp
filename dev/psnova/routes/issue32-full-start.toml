@@ -1,0 +1,18 @@
+# Issue 32: a start in Fullscreen on an AMD card (here forced: RECOMP_BORDERLESS_OVERSCAN): straight into the window that is one row
+# taller than the screen, and the pictures come.
+# Run (test build): ROUTE_EXE=<worktree>/build/<out>/guest/game_host.exe python dev/psnova/route.py run issue32-full-start
+description = "issue 32: a start in Fullscreen"
+fixture = "empty-2026-11-26"
+end = 700
+shots = [300, 690]
+gfx = "gpu"
+clock = "real"
+
+[settings]
+frame_rate = 60
+fullscreen = 1
+window_mode = 2
+
+[env]
+SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = "1"
+RECOMP_BORDERLESS_OVERSCAN = "1"
