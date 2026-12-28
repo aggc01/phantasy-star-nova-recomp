@@ -3,12 +3,12 @@
   "channel": "stable",
   "components": {
     "engine": {
-      "content_sha256": "77cb18cf3877132076b7fbc8e76716b08a9896a980d24350214abafb5e61318b",
+      "content_sha256": "18a8335da7cb9366d7bda0c2978389902ab01facf175f3caaad456b30733a272",
       "files": 325,
-      "payload": "engine-77cb18cf38771320.zip",
+      "payload": "engine-18a8335da7cb9366.zip",
       "rebuild": "full",
-      "sha256": "4c5d366affc78d8d20bdc16c32b956fb68c9d87e0ee63172b19c000aa6cd97d4",
-      "size": 3681973
+      "sha256": "e9d793527f591b26dae6be88608cdd353fba217cd437995540f7c3decfb79446",
+      "size": 3683573
     },
     "movies": {
       "content_sha256": "676a6b9348dc86b6880f8889fb6b95aa6ff0c1b5af12f3d375ce894ff70ce45c",
@@ -29,13 +29,13 @@
   },
   "min_updater": 1,
   "news": {
-    "payload": "news-26395d8918618ad2.zip",
-    "sha256": "26395d8918618ad29a13a60aae56a2e3d6df279957f15c5cfa2bde24f7f2ce8c",
-    "size": 240948
+    "payload": "news-f2d0ff151361f087.zip",
+    "sha256": "f2d0ff151361f0879bcd44ecd590eaa67503d7fbc6a88f467bdef5c5570b2015",
+    "size": 110897
   },
-  "notes": "0.3.6 Beta: fixes a loading screen that never ended on PCs with four processor threads. Co-op over the internet should find more players (if your party code has capitals or spaces, all of you need this version), F10 works fully with a controller, with the PC keys you can move while you attack, and every crew member has an English name.",
-  "published": "2026-12-27T22:17:00Z",
-  "release": 9,
+  "notes": "0.3.7 Beta: on ultra-wide screens, the markers over places, enemies and targets no longer slide away when you turn the camera. With the PC keys, Quick Weapon Switch from the back palette (Q and E) uses the right attack, and the mouse keeps the camera when your character sits down.",
+  "published": "2026-12-28T12:18:45Z",
+  "release": 10,
   "schema": 1,
-  "version": "0.3.6-beta"
+  "version": "0.3.7-beta"
 }
