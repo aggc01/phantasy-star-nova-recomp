@@ -4904,6 +4904,41 @@ static float hud_menu_area(void) { static float v = -1; if (v < 0) { const char 
  * pinned to that edge and slid off its character at 32:9 (issue 4). Nova's fixed panels are all taller (0.06 and up).
  * By motion instead (a tag moves, a panel stands still) it failed: Nova's panels slide in after a menu closes. */
 static float hud_marker_h(void) { static float v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_MARKER_H"); v = e && *e ? (float)atof(e) : 0; } return v; }
+/* taller labels that follow the world: a place's name with its arrow, the mark on a target, an enemy's level, the button
+ * over a door. The game works out where each one goes with one function; the pack gives those points here
+ * (gfx_gpu_hud_point, NDC as the game has it), and a small HUD group centred on a point of the last four presents, or right
+ * above one, is a label: a marker like the ones above, whatever its height. By its place alone it changed its anchor as the camera turned
+ * (its own centre, the screen's centre, the screen's edge) and jumped along the screen at 32:9 (issue 4). A box that stood
+ * in the last frame stays what it was then (a panel a point happens to pass; a beaten enemy's label, whose point is gone).
+ * RECOMP_HUD_POINTS=0: without this, to compare. */
+enum { HUD_POINTS = 256, HUD_POINT_PRESENTS = 4 };
+static struct { float x, y; uint64_t f; } hud_points[HUD_POINTS]; static unsigned hud_points_n;
+static pthread_mutex_t hud_points_mx = PTHREAD_MUTEX_INITIALIZER;
+static int hud_points_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_POINTS"); v = !e || *e != '0'; } return v; }
+void gfx_gpu_hud_point(float x, float y) {   /* the game's thread, for each label it places, each frame */
+	extern uint64_t display_frames(void);
+	if (!hud_points_on() || !(fabsf(x) < 1.5f && fabsf(y) < 1.5f)) return;
+	pthread_mutex_lock(&hud_points_mx);
+	static int log = -1; if (log < 0) { const char *e = getenv("RECOMP_HUD_LOG"); log = e ? atoi(e) : 0; }
+	if (log >= 3) fprintf(stderr, "    hud point: frame %llu x %.4f y %.4f\n", (unsigned long long)display_frames(), x, y);   /* RECOMP_HUD_LOG=3 */
+	const unsigned i = hud_points_n++ % HUD_POINTS; hud_points[i].x = x; hud_points[i].y = y; hud_points[i].f = display_frames();
+	pthread_mutex_unlock(&hud_points_mx);
+}
+static int hud_at_point(const float *b) {   /* b: a box, NDC */
+	extern uint64_t display_frames(void);
+	const float w = b[1] - b[0], h = b[3] - b[2], cx = 0.5f * (b[0] + b[1]); int hit = 0;
+	if (!hud_points_n || w > 0.3f || h > 0.35f) return 0;
+	const uint64_t now = display_frames();
+	pthread_mutex_lock(&hud_points_mx);
+	for (unsigned k = 1; k <= HUD_POINTS && k <= hud_points_n && !hit; k++) {
+		const unsigned i = (hud_points_n - k) % HUD_POINTS;
+		if (hud_points[i].f + HUD_POINT_PRESENTS <= now) break;
+		const float dx = fabsf(hud_points[i].x - cx), y = hud_points[i].y;
+		hit = y >= b[2] && y < b[3] + 0.06f ? dx < 0.002f + 0.15f * w : y < b[2] && y > b[2] - 0.15f && dx < 0.004f;   /* (over its point, or a label that floats above it: then exactly above) */
+	}
+	pthread_mutex_unlock(&hud_points_mx);
+	return hit;
+}
 /* the HUD while a menu panel is up: a dialogue box in a mission counts as one, and the HUD behind it went back to its full
  * size (hud_size, issue 9) and, on a wide screen, from the edges to the middle (issue 30) until the box closed. The last
  * frame's groups are kept (their boxes, the edges they are at, whether they were small); under a menu a group of the same
@@ -4915,7 +4950,7 @@ static float hud_marker_h(void) { static float v = -1; if (v < 0) { const char *
  * Without a menu, a panel at an edge only because of its neighbour (Nova's item palette, beside the buttons) keeps it for
  * HUD_EDGE_MS while it stands still: in a fight the neighbour's draws group differently for a frame, and the palette jumped inwards. */
 enum { HUD_KEPT = 64, HUD_KNOWN = 48, HUD_KEPT_MS = 300, HUD_EDGE_MS = 100 };
-typedef struct { float b[4]; int edge, edge_y, vert, small, loose; uint64_t t0, te; } HudKept;   /* loose: a panel at an edge; t0: when it was first seen, te: last found at its edge, ms */
+typedef struct { float b[4]; int edge, edge_y, vert, small, loose, label; uint64_t t0, te; } HudKept;   /* loose: a panel at an edge; t0: when it was first seen, te: last found at its edge, ms; label: it follows the world (hud_at_point) */
 static HudKept hud_kept[2][HUD_KEPT]; static int hud_kept_n[2], hud_kept_w;   /* [hud_kept_w]: this frame's, the other: the last one's */
 static int hud_kept_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_HUD_KEEP"); v = !e || *e != '0'; } return v; }   /* 0: as 0.3.0, to compare */
 static HudKept hud_known[HUD_KNOWN]; static int hud_known_n;
@@ -4958,13 +4993,19 @@ static void hud_menu_present(void) {
 	hud_trace_present();
 	hud_menu_prev = hud_menu_cur; hud_menu_cur = 0; hud_kept_w = !hud_kept_w; hud_kept_n[hud_kept_w] = 0;
 }
-/* which groups are at an edge of the screen along one axis (x 0: left -1, right 1; x 2: bottom -1, top 1); one that crosses the centre never is */
-static void hud_edges(int n, const int *par, float (*g)[4], int x, int *edge) {
+static int hud_label(const float *b) {   /* a group that follows a point of the world */
+	const HudKept *o = hud_kept[!hud_kept_w];
+	for (int i = 0; i < HUD_KNOWN && i < hud_known_n; i++) if (hud_same_box(hud_known[i].b, b, 0.005f)) return 0;
+	for (int i = 0; i < hud_kept_n[!hud_kept_w]; i++) if (hud_same_box(o[i].b, b, 0.0002f)) return o[i].label;
+	return hud_at_point(b);
+}
+/* which groups are at an edge of the screen along one axis (x 0: left -1, right 1; x 2: bottom -1, top 1); one that crosses the centre never is, nor a label */
+static void hud_edges(int n, const int *par, float (*g)[4], const int *label, int x, int *edge) {
 	const int y = 2 - x;
-	for (int a = 0; a < n; a++) if (par[a] == a) { edge[a] = g[a][x] < -0.88f && g[a][x + 1] < 0 ? -1 : g[a][x + 1] > 0.88f && g[a][x] > 0 ? 1 : 0; }
+	for (int a = 0; a < n; a++) if (par[a] == a) { edge[a] = label[a] ? 0 : g[a][x] < -0.88f && g[a][x + 1] < 0 ? -1 : g[a][x + 1] > 0.88f && g[a][x] > 0 ? 1 : 0; }
 	for (int pass = 0, changed = 1; changed && pass < 16; pass++) {   /* a row beside an edge group: the same edge */
 		changed = 0;
-		for (int a = 0; a < n; a++) if (par[a] == a && !edge[a] && !(g[a][x] < 0 && g[a][x + 1] > 0)) for (int c = 0; c < n; c++) if (par[c] == c && edge[c]) {
+		for (int a = 0; a < n; a++) if (par[a] == a && !edge[a] && !label[a] && !(g[a][x] < 0 && g[a][x + 1] > 0)) for (int c = 0; c < n; c++) if (par[c] == c && edge[c]) {
 			const float *A = g[a], *C = g[c];
 			/* neighbours: side by side (or one above the other) -- from touching, a sliver of overlap included, to a small
 			 * gap -- and lined up over half the smaller one's height (width); a wide overlap (subtitles across the
@@ -5009,15 +5050,16 @@ static void hud_layout(void) {
 		for (int x = 0; x < n; x++) if (par[x] == c) par[x] = a;
 		g[a][0] = fminf(A[0], C[0]); g[a][1] = fmaxf(A[1], C[1]); g[a][2] = fminf(A[2], C[2]); g[a][3] = fmaxf(A[3], C[3]);
 	}
-	float anc[256]; int edge[256], edge_y[256];   /* per group root: its anchor, and whether it's an edge group */
-	hud_edges(n, par, g, 0, edge); if (tall) hud_edges(n, par, g, 2, edge_y);
+	float anc[256]; int edge[256], edge_y[256], label[256] = {0};   /* per group root: its anchor, whether it's an edge group, whether it follows the world */
+	if (scene_hud) for (int a = 0; a < n; a++) if (par[a] == a) label[a] = hud_label(g[a]);
+	hud_edges(n, par, g, label, 0, edge); if (tall) hud_edges(n, par, g, label, 2, edge_y);
 	if (hud_menu_area() > 0 && scene_hud) for (int a = 0; a < n; a++) if (par[a] == a && g[a][0] < 1 && g[a][1] > -1 && g[a][2] < 1 && g[a][3] > -1   /* (on the screen; a panel sliding off counts until it is gone) */
 		&& (g[a][1] - g[a][0]) * (g[a][3] - g[a][2]) >= hud_menu_area()) hud_menu_cur |= g[a][1] - g[a][0] >= 1.9f && g[a][3] - g[a][2] < 0.6f ? 2 : 1;
 	const int menu = hud_menu_area() > 0 ? hud_menu_cur | hud_menu_prev : 0;   /* 1 a panel, 2 a band across the whole screen (an area's or a mission's title): the HUD stays as it is under it */
 	const int mid = hud_kept_on() ? menu & 1 : menu;   /* a menu: what was not there before it goes to the middle */
 	const uint64_t now = SDL_GetTicksNS() / 1000000; const HudKept *kept[256] = {0}; int held[256] = {0};
 	int marker[256] = {0};
-	if (hud_marker_h() > 0) for (int a = 0; a < n; a++) if (par[a] == a) marker[a] = g[a][3] - g[a][2] < hud_marker_h();
+	for (int a = 0; a < n; a++) if (par[a] == a) marker[a] = label[a] || g[a][3] - g[a][2] < hud_marker_h();
 	if (scene_hud && hud_kept_on()) for (int a = 0; a < n; a++) if (par[a] == a) {
 		kept[a] = hud_kept_find(g[a]);
 		if (!kept[a]) continue;
@@ -5053,7 +5095,7 @@ static void hud_layout(void) {
 	}
 	if (scene_hud) for (int a = 0; a < n; a++) if (par[a] == a && (!mid || kept[a]) && hud_kept_n[hud_kept_w] < HUD_KEPT) {
 		HudKept *k = &hud_kept[hud_kept_w][hud_kept_n[hud_kept_w]++]; memcpy(k->b, g[a], sizeof k->b); k->edge = edge[a]; k->edge_y = tall ? edge_y[a] : 0; k->vert = vert[a];
-		k->small = small[a]; k->loose = small[a] || (!marker[a] && g[a][1] - g[a][0] < 1.2f && (k->edge || k->edge_y)); k->t0 = kept[a] ? kept[a]->t0 : now; k->te = held[a] || mid ? kept[a]->te : now;
+		k->small = small[a]; k->loose = small[a] || (!marker[a] && g[a][1] - g[a][0] < 1.2f && (k->edge || k->edge_y)); k->label = label[a]; k->t0 = kept[a] ? kept[a]->t0 : now; k->te = held[a] || mid ? kept[a]->te : now;
 		if (!mid && k->loose && now - k->t0 >= HUD_KEPT_MS) hud_know(k);
 	}
 	if (z >= 1) memset(small, 0, sizeof small);
@@ -5071,7 +5113,7 @@ static void hud_layout(void) {
 	{	static int log = -1; if (log < 0) { const char *e = getenv("RECOMP_HUD_LOG"); log = e ? atoi(e) : 0; }
 		if (log >= 2) for (int a = 0; a < n; a++) if (par[a] == a) {   /* RECOMP_HUD_LOG=2: the groups */
 			int m = 0; for (int x = 0; x < n; x++) m += par[x] == a;
-			fprintf(stderr, "    hud group %d: %d draws, x %.3f..%.3f y %.3f..%.3f, edge %d, anchor %.3f%s%s", a, m, g[a][0], g[a][1], g[a][2], g[a][3], tall ? edge_y[a] : edge[a], anc[a], menu ? " (menu)" : "", marker[a] ? " (marker)" : "");
+			fprintf(stderr, "    hud group %d: %d draws, x %.3f..%.3f y %.3f..%.3f, edge %d, anchor %.3f%s%s", a, m, g[a][0], g[a][1], g[a][2], g[a][3], tall ? edge_y[a] : edge[a], anc[a], menu ? " (menu)" : "", label[a] ? " (label)" : marker[a] ? " (marker)" : "");
 			if (small[a]) fprintf(stderr, " (size %.2f, edge up or down %d)\n", z, vert[a]); else fprintf(stderr, "\n");
 		}
 	}

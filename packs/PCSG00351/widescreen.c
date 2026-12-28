@@ -112,3 +112,10 @@ void recomp_ihook_psn_cam_shadow(Cpu *c, int reg) {
 	const float half = 0.5f * rdf(lens + 8);
 	if (half > 0.01f && half < 1.5f && c->vfp.f[1] > 1.0f) c->vfp.f[1] = half / atanf(tanf(half / c->vfp.f[1]) * m);
 }
+/* 0x8195eea4: the end of the game's function that places a label over a point of the world (a place's name, an enemy's
+ * level, the mark on a target): r4, where it lies on the 960 x 544 screen; s0, its depth, below 0 behind the camera. For
+ * the HUD's layout on another shape of screen: such a label stays on its point (gfx_gpu.c hud_label) */
+void recomp_ihook_psn_label_point(Cpu *c, int reg) {
+	(void)reg; extern void gfx_gpu_hud_point(float x, float y);
+	if (c->vfp.f[0] > 0) gfx_gpu_hud_point(rdf(c->r[4]) / 480.0f - 1.0f, 1.0f - rdf(c->r[4] + 4) / 272.0f);
+}

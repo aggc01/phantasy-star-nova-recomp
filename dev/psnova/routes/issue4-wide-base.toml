@@ -1,0 +1,31 @@
+# Issue 4: labels over the world on a wide screen (32:9, the HUD on Edges), in the base: "Storage", names and the mark on a target stay where
+# they belong while the camera turns. RECOMP_HUD_LOG=2 prints every HUD group with its anchor: one marked (label) has its own middle.
+#   Without the fix: --env RECOMP_HUD_POINTS=0. Pictures of the wide screen: --env "RECOMP_GPU_DUMP_PRESENT=<path>_%05u.ppm" (the shots are 960 x 544)
+description = "issue 4: labels over the world while the camera turns, in the base, 32:9"
+fixture = "base-2026-11-22"
+save_row = 1
+expect_slot = 1
+end = 4400
+shots = [2000, 4400]
+gfx = "gpu"
+clock = "real"
+buttons = [
+  "780-800:8", "1050-1070:8", "1310-1330:8", "1550-1570:8", "1800-1820:8", "2070-2090:8", "2340-2360:8", "2600-2620:8",
+  "1580-1600:2000", "1820-1850:2000",
+]
+sticks = [
+  "2080-2200:128,0", "2280-2500:128,0,200,128", "2530-2680:128,0", "2730-2920:128,128,0,128",
+  "3050-3230:128,0,200,128", "3310-3500:128,0", "3660-3900:128,128,0,128", "4010-4210:128,0,200,128",
+]
+
+[settings]
+frame_rate = 60
+aspect_ratio = "32:9"
+hud_layout = "edges"
+render_scale = 2
+
+[env]
+RECOMP_SHOT = "40"
+RECOMP_SHOT_FROM = "2000"
+RECOMP_SHOT_TO = "4400"
+RECOMP_HUD_TRACE = "1"

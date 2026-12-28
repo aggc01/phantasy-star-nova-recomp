@@ -14,6 +14,7 @@ and below. Nothing is stretched.
 - **HUD**: Edges (the default) moves the side parts of the HUD to the real screen edges. 16:9 keeps the whole HUD in the
   middle. Stretched spreads it across the width. With 4:3 the same goes for the top and bottom: Edges keeps the panels at the
   real top and bottom of the screen. The HUD stays there while a message or a menu is up; the menu itself sits in the middle.
+  Names and markers over places, characters and enemies stay on them as the camera turns.
 
 ## Field of view (F10 > the game's page)
 
