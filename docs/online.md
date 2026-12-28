@@ -109,8 +109,8 @@ each other, or never hear of each other: with a VPN, each types the host's addre
 own group what a relay does for everyone (`overlay.c`, `T_PEERS`, `T_RELAY`): as soon as a copy links, and every 5
 seconds, it tells each copy linked to it about the others. They say hello to each other straight, and after 3 seconds
 also through it. What it passes on is sealed for the other end, so it can't read it, and is at most 128 KB a second
-from one copy. When the one in between leaves, another copy that reaches both takes over. A copy of an earlier version
-can be reached this way, but doesn't pass anything on itself.
+from one copy and 512 KB from all of them. When the one in between leaves, another copy that reaches both takes over.
+A copy of an earlier version can be reached this way, but doesn't pass anything on itself.
 
 ## The relay
 

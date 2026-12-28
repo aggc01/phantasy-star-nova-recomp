@@ -383,6 +383,10 @@ static void relay_forward(Peer *x, uint64_t to, const uint8_t *pkt, size_t len) 
 	const uint64_t now = now_ms();
 	if (now - x->rl_at >= 1000) { x->rl_at = now; x->rl_bytes = 0; }
 	if (x->rl_bytes + len > (relay_mode ? 512u : 128u) * 1024) return;   /* (512 KB a second from one copy through a node, 128 through a player's: a match is ~20-50 KB) */
+	static uint64_t all_at; static size_t all;   /* (and 512 through a player's copy from all of them: an open group can be large, a home's upload isn't) */
+	if (now - all_at >= 1000) { all_at = now; all = 0; }
+	if (!relay_mode && all + len > 512 * 1024) return;
+	all += len;
 	x->rl_bytes += len; __atomic_add_fetch(&relayed, len, __ATOMIC_RELAXED);
 	uint8_t b[MAXPKT]; w64(b, x->id); memcpy(b + 8, pkt, len);
 	peer_send(y, T_RELAYED, b, len + 8);
