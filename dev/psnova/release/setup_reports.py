@@ -119,11 +119,25 @@ CREDENTIAL = re.compile(r"(?i)\b(klicensee|license|licence|password|passwd|secre
                         r"(\s*[:=]\s*)(?!<)[^\s,;]+")
 BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}")
 HEX32 = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32}(?![0-9A-Fa-f])")
+# Playing together, the game's log names the other players' internet addresses (and yours). Each becomes <address-1>, <address-2>, ...:
+# the same address the same marker in the whole report, so the lines still say who was who.
+OCTET = r"(?:25[0-5]|2[0-4]\d|1?\d?\d)"
+ADDRESS = re.compile(rf"(?<![\w.])(?:{OCTET}\.){{3}}{OCTET}(?![\w.]*\w)")
+TYPED_HOST = re.compile(r"(\b(?:peer|relay) )(?!<)(\S+)(: no such host)")
+# The group two copies meet in: "AH" and ten digits made from the party code. Two are enough to see whether two reports agree.
+PARTY = re.compile(r"\bAH([0-9a-f]{2})[0-9a-f]{8}\b")
 
 
 # What the redaction itself writes. An account or computer called "User" (or a file called "path") is a word in these too.
-MARKERS = re.compile(r"<(?:user|path|home|release|NovaData|source-file|redacted|redacted-hex)>")
+MARKERS = re.compile(r"<(?:user|path|home|release|NovaData|source-file|redacted|redacted-hex|address(?:-\d+)?)>")
 PATH_REST = r"[^\r\n\"'<>|*?]*"
+
+
+def private_address(address: str) -> bool:
+    """An address that says where someone is. Not: this computer's own (127.x, 0.0.0.0), multicast and broadcast, and the made-up
+    ones the game's copies call each other by (198.18.0.0/15, runtime/net/online/overlay.c)."""
+    first, second = (int(part) for part in address.split(".")[:2])
+    return not (first in (0, 127) or first >= 224 or (first == 198 and second in (18, 19)))
 
 
 class Redactor:
@@ -153,6 +167,7 @@ class Redactor:
                     for variant in (str(path), str(path).replace("\\", "/"), str(path).replace("\\", "\\\\"))}
         self.selected = (re.compile("|".join(re.escape(v) for v in sorted(selected, key=len, reverse=True)), re.IGNORECASE)
                          if selected else None)
+        self.addresses = {}
 
     def __call__(self, text: str) -> str:
         if self.selected:
@@ -167,7 +182,16 @@ class Redactor:
             text = self._outside_markers(re.compile(rf"(?i)(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])"), "<user>", text)
         text = CREDENTIAL.sub(lambda m: f"{m.group(1)}{m.group(2)}<redacted>", text)
         text = BEARER.sub("Bearer <redacted>", text)
+        text = TYPED_HOST.sub(r"\1<address>\3", text)
+        text = ADDRESS.sub(self._address, text)
+        text = PARTY.sub(r"AH\1...", text)
         return HEX32.sub("<redacted-hex>", text)
+
+    def _address(self, found) -> str:
+        address = found.group()
+        if not private_address(address):
+            return address
+        return self.addresses.setdefault(address, f"<address-{len(self.addresses) + 1}>")
 
     @staticmethod
     def _outside_markers(pattern, marker: str, text: str) -> str:
@@ -189,6 +213,8 @@ class Redactor:
         for name in self.names:
             if name.lower() in text.lower():
                 found.append("a selected source file name")
+        if any(private_address(address) for address in ADDRESS.findall(text)):
+            found.append("an internet address")
         if HEX32.search(text):
             found.append("a 32-digit hex value")
         return found
@@ -210,6 +236,24 @@ def read_text(path: Path) -> str:
         return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
+
+
+# What the game logs about playing together (runtime/net): who was found, linked, lost. Kept apart from the excerpt above, which only
+# has the log's first and last lines: a friend may have dropped out half an hour before the end.
+ONLINE_LINE = re.compile(r"^\s*(?:m2: |net: ad hoc|net: Vita3K ad hoc|window: (?:playing together|no longer playing together))")
+
+
+def online_lines(*logs: tuple[str, str], limit: int = 300) -> str:
+    out = []
+    for name, text in logs:
+        lines = [line.strip()[:300] for line in text.splitlines() if ONLINE_LINE.match(line)]
+        if not lines:
+            continue
+        out.append(f"== {name}: {len(lines)} lines about playing together")
+        if len(lines) > limit:
+            lines = lines[:40] + [f"... {len(lines) - limit} lines omitted ..."] + lines[40 - limit:]
+        out += lines + [""]
+    return "\n".join(out)
 
 
 def session_label(launch: dict | None, log_text: str) -> str:
@@ -338,7 +382,8 @@ def export_report(root: Path, now: float | None = None) -> Path:
                 f"  Highest release accepted: {updates.get('highest_release', 'none')}; last check result: {updates.get('last_result', 'never checked')}"]
     summary += ["", "Settings (graphics and input only)"] + [f"  {line}" for line in settings_allowlisted(player / "settings.ini")]
     summary += ["", "What this report holds: the records above, setup and game log excerpts, and the settings listed. Paths, user",
-                "names, the names of the files you chose and any license values are replaced with <...> markers.",
+                "names, the names of the files you chose, internet addresses and any license values are replaced with <...> markers.",
+                "If you played online, game/online.txt says who was found, linked and lost, with each address as <address-1>, <address-2>, ...",
                 "It holds no saves, game files, packages, licenses, fonts, screenshots or memory dumps. Share it yourself if you choose."]
 
     members = {"summary.txt": "\n".join(summary) + "\n"}
@@ -360,6 +405,9 @@ def export_report(root: Path, now: float | None = None) -> Path:
         members["game/session.log"] = excerpt(session) + "\n"
     if previous_session:
         members["game/session.prev.log"] = excerpt(previous_session) + "\n"
+    online = online_lines(("Latest session", session), ("Earlier session", previous_session))
+    if online:
+        members["game/online.txt"] = online + "\n"
 
     out = {}
     for name, text in members.items():
