@@ -47,13 +47,14 @@ uint32_t nova_menu_back_button(void) { return nova_menu_confirm_button() == 0x20
 void nova_hud_panel_anchor(int tx, int ty, float *x, float *y) { window_touch_to_point(tx, ty, x, y); }
 
 /* the mouse is the game's, not a cursor: you play, or the game lets the stick look around all the same (pcplay.c: sitting on
- * furniture). The second for a second and a half first: between two menus of a counter it is so for half a second, and the
+ * furniture). When you sit down the mouse just stays what it was. After a menu or a loading screen the cursor is there, and it
+ * stays for a second and a half first: between two menus of a counter the stick looks around for up to 1.2 seconds, and the
  * cursor would blink. (The window's thread.) */
 static int mouse_looks(void) {
-	static Uint64 since;
-	if (nova_menu_owns_input() || psn_field_active() || !psn_camera_stick()) { since = 0; return !nova_menu_owns_input() && psn_field_active(); }
+	static int looks; static Uint64 since;
+	if (nova_menu_owns_input() || psn_field_active() || !psn_camera_stick()) { since = 0; return looks = !nova_menu_owns_input() && psn_field_active(); }
 	const Uint64 now = SDL_GetTicks(); if (!since) since = now;
-	return now - since >= 1500;
+	return looks = looks || now - since >= 1500;
 }
 static void menu_pad(uint32_t *b, uint8_t s[4]) { nova_menu_pad(b); nova_menu_axes(s); }
 static void join(void) {
