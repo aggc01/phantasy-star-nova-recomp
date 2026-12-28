@@ -3,39 +3,39 @@
   "channel": "stable",
   "components": {
     "engine": {
-      "content_sha256": "3b1f378005b0bb249f0fd4ac4a439ed1142cc30342d378b48c8c78ac2d2064ac",
+      "content_sha256": "77cb18cf3877132076b7fbc8e76716b08a9896a980d24350214abafb5e61318b",
       "files": 325,
-      "payload": "engine-3b1f378005b0bb24.zip",
+      "payload": "engine-77cb18cf38771320.zip",
       "rebuild": "full",
-      "sha256": "92c4ef57bd3f8bb100382933fb7b459d3670fd65e0607eb549b622a901a07c11",
-      "size": 3671522
+      "sha256": "4c5d366affc78d8d20bdc16c32b956fb68c9d87e0ee63172b19c000aa6cd97d4",
+      "size": 3681973
     },
     "movies": {
-      "content_sha256": "8b070a9f5709c5ecd7f29e4a417165bde68737e7d9b968955f86c8894b133b5e",
+      "content_sha256": "676a6b9348dc86b6880f8889fb6b95aa6ff0c1b5af12f3d375ce894ff70ce45c",
       "files": 8,
-      "payload": "movies-8b070a9f5709c5ec.zip",
+      "payload": "movies-676a6b9348dc86b6.zip",
       "rebuild": "english-movies",
-      "sha256": "ebcd2d5b7fcd951c79f0c604b0aa4407bf5c5e626d3fec15c4750ebbae5d7892",
-      "size": 77869
+      "sha256": "a0cf645ba2eae114f5265ba62f2cf32f43e43612b4ad8859a5224ccb1594a1d5",
+      "size": 77400
     },
     "text": {
-      "content_sha256": "c4adaa92aaf89201b5ced70f50da8d3d2273ca9d8c305c3377df970a2ddcfd51",
+      "content_sha256": "86613ab925e2359dec8e0df2c878b2e9236fc61e9738e8909a1963ddc1ac0ee6",
       "files": 24,
-      "payload": "text-c4adaa92aaf89201.zip",
+      "payload": "text-86613ab925e2359d.zip",
       "rebuild": "english-text",
-      "sha256": "f6e7cba6f33e6870db1ee731da30caeaa95b4328f86f92d2162728d404e4e3cb",
-      "size": 1069981
+      "sha256": "3e3e3d86e89e92dcedc21039c9de0abde5ebb7c518151281d4d1074c51043fd6",
+      "size": 1073068
     }
   },
   "min_updater": 1,
   "news": {
-    "payload": "news-debcfa1ca006825e.zip",
-    "sha256": "debcfa1ca006825e1b886d24559cf8be739230054f0b28b4c2a09e6198fb8a49",
-    "size": 442425
+    "payload": "news-26395d8918618ad2.zip",
+    "sha256": "26395d8918618ad29a13a60aae56a2e3d6df279957f15c5cfa2bde24f7f2ce8c",
+    "size": 240948
   },
-  "notes": "0.3.5 Beta: story scenes no longer stand still above 120 FPS, heads and cameras move at their own speed, long hair no longer swings by itself above 60 FPS, and sticks no longer jump. One press in a menu moves one row, the item palette's bottom row uses the right slots, and the HUD keeps its size and its place while a message is up. The game is rebuilt (about 30 minutes). Download the full release for the new Setup window: patch notes with pictures, translations you add yourself, and new versions without your game files.",
-  "published": "2026-12-26T21:24:51Z",
-  "release": 8,
+  "notes": "0.3.6 Beta: fixes a loading screen that never ended on PCs with four processor threads. Co-op over the internet should find more players (if your party code has capitals or spaces, all of you need this version), F10 works fully with a controller, with the PC keys you can move while you attack, and every crew member has an English name.",
+  "published": "2026-12-27T22:17:00Z",
+  "release": 9,
   "schema": 1,
-  "version": "0.3.5-beta"
+  "version": "0.3.6-beta"
 }
