@@ -9,6 +9,7 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
   ([widescreen.md](widescreen.md)).
 - PC keys: Quick Weapon Switch, and a normal attack that is only on the back palette, work from Q and E as they do with a
   controller ([controls.md](controls.md)).
+- PC keys: the mouse keeps the camera when your character sits down, without a wait of about two seconds.
 
 ## New in 0.3.6 Beta
 
@@ -80,7 +81,6 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - A frame rate that drops near the end of a mission and stays low, for one player. Not seen here yet.
 - **E1.** On an ultra-wide screen the bottom left of the HUD looks stretched for one player. It has the same shape as at 16:9 here,
   so a screenshot would help.
-- PC keys: while your character sits, the mouse camera starts only after about two seconds.
 - On a PC whose CPU is kept busy by other programs, the frame rate can fall to about 45.
 
 ## Next

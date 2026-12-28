@@ -20,6 +20,7 @@
     }
   ],
   "fixes": [
-    "A normal attack that is only on the back palette goes on to its second and third hit with Q and E."
+    "A normal attack that is only on the back palette goes on to its second and third hit with Q and E.",
+    "With keyboard and mouse, the camera follows the mouse right away when your character sits down. Before, it took about two seconds."
   ]
 }

@@ -26,6 +26,7 @@ New in 0.3.7 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-
 
 - Fixed on ultra-wide screens: the markers over places, enemies and targets no longer slide away when you turn the camera.
 - Fixed with the PC keys: Quick Weapon Switch uses the right attack from the back palette (Q and E).
+- Fixed with keyboard and mouse: the camera follows the mouse right away when your character sits down.
 
 New in 0.3.6 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.3.6)):
 
