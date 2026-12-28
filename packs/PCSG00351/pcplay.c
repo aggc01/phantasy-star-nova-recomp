@@ -10,7 +10,11 @@
  * press 1 / held 2 / release 4), one channel per attack button, the side held until the release so a charge works;
  * psn_pc_side (IHOOK after 0x81894e08, before the `bl` that resolves the palette) reads the channel (+0x5a0) and
  * psn_pc_side_r1 / _r2 (IHOOKs after the loads at 0x818f60fa and 0x818f62aa) give the palette resolver that side;
- * psn_pc_side_clear (after that `bl`, 0x81894e0a) ends it. Dodge (Left Shift) is the "Dodge + left stick" sample (6, 1).
+ * psn_pc_side_clear (after that `bl`, 0x81894e0a) ends it. The game asks for the side again in three places, each its own load
+ * of the manager's +0x568: psn_pc_side_order (after 0x81895106) is the order the player's action goes on with, and Quick Weapon
+ * Switch takes the attack of the weapon it changes to from the side in it; psn_pc_side_used (after 0x818f9276) counts the action
+ * in a row; psn_pc_side_cancel (after 0x818f5b3a) looks at the button pressed during another action, for a guard or a sway
+ * (issue 37). Dodge (Left Shift) is the "Dodge + left stick" sample (6, 1).
  *
  * The camera follows the mouse exactly: psn_pc_cam_normal / psn_pc_cam_tps (HOOKs at the entries of the Normal and
  * over-the-shoulder input stages, 0x8188385e / 0x816c5580, return addresses 0x81883c15 / 0x816c5925) note the camera, and
@@ -115,6 +119,10 @@ void recomp_ihook_psn_pc_side(Cpu *c, int reg) {
 void recomp_ihook_psn_pc_side_clear(Cpu *c, int reg) { (void)c; (void)reg; palette_side = -1; }
 void recomp_ihook_psn_pc_side_r1(Cpu *c, int reg) { (void)reg; if (palette_side >= 0) c->r[1] = (uint32_t)palette_side; }
 void recomp_ihook_psn_pc_side_r2(Cpu *c, int reg) { (void)reg; if (palette_side >= 0) c->r[2] = (uint32_t)palette_side; }
+static void side_of(Cpu *c, int reg, uint32_t ch) { if (ch < 2 && attack_side[ch] >= 0) c->r[reg] = (uint32_t)attack_side[ch]; }
+void recomp_ihook_psn_pc_side_order(Cpu *c, int reg) { side_of(c, reg, RD32(c->r[11] + 0x5a0u)); }   /* (r11: fn_81894d8a's frame, its channel) */
+void recomp_ihook_psn_pc_side_used(Cpu *c, int reg) { side_of(c, reg, c->r[1]); }
+void recomp_ihook_psn_pc_side_cancel(Cpu *c, int reg) { side_of(c, reg, c->r[4]); }
 
 /* ---- the camera ---- */
 static _Thread_local uint32_t active_camera;
