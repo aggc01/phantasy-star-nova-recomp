@@ -3,6 +3,13 @@
 What is done, what comes next, and what is only an idea. Each item keeps its ID, so a report or a release note can
 name it. Ideas and bug reports are welcome in the [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
 
+## New in 0.3.7 Beta
+
+- **E1.** On 21:9, 32:9 and 4:3 screens the markers over places, enemies and targets stay on them as the camera turns
+  ([widescreen.md](widescreen.md)).
+- PC keys: Quick Weapon Switch, and a normal attack that is only on the back palette, work from Q and E as they do with a
+  controller ([controls.md](controls.md)).
+
 ## New in 0.3.6 Beta
 
 - A loading screen that never ended on PCs with four processor threads: the cause is found and fixed. Waiting for the players
@@ -71,6 +78,9 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - Co-op between two networks that both hide their players (most mobile internet, some providers) needs a VPN
   ([multiplayer.md](multiplayer.md#if-you-dont-find-each-other)).
 - A frame rate that drops near the end of a mission and stays low, for one player. Not seen here yet.
+- **E1.** On an ultra-wide screen the bottom left of the HUD looks stretched for one player. It has the same shape as at 16:9 here,
+  so a screenshot would help.
+- PC keys: while your character sits, the mouse camera starts only after about two seconds.
 - On a PC whose CPU is kept busy by other programs, the frame rate can fall to about 45.
 
 ## Next

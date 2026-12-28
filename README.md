@@ -1,6 +1,6 @@
 # Phantasy Star Nova Recomp
 
-![Phantasy Star Nova Recomp 0.3.6 Beta](docs/media/0.3.6/00-banner.jpg)
+![Phantasy Star Nova Recomp 0.3.7 Beta](docs/media/0.3.7/00-banner.jpg)
 
 *Phantasy Star Nova* (PS Vita, Japan, 2014) as a native Windows game, with an English translation.
 
@@ -19,8 +19,13 @@ bring your own copy of the game; nothing from the game is in this repository.
 
 ## Status
 
-**0.3.6 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
+**0.3.7 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
 [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
+
+New in 0.3.7 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.3.7)):
+
+- Fixed on ultra-wide screens: the markers over places, enemies and targets no longer slide away when you turn the camera.
+- Fixed with the PC keys: Quick Weapon Switch uses the right attack from the back palette (Q and E).
 
 New in 0.3.6 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.3.6)):
 

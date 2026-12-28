@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "version": "0.3.7 Beta",
+  "date": "2026-12-28",
+  "items": [
+    {
+      "title": "Markers stay in place on ultra-wide screens",
+      "picture": "01-markers.jpg",
+      "crop": [
+        40,
+        178,
+        1560,
+        692
+      ],
+      "text": "On a wide screen, the Storage marker, the levels over enemies and the target marker slid away from what they belong to while you turned the camera. Now they stay on it. The same goes for 4:3."
+    },
+    {
+      "title": "Quick Weapon Switch with the PC keys",
+      "text": "From the back palette (Q and E), Quick Weapon Switch used the wrong attack of the new weapon, or did nothing at all. Now it uses the one on the key you pressed, as it does with a controller."
+    }
+  ],
+  "fixes": [
+    "A normal attack that is only on the back palette goes on to its second and third hit with Q and E."
+  ]
+}
