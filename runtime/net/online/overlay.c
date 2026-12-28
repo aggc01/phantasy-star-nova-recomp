@@ -69,7 +69,14 @@ static int sock = -1, port; static uint64_t self; static uint32_t vip; static ch
 static uint8_t self_pk[32];   /* this copy's static key (crypto.c) */
 static uint8_t probe_sk[32], probe_pk[32]; static uint64_t probe_made;   /* the ephemeral key of hellos to endpoints with no copy known there yet */
 static int relay_mode;   /* this is a node (servers/nova-node): it relays between the copies linked to it, of any game */
+/* Every copy does the same for its own group: it tells each copy linked to it about the others, and passes packets on between two
+ * that can't reach each other. A game needs every pair of its players linked: of three, the host may reach both guests while the
+ * guests, behind two routers or with only the host's address typed in, never hear of each other (issue 36). What passes through is
+ * sealed for the other end, as through a node. RECOMP_ONLINE_NO_MIDDLE=1 (a test): not this copy */
+static int no_middle;
 static int no_direct;    /* RECOMP_ONLINE_NO_DIRECT=1 (a test): packets that don't come from a relay are dropped, as two copies behind NATs that won't let each other through */
+static uint16_t no_ports[8]; static int nno_ports;   /* RECOMP_ONLINE_NO_PORTS=<port>[,...] (a test on one PC): packets from copies at those ports are dropped: two of three copies that can't reach each other */
+static int no_port(const struct sockaddr_in *from) { for (int i = 0; i < nno_ports; i++) if (from->sin_port == htons(no_ports[i])) return 1; return 0; }
 static struct sockaddr_in relay_eps[8]; static int nrelay_eps;   /* the relays named (settings online_relays) */
 void ov_relay(int on) { relay_mode = on; }
 static uint64_t relayed;   /* (a node: the bytes it passed on) */
@@ -81,7 +88,7 @@ static uint16_t allowed[8]; static int nallowed;
 typedef struct { int on; uint8_t tx[32], rx[32]; uint64_t tx_ctr, rx_top, rx_bits; } Link;   /* rx_top/rx_bits: the replay window */
 typedef struct { int used, up; uint64_t id, learned, last_rx, last_tx, last_hello; uint32_t vip; struct sockaddr_in at, cand[MAXCAND]; int ncand;
 	uint8_t e_sk[32], e_pk[32]; int initiating; uint64_t e_made;   /* our ephemeral key for the handshake we started with it */
-	uint64_t via, relay, last_direct; int is_relay; char pcomm[12];   /* via: the relay its packets go through (0: straight); relay: one that knows it (T_PEERS); is_relay: it relays; pcomm: its game's id (a node's peers) */
+	uint64_t via, relay, last_direct; char pcomm[12];   /* via: the relay or copy its packets go through (0: straight); relay: one that is linked to it (T_PEERS); pcomm: its game's id (a node's peers) */
 	uint64_t rl_at; size_t rl_bytes;   /* (a node: what it relayed for it this second) */
 	Link cur, old; } Peer;   /* (cur sends; a packet under old makes it cur again: the other side may not have the new one yet) */
 static Peer peers[MAXPEER];
@@ -360,10 +367,12 @@ static int relay_ep(const struct sockaddr_in *a) {   /* a relay named in the set
 	for (int i = 0; i < nrelay_eps; i++) if (relay_eps[i].sin_addr.s_addr == a->sin_addr.s_addr && relay_eps[i].sin_port == a->sin_port) return 1;
 	return 0;
 }
+static int tell_peers;   /* (a new link: the others hear of it at the next tick, not in five seconds) */
 static void linked(Peer *p, const struct sockaddr_in *from) {   /* (lock held) */
 	char e[48], v[32]; inet_ntop(AF_INET, &p->vip, v, sizeof v);
-	if (p->via) fprintf(stderr, "    m2: overlay: linked to a copy through the relay at %s (virtual %s, sealed end to end)\n", ep(from, e, sizeof e), v);
-	else fprintf(stderr, "    m2: overlay: linked to a %s at %s (virtual %s, sealed)\n", !relay_mode && (p->is_relay || relay_ep(from)) ? "relay" : "copy", ep(from, e, sizeof e), v);
+	tell_peers = 1;
+	if (p->via) fprintf(stderr, "    m2: overlay: linked to a copy through the %s at %s (virtual %s, sealed end to end)\n", relay_ep(from) ? "relay" : "one", ep(from, e, sizeof e), v);
+	else fprintf(stderr, "    m2: overlay: linked to a %s at %s (virtual %s, sealed)\n", !relay_mode && relay_ep(from) ? "relay" : "copy", ep(from, e, sizeof e), v);
 }
 static void probe_done(const struct sockaddr_in *from, uint64_t id) {   /* (lock held) a copy answered there */
 	for (int i = 0; i < MAXPROBE; i++) if (probes[i].used && probes[i].a.sin_addr.s_addr == from->sin_addr.s_addr && probes[i].a.sin_port == from->sin_port) { probes[i].id = id; probes[i].used = probes[i].keep; }
@@ -373,7 +382,7 @@ static void relay_forward(Peer *x, uint64_t to, const uint8_t *pkt, size_t len) 
 	if (!y || !y->up || y->via || y == x || memcmp(y->pcomm, x->pcomm, 12) || len + 8 > MAXPKT - HDR - SEAL) return;   /* (copies of one game only) */
 	const uint64_t now = now_ms();
 	if (now - x->rl_at >= 1000) { x->rl_at = now; x->rl_bytes = 0; }
-	if (x->rl_bytes + len > 512 * 1024) return;   /* (512 KB a second from one copy: a match is ~20-50 KB) */
+	if (x->rl_bytes + len > (relay_mode ? 512u : 128u) * 1024) return;   /* (512 KB a second from one copy through a node, 128 through a player's: a match is ~20-50 KB) */
 	x->rl_bytes += len; __atomic_add_fetch(&relayed, len, __ATOMIC_RELAXED);
 	uint8_t b[MAXPKT]; w64(b, x->id); memcpy(b + 8, pkt, len);
 	peer_send(y, T_RELAYED, b, len + 8);
@@ -386,7 +395,7 @@ static void input_at(const uint8_t *b, size_t n, const struct sockaddr_in *from,
 	if (n < HDR || memcmp(b, "NVL2", 4)) return;
 	const uint8_t type = b[4]; const uint64_t src = r64(b + 6), dst = r64(b + 14);
 	if (src == self || (dst && dst != self) || (via && src != via_from)) return;
-	if (!via && no_direct && !relay_ep(from)) return;   /* (the test of copies that can't reach each other) */
+	if (!via && ((no_direct && !relay_ep(from)) || no_port(from))) return;   /* (the tests of copies that can't reach each other) */
 	const uint8_t *d = b + HDR; size_t dn = n - HDR;
 	pthread_mutex_lock(&lock);
 	Peer *p = peer_by_id(src);
@@ -438,17 +447,17 @@ static void input_at(const uint8_t *b, size_t n, const struct sockaddr_in *from,
 	d = pt; dn = cn;
 	const uint32_t pvip = p->vip;
 	switch (type) {
-	case T_RELAY: if (relay_mode && dn >= 8 + HDR) relay_forward(p, r64(d), d + 8, dn - 8); break;
+	case T_RELAY: if (!no_middle && !via && dn >= 8 + HDR) relay_forward(p, r64(d), d + 8, dn - 8); break;
 	case T_RELAYED:   /* a copy's packet, passed on by p: as if it had come from that copy */
-		if (dn >= 8 + HDR && !via) { const uint64_t rid = p->id, fid = r64(d); p->is_relay = 1; uint8_t inner[MAXPKT]; memcpy(inner, d + 8, dn - 8); pthread_mutex_unlock(&lock); input_at(inner, dn - 8, from, rid, fid); return; }
+		if (dn >= 8 + HDR && !via) { const uint64_t rid = p->id, fid = r64(d); uint8_t inner[MAXPKT]; memcpy(inner, d + 8, dn - 8); pthread_mutex_unlock(&lock); input_at(inner, dn - 8, from, rid, fid); return; }
 		break;
-	case T_PEERS:   /* the copies of this game a relay has: {u64 id, u32 address, u16 port} each, as it sees them */
+	case T_PEERS:   /* the copies of this game a relay (or another copy) is linked to: {u64 id, u32 address, u16 port} each, as it sees them */
 		if (via || relay_mode) break;
-		p->is_relay = 1;
 		for (size_t k = 0; k + 14 <= dn; k += 14) {
 			const uint64_t id = r64(d + k); if (id == self || id == p->id) continue;
 			Peer *q = peer_by_id(id); if (!q) q = peer_new(id);
 			q->relay = p->id;
+			if (q->up && q->via && q->via != p->id) { const Peer *r = peer_by_id(q->via); if (!r || !r->up || r->via) q->via = p->id; }   /* (the one in between left: through this one) */
 			if (!q->up) { struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET; memcpy(&a.sin_addr, d + k + 8, 4); memcpy(&a.sin_port, d + k + 12, 2); if (a.sin_port) cand_add(q, &a); }
 		}
 		break;
@@ -469,6 +478,10 @@ static void *rx_main(void *arg) {
 		else if (n > 0) input(b, (size_t)n, &from);
 	}
 	return 0;
+}
+static int home_ip(uint32_t ip) {   /* an address of a home network, this computer or a link of its own */
+	const uint32_t a = ntohl(ip);
+	return a >> 24 == 10 || a >> 24 == 127 || a >> 20 == 0xac1 || a >> 16 == 0xc0a8 || a >> 16 == 0xa9fe;
 }
 static void *timer_main(void *arg) {   /* hellos to copies not linked, keepalives to the linked, the silent unlinked */
 	(void)arg;
@@ -491,15 +504,18 @@ static void *timer_main(void *arg) {   /* hellos to copies not linked, keepalive
 				p->last_hello = now;
 			}
 		}
+		static uint64_t passed_at, passed;   /* (in the log, for a report: this copy stands between two others) */
+		if (!relay_mode && now - passed_at >= 60000) { const uint64_t r = ov_relayed(); if (r != passed) fprintf(stderr, "    m2: overlay: %llu KB passed on between other copies in the last minute\n", (unsigned long long)((r - passed + 1023) / 1024)); passed_at = now; passed = r; }
 		static uint64_t last_peers;
-		if (relay_mode && now - last_peers >= 5000) {   /* a node: each copy hears of the others of its game, where it sees them (they try straight, then through here) */
-			last_peers = now;
+		if (!no_middle && (tell_peers || now - last_peers >= 5000)) {   /* each copy hears of the others of its game, where this one sees them (they try straight, then through here) */
+			last_peers = now; tell_peers = 0;
 			for (int i = 0; i < MAXPEER; i++) {
 				Peer *x = &peers[i]; if (!x->used || !x->up || x->via) continue;
 				uint8_t b[64 * 14]; int k = 0;
 				for (int j = 0; j < MAXPEER && k < 64; j++) {
 					const Peer *y = &peers[j]; if (j == i || !y->used || !y->up || y->via || memcmp(y->pcomm, x->pcomm, 12)) continue;
-					w64(b + 14 * k, y->id); memcpy(b + 14 * k + 8, &y->at.sin_addr, 4); memcpy(b + 14 * k + 12, &y->at.sin_port, 2); k++;
+					const int told = !home_ip(y->at.sin_addr.s_addr) || home_ip(x->at.sin_addr.s_addr);   /* (an address inside a home network says nothing to a copy outside: 0, through here only) */
+					w64(b + 14 * k, y->id); memset(b + 14 * k + 8, 0, 6); if (told) { memcpy(b + 14 * k + 8, &y->at.sin_addr, 4); memcpy(b + 14 * k + 12, &y->at.sin_port, 2); } k++;
 				}
 				if (k) peer_send(x, T_PEERS, b, 14u * (unsigned)k);
 			}
@@ -530,7 +546,9 @@ int ov_start(const char comm_id[12]) {
 	pthread_t t; pthread_create(&t, 0, rx_main, 0); pthread_detach(t); pthread_create(&t, 0, timer_main, 0); pthread_detach(t);
 	char v[32]; inet_ntop(AF_INET, &vip, v, sizeof v);
 	fprintf(stderr, "    m2: overlay on port %d, this copy's virtual address %s\n", port, v);
+	no_middle = getenv("RECOMP_ONLINE_NO_MIDDLE") && atoi(getenv("RECOMP_ONLINE_NO_MIDDLE")) > 0;
 	no_direct = getenv("RECOMP_ONLINE_NO_DIRECT") && atoi(getenv("RECOMP_ONLINE_NO_DIRECT")) > 0;
+	for (const char *q = getenv("RECOMP_ONLINE_NO_PORTS"); q && *q && nno_ports < 8; q = strchr(q, ',') ? strchr(q, ',') + 1 : 0) no_ports[nno_ports++] = (uint16_t)atoi(q);
 	if (!relay_mode) {   /* the relays named (settings online_relays = <host>[:<port>][,...], RECOMP_ONLINE_RELAYS wins): linked to as any copy */
 		char rl[512]; const char *e = getenv("RECOMP_ONLINE_RELAYS");
 		if (e) snprintf(rl, sizeof rl, "%s", e); else settings_str("online_relays", "", rl, sizeof rl);

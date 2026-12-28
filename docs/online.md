@@ -60,6 +60,8 @@ Headless runs stay offline unless they ask for it (`RECOMP_ONLINE=1`, `RECOMP_ON
   once opens a path through most home routers (hole punching).
 - **UPnP** (settings `online_upnp=1`, off by default) asks the router to forward the port, which makes a copy reachable
   without punching.
+- **Through each other:** a copy tells the copies linked to it about one another, so three players who each know only one
+  of the others still all meet. If two of them can't reach each other, the one in between passes their packets on.
 - **A relay** (`servers/nova-node`) handles routers that won't let either side in; see below.
 
 Some routers don't route traffic aimed at their own public address back inside the network; ours, a TP-Link, doesn't.
@@ -95,9 +97,20 @@ That covers everything that travels over the overlay. Not encrypted:
 - play with the overlay turned off (settings `online_overlay=0`, LAN only);
 - the DHT, which is public and sees your address announced under a hash of the game.
 
-Linked players see each other's IP addresses, as in any peer-to-peer game; a pair playing through a relay sees the
-relay's instead. Online names are chosen by players. When two copies claim the same name, the one with the lower
+Linked players see each other's IP addresses, as in any peer-to-peer game. A copy also passes them on to the others in
+its group, except an address inside a home network, which goes only to copies inside one. A pair playing through a relay
+or another copy sends to that one's address instead. Online names are chosen by players. When two copies claim the same name, the one with the lower
 account ID keeps it, but that's a convention between honest copies, not a guarantee.
+
+## One copy between two others
+
+A game needs every two of its players linked. Of three, the host may reach both guests while the guests can't reach
+each other, or never hear of each other: with a VPN, each types the host's address only. So every copy does for its
+own group what a relay does for everyone (`overlay.c`, `T_PEERS`, `T_RELAY`): as soon as a copy links, and every 5
+seconds, it tells each copy linked to it about the others. They say hello to each other straight, and after 3 seconds
+also through it. What it passes on is sealed for the other end, so it can't read it, and is at most 128 KB a second
+from one copy. When the one in between leaves, another copy that reaches both takes over. A copy of an earlier version
+can be reached this way, but doesn't pass anything on itself.
 
 ## The relay
 
@@ -229,14 +242,16 @@ The scripts in `dev/tests/` drive headless copies through the games' menus into 
 
 Useful switches: `RECOMP_ONLINE_NO_LAN=1` turns LAN discovery off, to force internet paths at home;
 `RECOMP_ONLINE_NO_DIRECT=1` drops every packet that didn't come through a named relay, to test relaying;
+`RECOMP_ONLINE_NO_PORTS=<port>[,...]` drops what copies at those ports send, so that two of three copies on one machine
+can't reach each other; `RECOMP_ONLINE_NO_MIDDLE=1` keeps a copy from passing anything on;
 `RECOMP_M2_LOG=2` logs handshakes.
 
 ## Known limits
 
 - **Real Vitas** also expect Sony's encrypted UDPP2P framing between peers. Nova-to-Nova traffic uses our own, so
   playing alongside real Vitas goes through a community server like Mirage.
-- **No default relay.** Two copies that can't reach each other directly (strict NATs on both sides) need a relay, and
-  none is run for players: anyone can run `servers/nova-node` and list it (settings `online_relays`).
+- **No default relay.** Two copies that can't reach each other directly (strict NATs on both sides) need a third one
+  that both reach, or a relay, and none is run for players: anyone can run `servers/nova-node` and list it (settings `online_relays`).
 - **Relayed datagrams** are limited to about 1,390 bytes.
 - **The room server without the overlay** listens on every interface, so other machines' games can connect; it accepts
   only loopback and private-network addresses (`m2_server.c`, `local_peer`). With the overlay on (the default) it listens

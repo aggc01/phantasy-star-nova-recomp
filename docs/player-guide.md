@@ -168,7 +168,8 @@ as owned. If you haven't chosen an online name, Nova Recomp asks for one the fir
   online** and start the game again. Type the same **Party code** on every computer to meet only each other; without one
   you meet everyone. The steps are on the [multiplayer page](psnova/multiplayer.md).
 - **Some networks can't connect.** Behind some mobile, carrier or university networks, two copies can't reach each other
-  directly, and Nova Recomp has no relay of its own yet. Playing on the same network always works.
+  directly. With three players or more it's enough that both reach one of the others, whose copy passes the rest on; two
+  alone need an open port or a VPN. Playing on the same network always works.
 - **What other players see:** your online name and your computer's IP address, as in any peer-to-peer game. Copies
   that meet over the internet also list their address in the public BitTorrent DHT. Names aren't verified, so anyone
   can call themselves anything.

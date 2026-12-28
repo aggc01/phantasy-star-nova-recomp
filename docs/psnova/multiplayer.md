@@ -1,7 +1,7 @@
 # Playing together
 
 From 0.3.0 Beta you can play quests together, each on your own PC. This is a first version. It has been tried with two
-players on one local network. Over the internet it depends on both connections (see
+and three players on one local network. Over the internet it depends on your connections (see
 [If you don't find each other](#if-you-dont-find-each-other)): tell us how it goes in the
 [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
 
@@ -58,9 +58,13 @@ players like that can't connect directly. One player with an open port is enough
    agreed. If the router can't do it, forward **UDP port 36581** to that PC in the router's own settings.
 2. Both go to the Multiplayer Counter again.
 
+**Three or four players:** it's enough that everyone reaches one of you, for example the leader. If two of the others can't
+reach each other, that player's PC passes on what they send.
+
 **If no port can be opened, use a VPN for friends**, such as Tailscale, ZeroTier or Radmin VPN: both of you install it and
 join the same network. Then type the address your friend's PC has in it into **F10 → Game → Friend's address** (one of you
-is enough), and go to the counter again. Everything between you goes through the VPN.
+is enough; with three or four, everyone types the leader's), and go to the counter again. Everything between you goes
+through the VPN.
 
 ## Vita3K
 
