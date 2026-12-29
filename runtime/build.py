@@ -350,12 +350,25 @@ def main(argv):
     link = [CC] + FLAGS + ENVDEF + ["-Wall"] + sdl_cflags + PLATFORM + host + EXTRA + objs + sdl_libs + SPIRV_CROSS + AVCODEC + CURL + CXXLIB + LIBS + ["-o", OUT]
     sys.stdout.flush()
     if HOSTED_WINDOWS:
-        # Keep the compiler wrapper's command line short and preserve Windows paths and macro quotes.
         with tempfile.TemporaryDirectory(prefix="link-", dir=OBJ) as directory:
-            response = os.path.join(directory, "host.rsp")
-            with open(response, "w", encoding="utf-8", newline="\n") as f:
-                f.writelines(subprocess.list2cmdline([arg]) + "\n" for arg in link[1:])
-            r = subprocess.run([CC, "--rsp-quoting=windows", "@" + response])
+            def through_file(name, argv):
+                """Keep the compiler wrapper's command line short and preserve Windows paths and macro quotes."""
+                response = os.path.join(directory, name + ".rsp")
+                with open(response, "w", encoding="utf-8", newline="\n") as f:
+                    f.writelines(subprocess.list2cmdline([arg]) + "\n" for arg in argv)
+                return subprocess.run([CC, "--rsp-quoting=windows", "@" + response])
+
+            # the host's own sources, several at once rather than one after the other in the link's command (45 seconds of a
+            # short update, 8 this way): each to an object of its own, which takes its place in that command. They are
+            # small, so more run at once than of the generated parts. Always all of them: they are not kept
+            settings = [a for a in FLAGS + ENVDEF + ["-Wall"] + sdl_cflags + AVCODEC if not a.startswith("-l") and not a.endswith(".a")]
+            sources = [s for s in PLATFORM + host if s.endswith(".c")]
+            made_of = {s: os.path.join(directory, f"{i:03d}.o") for i, s in enumerate(sources)}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=int(ENV.get("JOBS") or 0) or max(jobs, min(os.cpu_count() or 1, 2 * memory_gb()))) as ex:
+                results = list(ex.map(lambda s: through_file(os.path.basename(made_of[s])[:-2], ["-c"] + settings + [s, "-o", made_of[s]]).returncode, sources))
+            failed = [os.path.basename(s) for s, code in zip(sources, results) if code]
+            if failed: die("build: " + ", ".join(failed) + " did not compile")
+            r = through_file("host", [made_of.get(a, a) for a in link[1:]])
     else:
         r = subprocess.run(link)
     if r.returncode: return r.returncode
