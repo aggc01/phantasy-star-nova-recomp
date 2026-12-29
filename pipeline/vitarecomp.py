@@ -65,6 +65,9 @@
   vitarecomp verify    <title> [seconds]    the in-place checker over a scripted run
   vitarecomp recipes   <title>              the shader recipes play recorded (shader_cache/recipes.txt) merged
                                             into packs/<title>/shaders.txt, the set that ships: no game bytes in it
+  vitarecomp made      <title> write|current|check|look   the list of a clean build's finished files, packs/<title>/
+                                            made.json, from which an update knows what it need not make again
+                                            (pipeline/made.py): written from this copy's build, or compared
   vitarecomp dist      <folder>             the install: only what ships copied there (the launcher, this pipeline,
                                             the recompiler, the decrypter, the runtime's sources, the packs; no tests
                                             or developer tools). Over an install a dist wrote it replaces the program
@@ -100,6 +103,7 @@ import zlib
 R = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(R)   # (pipeline/: this; the repository above it)
 RECOMPILER, RUNTIME, PACKS, DECRYPT, DEV = (os.path.join(ROOT, d) for d in ("recompiler", "runtime", "packs", "decrypt", "dev"))
 sys.path.insert(0, R)
+import made  # noqa: E402
 import packconf  # noqa: E402
 from datadir import library_dir  # noqa: E402
 from winfs import remove_file, remove_tree  # noqa: E402
@@ -562,29 +566,61 @@ def cmd_analyze(g):
         if not os.access(sc, os.X_OK): die(f"ANALYZER=ghidra needs the firmware decomp checkout's scripts (VITA_FW_DECOMP, default {FWD})")
         run([sc, os.path.join(W, "elf", g.ELF), os.path.join(W, "ghidra", "eboot"), "recomp-" + g.T]); return
     A = os.path.join(W, "analysis"); os.makedirs(A, exist_ok=True)
+    if g.FUNCTION_SEEDS:
+        with open(os.path.join(A, "pack_seeds.txt"), "w") as f: f.write(pack_seeds(g))
+    files = made_files(g)
+    if files:
+        ready, copied = made.take(W, files, [b for b in ENV["RECOMP_EARLIER_BUILDS"].split("|") if b])
+        say(f"Finished files of the game's code: {len(ready)} of {len(files)} are here, {copied} of them from an earlier build")
+    for name, argv in analyze_commands(g):
+        listed = files.get(f"analysis/{name}.data.json")
+        if listed and made.same(os.path.join(A, name + ".data.json"), listed): say(f"{name}: analysed before")
+        else: run(argv)
+
+
+def pack_seeds(g):
+    return "".join(f"{s.split(':')[0]} {s.partition(':')[2]}\n" for s in g.FUNCTION_SEEDS.split())
+
+
+def analyze_commands(g):
+    """[(name, the command that writes analysis/<name>.data.json)]: the firmware modules, then the game"""
+    A = os.path.join(g.W, "analysis"); commands = []
     # seeds.txt: functions runs found the analysis missed (the host records them; test collects them)
     # (a firmware module's: $SEEDS/<module>.txt, offsets from its base, shared by every game)
     seeds = ["--seeds", os.path.join(A, "seeds.txt")] if os.path.isfile(os.path.join(A, "seeds.txt")) else []
     # FUNCTION_SEEDS (the pack's, for this version): the same, found on the developers' runs -- a new copy needs them
     # from its first build ("0x818b28c6:thumb ..." -> "<address> <kind>" lines)
-    if g.FUNCTION_SEEDS:
-        with open(os.path.join(A, "pack_seeds.txt"), "w") as f:
-            for s in g.FUNCTION_SEEDS.split(): f.write(f"{s.split(':')[0]} {s.partition(':')[2]}\n")
-        seeds += ["--seeds", os.path.join(A, "pack_seeds.txt")]
+    if g.FUNCTION_SEEDS: seeds += ["--seeds", os.path.join(A, "pack_seeds.txt")]
     for i, m in enumerate(g.MODS):
         # (recompiler/seeds/<module>.txt: the ones that ship -- a new install's firmware modules need them from the first build;
         # $SEEDS: what this machine's runs found since, merged into the shipped set by hand)
         fw = []
         for f in (os.path.join(RECOMPILER, "seeds", m + ".txt"), os.path.join(g.SEEDS, m + ".txt")):
             if os.path.isfile(f): fw += ["--seeds", f"{f}@{g.mod_base(i):#x}"]
-        run([PY, os.path.join(RECOMPILER, "analyze.py"), g.modelf(m), os.path.join(A, m + ".data.json"), "--base", f"{g.mod_base(i):#x}"] + g.links(m) +
-            ["--var-base", f"{0xfff80000 + 0x8000 * i:#x}"] + seeds + fw)
-    run([PY, os.path.join(RECOMPILER, "analyze.py"), os.path.join(W, "elf", g.ELF), os.path.join(A, "eboot.data.json")] + g.links("") + seeds)
+        commands.append((m, [PY, os.path.join(RECOMPILER, "analyze.py"), g.modelf(m), os.path.join(A, m + ".data.json"), "--base", f"{g.mod_base(i):#x}"] +
+                         g.links(m) + ["--var-base", f"{0xfff80000 + 0x8000 * i:#x}"] + seeds + fw))
+    commands.append(("eboot", [PY, os.path.join(RECOMPILER, "analyze.py"), os.path.join(g.W, "elf", g.ELF), os.path.join(A, "eboot.data.json")] + g.links("") + seeds))
+    return commands
 
 
 def cmd_recompile(g):
-    W, OUT = g.W, g.OUT
-    os.makedirs(OUT, exist_ok=True)
+    os.makedirs(g.OUT, exist_ok=True)
+    files = made_files(g)
+    for base, image, commands in recompile_commands(g):
+        # its compiled parts and its image are the finished ones already: they are all the program needs of it, not the C
+        unit = made.of_unit(files, base, image)
+        if unit and all(made.same(made.place(g.W, n), h) for n, h in unit.items()):
+            say(f"{image}: translated and compiled before"); continue
+        for argv, pattern in commands:
+            if pattern: run_filtered(argv, pattern)
+            else: run(argv)
+    with open(os.path.join(g.OUT, ".recompile_inputs"), "w", newline="\n") as f: f.write(recompile_inputs(g) + "\n")   # (ready's)
+
+
+def recompile_commands(g):
+    """[(its C files' base name, its image's name, [(command, the lines of its output to show or None for all)])]: the
+    firmware modules, then the game"""
+    W, OUT = g.W, g.OUT; units = []
     for i, m in enumerate(g.MODS):
         # MOD_HOOKS / MOD_IHOOKS="addr:name ...": HOOKS / IHOOKS for the loaded modules' code (Sony's libraries), each going to
         # the module whose 16 MB slot holds its address (e.g. libgxm's shader patcher: the shader prebuild)
@@ -596,12 +632,103 @@ def cmd_recompile(g):
         if m == "libgxm_es4" and ":gxm_register" not in f" {g.MOD_HOOKS} ": mh.append(f"{lo + 0x15c38:#x}:gxm_register")
         mih = [h for h in g.MOD_IHOOKS.split() if inside(h)]
         mhk = (["--hooks", " ".join(mh)] if mh else []) + (["--insn-hooks", " ".join(mih)] if mih else [])
-        run_filtered([PY, os.path.join(RECOMPILER, "recomp.py"), os.path.join(W, "analysis", m + ".data.json"), os.path.join(OUT, f"mod_{m}.c"), "--split", "2", "--module", m] + mhk, "functions,")
-        run_filtered([PY, os.path.join(RECOMPILER, "mkimage.py"), os.path.join(W, "analysis", m + ".data.json"), os.path.join(OUT, m + ".img"), g.modelf(m), "--module"], "EXPT")
+        units.append((f"mod_{m}", m, [
+            ([PY, os.path.join(RECOMPILER, "recomp.py"), os.path.join(W, "analysis", m + ".data.json"), os.path.join(OUT, f"mod_{m}.c"), "--split", "2", "--module", m] + mhk, "functions,"),
+            ([PY, os.path.join(RECOMPILER, "mkimage.py"), os.path.join(W, "analysis", m + ".data.json"), os.path.join(OUT, m + ".img"), g.modelf(m), "--module"], "EXPT")]))
     hk = (["--hooks", g.HOOKS] if g.HOOKS else []) + (["--insn-hooks", g.IHOOKS] if g.IHOOKS else []) + (["--pre-hooks", g.PREHOOKS] if g.PREHOOKS else [])
-    run([PY, os.path.join(RECOMPILER, "recomp.py"), g.DATA, os.path.join(OUT, g.BASE + ".c"), "--split", g.SPLIT] + hk + (ENV.get("RECOMP_PY_FLAGS") or "").split())   # RECOMP_PY_FLAGS: extra options for an A/B (--unordered-loads)
-    run_filtered([PY, os.path.join(RECOMPILER, "mkimage.py"), g.DATA, os.path.join(OUT, g.BASE + ".img"), os.path.join(W, "elf", g.ELF)], "TLS|VARS")
-    with open(os.path.join(OUT, ".recompile_inputs"), "w", newline="\n") as f: f.write(recompile_inputs(g) + "\n")   # (ready's)
+    units.append((g.BASE, g.BASE, [
+        ([PY, os.path.join(RECOMPILER, "recomp.py"), g.DATA, os.path.join(OUT, g.BASE + ".c"), "--split", str(g.SPLIT)] + hk + (ENV.get("RECOMP_PY_FLAGS") or "").split(), None),   # RECOMP_PY_FLAGS: extra options for an A/B (--unordered-loads)
+        ([PY, os.path.join(RECOMPILER, "mkimage.py"), g.DATA, os.path.join(OUT, g.BASE + ".img"), os.path.join(W, "elf", g.ELF)], "TLS|VARS")]))
+    return units
+
+
+# ---- the finished files of a clean build (packs/<title>/made.json, made.py): what a build may take from an earlier one
+
+def translate_inputs(g):
+    """what the analysis and the translation are made by: the recompiler's sources, the disassembler, and the commands that
+    run them -- the pack's hooks and seeds are in those -- with the folders' names left out"""
+    import capstone
+    sources = sorted(os.path.join(d, n) for d, _sub, names in os.walk(RECOMPILER) for n in names if n.endswith((".py", ".txt")) and not n.startswith("."))
+    argvs = [argv for _name, argv in analyze_commands(g)] + [argv for _b, _i, commands in recompile_commands(g) for argv, _p in commands]
+    # (g.DATA names Ghidra's folder until the analysis is there)
+    folders = [(os.path.join(g.W, "ghidra", ""), os.path.join(g.W, "analysis", ""))] + [(g.modelf(m), f"<{m}>") for m in g.MODS] + [(PY, "<python>"), (g.W, "<title>"), (DUMP, "<library>"), (RECOMPILER, "<recompiler>")]
+    words = [pack_seeds(g), capstone.__version__]
+    for argv in argvs:
+        for a in argv:
+            for path, name in folders: a = a.replace(path, name)
+            words.append(a.replace(os.sep, "/"))
+        words.append("")
+    return made.text_digest(sources, words)
+
+
+def game_inputs(g):
+    """the programs that are translated: the game's and the firmware modules'"""
+    return {n: sha256(f) for n, f in [(g.ELF, os.path.join(g.W, "elf", g.ELF))] + [(m, g.modelf(m)) for m in g.MODS] if os.path.isfile(f)}
+
+
+def compile_inputs(g):
+    """what the parts are compiled by and from besides the generated C (runtime/build.py --part-inputs)"""
+    argv, env = build_command(g)
+    r = subprocess.run([str(a) for a in argv] + ["--part-inputs"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.stdout.strip() if not r.returncode else ""
+
+
+_made_files = None
+
+
+def made_files(g):
+    """{path below the title's folder: SHA-256} of the files this build may keep: the pack's list, when RECOMP_EARLIER_BUILDS
+    is set (Setup; the other builds' title folders with | between them, or empty) and the list is for exactly this
+    recompiler, these compiler settings and this game. {} otherwise: everything is made"""
+    global _made_files
+    if _made_files is None:
+        _made_files = {}
+        listed = made.load(os.path.join(PACKS, g.PACK)) if "RECOMP_EARLIER_BUILDS" in ENV and g.windows else None
+        if listed:
+            other = made_differs(g, listed)
+            if other: say(f"The list of finished files is for another {' and '.join(other)}: everything is made here")
+            else: _made_files = listed["files"]
+    return _made_files
+
+
+def made_differs(g, listed):
+    """in words, what a list was made with that is not what is here"""
+    return [what for what, now, then in (("translator", translate_inputs(g), listed.get("translate")), ("compiler", compile_inputs(g), listed.get("compile")),
+                                         ("game", game_inputs(g), listed["game"])) if not now or now != then]
+
+
+def cmd_made(g, what):
+    """(for the release's maintainer, and Setup) write: the list from this copy's clean build. current: whether the list is
+    for these sources (no build needed). check: that, and whether this copy's build is what the list says. look: as one JSON
+    line, what a build made from this copy and RECOMP_EARLIER_BUILDS would still have to do"""
+    pack = os.path.join(PACKS, g.PACK); listed = made.load(pack)
+    if what == "write":
+        if not code_current(g): die(f"{g.T}: its code was made by another recompiler or pack")
+        names = [f"analysis/{n}.data.json" for n, _argv in analyze_commands(g)]
+        for base, image, _commands in recompile_commands(g):
+            sources = sorted(glob.glob(os.path.join(glob.escape(g.OUT), base + ".c")) + glob.glob(os.path.join(glob.escape(g.OUT), base + "_part*.c")), key=natkey)
+            if not sources: die(f"{g.T}: no {base}.c here: only a build that translated the whole game can be listed")
+            names += [f"recomp/{image}.img"] + [f"recomp/obj_win/{os.path.splitext(os.path.basename(s))[0]}.o" for s in sources]
+        path = made.write(pack, {"version": g.VERSION, "translate": translate_inputs(g), "compile": compile_inputs(g), "game": game_inputs(g),
+                                 "files": {n: made.digest(made.place(g.W, n)) for n in names}})
+        say(f"{len(names)} files listed in {path}"); return 0
+    if not listed: die(f"{g.T}: its pack has no list of finished files")
+    if what == "look":
+        files = made_files(g); builds = [g.W] + [b for b in ENV.get("RECOMP_EARLIER_BUILDS", "").split("|") if b]
+        ready = {n for n, h in files.items() if any(made.same(made.place(b, n), h) for b in builds)}
+        units = [made.of_unit(files, base, image) for base, image, _commands in recompile_commands(g)]
+        left = [n for n in files if n not in ready]
+        say(json.dumps({"files": len(files), "analyze": not files or any(n.startswith("analysis/") for n in left),
+                        "translate": not all(u and ready.issuperset(u) for u in units), "compile": sum(n.endswith(".o") for n in left),
+                        "parts": sum(n.endswith(".o") for n in files)}))
+        return 0
+    other = [what for what in made_differs(g, listed) if what != "game" or listed["game"] and game_inputs(g)]
+    if other: say(f"{g.T}: the list of finished files is for another {' and '.join(other)}"); return 1
+    if what == "check":
+        bad = [n for n, h in listed["files"].items() if not made.same(made.place(g.W, n), h)]
+        for n in bad: say(f"  not the listed file: {n}")
+        say(f"{g.T}: {len(listed['files']) - len(bad)} of {len(listed['files'])} files are the listed ones"); return 1 if bad else 0
+    say(f"{g.T}: the list of finished files is for these sources"); return 0
 
 
 RUN_ONLY = re.compile(rb"^\s*(#|(RUN_ENV|TEST_[A-Z_]+)\s*=)")   # pack.toml lines the generated code never sees: comments, run and test settings
@@ -687,7 +814,8 @@ def cmd_update(g):
         say(f"{g.T}: the localization was not rebuilt (the reason is above); the game plays with the one it had")
 
 
-def cmd_build(g, mode):
+def build_command(g, mode=""):
+    """(the command that builds a title's program, its environment)"""
     # RECOMP_RUN_ENV: the pack's RUN_ENV, built into the binary as its defaults (runtime/core/main.c builtin_env): started any other way
     # than `vitarecomp run` -- an old checkout's, a launcher's -- it still plays as the pack says
     # RECOMP_GAME_ADDRS: the pack's GAME_ADDRS ="name=0x... ...", the guest addresses its hooks' host code uses (a lock, a function it
@@ -706,7 +834,15 @@ def cmd_build(g, mode):
     out, extra = {"verify": (base + "_verify", {"VERIFY": "1"}), "profile": (base + "_prof", {"PROFILE": "1"})}.get(mode, (os.path.join(g.OUT, g.EXE.removesuffix(".exe")), {}))
     if g.windows: extra["TARGET"] = "windows"
     mods = [os.path.join(g.OUT, "mod_" + m) for m in g.MODS]
-    run([PY, os.path.join(RUNTIME, "build.py"), base, out] + mods, env=env_with(e, extra))
+    return [PY, os.path.join(RUNTIME, "build.py"), base, out] + mods, env_with(e, extra)
+
+
+def cmd_build(g, mode):
+    argv, env = build_command(g, mode)
+    # RECOMP_MADE: the pack's list of finished files, when this build may keep some (made_files)
+    env.pop("RECOMP_MADE", None)
+    if not mode and made_files(g): env["RECOMP_MADE"] = os.path.join(PACKS, g.PACK, made.NAME)
+    run(argv, env=env)
     if mode not in ("verify", "profile") and not ENV.get("RECOMP_BIN"):   # (ready's: which tools built the play program)
         with open(os.path.join(g.OUT, ".built_version"), "w", newline="\n") as f: f.write(tools_version() + "\n")
 
@@ -1118,7 +1254,7 @@ def main(argv):
     if cmd == "add": cmd_add(T, argv[2:]); return 0
     if cmd == "dist": cmd_dist(T); return 0
     if cmd == "report": cmd_report(T); return 0
-    if cmd not in ("import", "analyze", "recompile", "build", "ready", "update", "run", "test", "capture", "replay", "accept", "check", "coverage", "verify", "recipes", "versions", "repatch", "localize"):
+    if cmd not in ("import", "analyze", "recompile", "build", "ready", "update", "run", "test", "capture", "replay", "accept", "check", "coverage", "verify", "recipes", "versions", "repatch", "localize", "made"):
         usage(); return 1
     g = Game(T, cmd)
     arg3 = argv[2] if len(argv) > 2 else ""
@@ -1147,6 +1283,7 @@ def main(argv):
     elif cmd == "verify": cmd_verify(g, arg3)
     elif cmd == "recipes": cmd_recipes(g)
     elif cmd == "versions": cmd_versions(g)
+    elif cmd == "made": return cmd_made(g, arg3)
     elif cmd == "repatch": cmd_repatch(g, arg3)
     return 0
 

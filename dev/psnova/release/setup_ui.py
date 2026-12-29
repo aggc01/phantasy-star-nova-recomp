@@ -25,7 +25,7 @@ from setup_sources import GameFiles
 ISSUES = "https://github.com/aggc01/phantasy-star-nova-recomp/issues"
 ARKS_LAYER = "https://arks-layer.com/nova.php"
 MARGIN, WIDE = 44, look_at.WINDOW[0] - 2 * 44
-REBUILD_TIME = {"none": "", "full": "about 30 minutes", "english-text": "a few minutes", "english-movies": "about 10 minutes",
+REBUILD_TIME = {"none": "", "full": "5 to 40 minutes", "english-text": "a few minutes", "english-movies": "about 10 minutes",
                 "english-text+english-movies": "about 15 minutes"}
 
 # The steps of a build: what the window calls them, and about how many seconds each took in two measured
@@ -58,11 +58,16 @@ class BuildProgress:
         self.work = self.spent = self.started = 0.0         # usual and real seconds of the finished steps
         self.shown = 0.0
         self.planned = []                                   # every step it has had or will have
+        self.seconds = {}                                   # the usual seconds of the steps this build is quicker with (setup.shorter_steps)
 
-    def start(self, step, later):
+    def usual(self, step):
+        return self.seconds.get(step, STEPS[step][1])
+
+    def start(self, step, later, seconds=None):
+        self.seconds = seconds or self.seconds
         now = self.clock()
         if self.step:
-            self.work += STEPS[self.step][1]
+            self.work += self.usual(self.step)
             self.spent += now - self.started
             self.done += 1
         self.step, self.later, self.started = step, list(later), now
@@ -70,7 +75,7 @@ class BuildProgress:
 
     def pace(self):
         """How much longer than usual this PC takes (2.0: twice as long). A step running over its time counts at once."""
-        elapsed, usual = self.clock() - self.started, STEPS[self.step][1]
+        elapsed, usual = self.clock() - self.started, self.usual(self.step)
         trust = max(self.TRUST - 0.7 * self.work, 1)
         finished = (self.spent + trust) / (self.work + trust)
         return min(max(finished, (self.spent + elapsed + trust) / (self.work + usual + trust), 0.25), 10.0)
@@ -81,19 +86,19 @@ class BuildProgress:
 
     def part(self):
         """How much of the running step is done, 0 to 1."""
-        part = (self.clock() - self.started) / (STEPS[self.step][1] * self.pace())
+        part = (self.clock() - self.started) / (self.usual(self.step) * self.pace())
         return part if part <= 0.8 else 1 - 0.2 / (1 + 5 * (part - 0.8))   # (the same speed at 0.8, then ever slower)
 
     def percent(self):
         if not self.step:
             return 0.0
-        usual = STEPS[self.step][1]
-        total = self.work + usual + sum(STEPS[s][1] for s in self.later)
+        usual = self.usual(self.step)
+        total = self.work + usual + sum(self.usual(s) for s in self.later)
         self.shown = max(self.shown, min(100 * (self.work + usual * self.part()) / total, 99.0))
         return self.shown
 
     def seconds_left(self):
-        return self.pace() * (STEPS[self.step][1] * (1 - self.part()) + sum(STEPS[s][1] for s in self.later))
+        return self.pace() * (self.usual(self.step) * (1 - self.part()) + sum(self.usual(s) for s in self.later))
 
     def time_left(self):
         """In words, and no finer than the estimate is: to 5 minutes, to 1 minute under ten. "Usually" until this PC's own
@@ -357,7 +362,7 @@ class Window:
 
         def run():
             try:
-                messages.put(("done", function(lambda text: messages.put(("say", str(text))), lambda name, later: messages.put(("step", (name, later))))))
+                messages.put(("done", function(lambda text: messages.put(("say", str(text))), lambda *step: messages.put(("step", step)))))
             except self.backend.stopped:
                 messages.put(("stopped", None))
             except (self.backend.setup_error, OSError, RuntimeError) as error:

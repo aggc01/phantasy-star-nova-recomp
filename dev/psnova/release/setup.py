@@ -338,15 +338,15 @@ class Build:
 def verified_donor(candidates, ids, mode, report):
     """The first earlier build whose recorded files still verify and whose fingerprints match. Returns (id, what it can supply)
     or (None, None). Anything that does not verify (no record, a changed file) just means this build is made the long way.
-    Mode "setup" wants the same program; "update" and "installed" also take a build of the same game files with another
-    engine, for its decrypted game and firmware."""
+    A build of the same game files with another engine does too, for its decrypted game and firmware; what else can be kept
+    of it is found file by file while the game's code is made (earlier_builds)."""
     for name in candidates:
         record = G.read_provenance(DATA, name)
         if not record:
             continue
         reuse = {"native": record["ids"].get("native") == ids["native"], "text": record["ids"].get("text") == ids["text"],
                  "movies": record["ids"].get("movies") == ids["movies"]}
-        if not reuse["native"] and not (mode != "setup" and record["ids"].get("inputs") == ids["inputs"]):
+        if not reuse["native"] and record["ids"].get("inputs") != ids["inputs"]:
             continue
         library = DATA / "installs" / name / "library"
         outputs = record["outputs"]
@@ -359,6 +359,8 @@ def verified_donor(candidates, ids, mode, report):
             check_hashes(title / "patch0", PATCH_FILES)
             if reuse["native"]:
                 check_hashes(title / "recomp/fs/app0", LAYERED_FILES)
+            for file, expected in LAYERED_FILES.items():     # (the import puts these together from the update and the game)
+                check_hashes(title / ("patch0" if (title / "patch0" / file).is_file() else "app0"), {file: expected})
         except SetupError as error:
             problems.append(str(error).splitlines()[0])
         for group in ("text", "movies"):
@@ -372,7 +374,8 @@ def verified_donor(candidates, ids, mode, report):
 
 def skip_for_seed(level, reuse):
     """Which files of the earlier build's library are NOT copied into a new one. level "data" copies only the prepared game
-    (firmware, the decrypted base and update) and the English archives that can be kept; level "native" copies what runs."""
+    (firmware, the decrypted base and update) and the English archives that can be kept; level "native" copies what runs, and
+    the finished parts of the game's code, so that the next update finds them in the newest build too."""
     title = "decrypted/PCSG00351/"
     lang = title + "recomp/fs/lang/en/"
     data_prefixes = ("firmware/", "licenses/", title + "app0/", title + "patch0/")
@@ -390,7 +393,9 @@ def skip_for_seed(level, reuse):
         if not relative.startswith(recomp):
             return False
         sub = relative[len(recomp):]
-        if sub.startswith(("obj_win/", "obj/", "captures/", "nvidia-cache/", "shader_cache/")):
+        if sub.startswith("obj_win/"):
+            return sub != "obj_win/" and not (sub.count("/") == 1 and sub.endswith(".o"))
+        if sub.startswith(("obj/", "captures/", "nvidia-cache/", "shader_cache/")):
             return True
         if "/" not in sub.rstrip("/") and sub.endswith((".c", ".h", ".o", ".a", ".log")):
             return True
@@ -423,6 +428,40 @@ def seed_generation(b, library, install, report):
     report(f"Copied in {time.time() - started:.0f} s; reusing {', '.join(stages)}")
     atomic_text(install / "progress.json", json.dumps({"inputs": b.ids["full"], "stages": stages, "seeded": {
         "from": b.donor, "level": level, "reuse": b.seeded["reuse"]}}, indent=2) + "\n")
+
+
+def earlier_builds(b):
+    """The title folders of the other builds here, the one this build is copied from first. The pipeline takes the finished
+    files of the game's code from them that are the very ones the new engine would make (pipeline/made.py), and makes the rest."""
+    names = dict.fromkeys(name for name in (b.donor, *G.generations(DATA)) if name and name != b.generation)
+    return [DATA / "installs" / name / "library/decrypted" / TITLE for name in names]
+
+
+# About how many seconds the steps on the game's code take when an earlier build has all of it: files to look through, and the
+# program's own sources to build. A whole build's are the window's own (setup_ui.STEPS).
+KEPT_SECONDS = {"analyze": 5, "recompile": 3, "build": 75}
+PARTS_SECONDS = 310           # what compiling every part of the game's code adds to "build"
+
+
+def shorter_steps(b, command, logs):
+    """{step: seconds} for the progress bar: the steps on the game's code that this build is quicker with than a whole one,
+    because an earlier build has their files. {} when that cannot be told."""
+    builds = earlier_builds(b)
+    if not builds:
+        return {}
+    try:
+        command("made", [PYTHON, "-s", "-B", b.sourceset.roots["engine"] / "pipeline/vitarecomp.py", "made", TITLE, "look"],
+                extra_env={"ATIV_DUMP": str(builds[0].parents[1])})
+        found = json.loads((logs / "made.log").read_text(encoding="utf-8").splitlines()[-1])
+        seconds = {} if found["analyze"] else {"analyze": KEPT_SECONDS["analyze"]}
+        if not found["translate"]:
+            seconds["recompile"] = KEPT_SECONDS["recompile"]
+        seconds["build"] = KEPT_SECONDS["build"] + round(PARTS_SECONDS * found["compile"] / found["parts"])
+        return seconds
+    except Stopped:
+        raise
+    except (SetupError, OSError, ValueError, LookupError, TypeError, ZeroDivisionError):   # (an engine without the list, or a build it cannot read)
+        return {}
 
 
 # The stages whose results are made from a stage's own, so a damaged file is made again together with what came from it.
@@ -505,7 +544,7 @@ def run_build(b):
     os.environ["NOVA_SETUP_LOGS"] = str(logs)
     attempt.set(generation=generation, target_release=b.sourceset.release)
     engine_root = b.sourceset.roots["engine"]
-    env = stage_environment(library, engine_root)
+    env = {**stage_environment(library, engine_root), "RECOMP_EARLIER_BUILDS": "|".join(map(str, earlier_builds(b)))}
 
     def command(name, argv, cwd=None, extra_env=None):
         run_logged(logs / f"{name}.log", argv, {**env, **(extra_env or {})}, cwd or engine_root)
@@ -519,7 +558,9 @@ def run_build(b):
     journal = json_file(state)
     if journal and journal.get("inputs") != b.ids["full"]:
         raise SetupError(f"The install record is inconsistent. Use a fresh release folder.\n{install}")
-    progress = getattr(attempt, "progress", None) or (lambda step, later: None)
+    tell = getattr(attempt, "progress", None) or (lambda step, later, seconds: None)
+    seconds = shorter_steps(b, command, logs) if "build" not in (journal or {}).get("stages", []) else {}
+    progress = lambda step, later: tell(step, later, seconds)  # noqa: E731
 
     def to_come(done, after=None):
         """The steps after `after` that `done` does not hold: what the progress bar still has to cover."""
@@ -533,7 +574,7 @@ def run_build(b):
     completed = journal.setdefault("stages", [])
     journal["inputs"] = b.ids["full"]
     damaged = reopen_damaged_stages(b, library, completed, report)
-    # a build copied from an earlier one has no generated code: when its program must be built again, the code comes first
+    # a build that kept an earlier one's code has only its compiled parts: when its program must be built again, that step looks first whether they are whole
     code = recomp / "game_part99.c"
     program = [recomp / "game_host.exe", recomp / "SDL3.dll", recomp / ".built_version"]
     if "recompile" in completed and not code.is_file() and not ("build" in completed and all(p.is_file() and p.stat().st_size for p in program)):
@@ -630,16 +671,23 @@ def run_build(b):
 
     stage("import", "Preparing the patched game", import_game,
           [title / "version", recomp / "fs/app0" / BASE] + [recomp / "fs/app0" / name for name in LAYERED_FILES])
-    stage("analyze", "Analyzing the game and firmware modules", lambda: pipeline("analyze", "analyze", TITLE),
-          [title / "analysis/eboot.data.json"])
+
+    def analyze():
+        pipeline("analyze", "analyze", TITLE)
+        for line in (logs / "analyze.log").read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith(("Finished files", "The list of finished files")):
+                report(line)
+
+    stage("analyze", "Analyzing the game and firmware modules", analyze, [title / "analysis/eboot.data.json"])
 
     def recompile():
         pipeline("recompile", "recompile", TITLE)
         command("labels", [PYTHON, "-I", "-B", engine_root / "dev/psnova/check_labels.py", recomp, "game"])
+        if not code.is_file():       # (kept from an earlier build: then its compiled parts are here)
+            check_paths([recomp / "obj_win/game.o", recomp / "obj_win/game_part99.o"])
 
     image_files = [recomp / "game.img"] + [recomp / (Path(name).name.split(".")[0] + ".img") for name in FIRMWARE_MODULES]
-    recompile_outputs = image_files + [recomp / ".recompile_inputs"] + ([] if "recompile" in completed else [code])   # (one copied from an earlier build has no code)
-    stage("recompile", "Recompiling Vita code and checking generated labels", recompile, recompile_outputs)
+    stage("recompile", "Recompiling Vita code and checking generated labels", recompile, image_files + [recomp / ".recompile_inputs"])
     stage("build", "Building the Windows game executable", lambda: pipeline("build", "build", TITLE),
           program)
     game_data = recomp / "fs/app0"

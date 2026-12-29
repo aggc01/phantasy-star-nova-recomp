@@ -16,6 +16,9 @@ macOS with an install's toolchain (runtime/platform/macos/setup-toolchain.sh: SD
 ATIV_MAC_TOOLCHAIN, default <root>/toolchain when there is one): the libraries from there, Apple's clang and SDK from the Command
 Line Tools, libSDL3.0.dylib copied beside the binary; objects in obj_mt*/. Without one: Homebrew's, through pkg-config, as before.
 
+--part-inputs: builds nothing, prints one hash of what the generated code is compiled by and from besides itself.
+RECOMP_MADE=<packs/<title>/made.json>: compiled parts that are the ones it lists are kept, even with no C beside them.
+
 RECOMP_CPU=native (the default; a cross build is always generic) | generic | <a processor name>: what the code is compiled
 for; objects per processor in obj_<name>/ (obj_apple-m4, obj_win_znver5). RECOMP_CFLAGS: more code generation flags.
 """
@@ -37,6 +40,8 @@ RT = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(RT); REC
 SUBDIRS = ("core", "gfx", "audio", "media", "input", "net", "ui", "platform", "debug")   # the runtime's parts (docs/architecture.md)
 # every part's folder on the include path, so a source names another's header plainly ("hle.h"); the repository root for
 # third_party/<library>/...; the recompiler's folder for rt.h
+sys.path.insert(0, os.path.join(ROOT, "pipeline"))
+import made  # noqa: E402
 INCLUDES = [f for d in SUBDIRS for f in ("-I", os.path.join(RT, d))] + ["-I", RECOMPILER, "-I", ROOT]
 
 
@@ -97,7 +102,19 @@ def memory_gb():
     return 2
 
 
+def part_inputs(cc, flags, folders):
+    """one hash of what the generated code's parts are compiled by and from besides their C: rt.h, the forced include,
+    LibAtrac9, the compiler and its flags, with the folders' names left out. The same on every PC, unlike OBJ/.part_inputs"""
+    version = subprocess.run([cc, "--version"], capture_output=True, text=True).stdout.splitlines()[:2]   # (the version and the target; then its folder)
+    words = list(flags)
+    for path, name in folders: words = [w.replace(path, name) for w in words]
+    return made.text_digest([os.path.join(RECOMPILER, "rt.h"), os.path.join(RT, "platform", "win32_compat.h")] +
+                            sorted(glob.glob(os.path.join(ROOT, "third_party", "libatrac9", "*.[ch]"))), version + [w.replace(os.sep, "/") for w in words])
+
+
 def main(argv):
+    only_inputs = "--part-inputs" in argv
+    argv = [a for a in argv if a != "--part-inputs"]
     if len(argv) < 2: sys.stdout.write(__doc__); return 1
     BASE = os.path.abspath(argv[0]); OUT = os.path.abspath(argv[1])
     mods = argv[2:] or (ENV.get("RECOMP_MODULE_BASES") or "").split()
@@ -158,6 +175,10 @@ def main(argv):
     tag = "" if not CPUFLAGS else "_" + (resolved_cpu(CC, CPUFLAGS[0]) if cpu == "native" else cpu)
     if extra: tag += "_" + hashlib.sha1(" ".join(extra).encode()).hexdigest()[:8]
     OBJ = os.path.join(os.path.dirname(BASE), "obj" + ("_prof" if PROFILE else "") + ("_verify" if VERIFY else "") + ("_win" if WIN else "") + ("_lt" if LT else "") + ("_mt" if MT else "") + tag)
+    listing = WIN and not CPUFLAGS and not extra and not PROFILE and not VERIFY   # (the one kind of build a list of finished parts is for)
+    if only_inputs:
+        if listing: print(part_inputs(CC, FLAGS, ((WT, "<toolchain>"), (ROOT, "<root>"))))
+        return 0 if listing else 1
     os.makedirs(OBJ, exist_ok=True)
     # PROFILE=1: compile the guest code with its per-instruction hook (the host's profiler); objects in obj_prof/
     if PROFILE: FLAGS.append("-DRECOMP_TRACE")
@@ -198,9 +219,20 @@ def main(argv):
         old_stamp = stamp if ENV.get("RECOMP_PARTS_CURRENT") == "1" else ""
     inputs_changed = old_stamp != stamp
     headers = {BASE: BASE + ".h"}; headers.update({m: m + ".h" for m in mods})
+    # RECOMP_MADE: the parts already here that are the very ones a clean build gives, compared by content. They stay as they
+    # are, whatever their dates and with or without the C they came from (an update takes them from the earlier build).
+    listed, kept = made.load(os.path.dirname(ENV["RECOMP_MADE"])) if listing and ENV.get("RECOMP_MADE") else None, set()
+    if listed and listed.get("compile") == part_inputs(CC, FLAGS, ((WT, "<toolchain>"), (ROOT, "<root>"))):
+        parts = {os.path.join(OBJ, os.path.basename(n)): h for n, h in listed["files"].items() if n.startswith("recomp/obj_win/")}
+        kept = {o for o, h in parts.items() if made.same(o, h)}
+        here = {os.path.splitext(os.path.basename(s))[0] for s in srcs if os.path.isfile(s)}
+        gone = sorted(stem for stem in (os.path.splitext(os.path.basename(o))[0] for o in set(parts) - kept) if stem not in here)
+        if gone: die(f"build: no translated code for {len(gone)} part(s) ({', '.join(gone[:4])}): recompile first")
+        if kept: say(f"  {len(kept)} of {len(parts)} parts of the game's code are finished")
     work = []
     for s in srcs:
         o = os.path.join(OBJ, os.path.splitext(os.path.basename(s))[0] + ".o")
+        if o in kept: continue
         hdr = next((headers[b] for b in headers if os.path.basename(s).startswith(os.path.basename(b) + "_part") or s == b + ".c"), None)
         if inputs_changed or not os.path.isfile(o) or newer(s, o) or (hdr and os.path.isfile(hdr) and newer(hdr, o)):
             work.append(([CC, "-c"] + FLAGS + [s, "-o", o], s, o, CC, False))
