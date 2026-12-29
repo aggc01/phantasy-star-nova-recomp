@@ -3,12 +3,12 @@
   "channel": "stable",
   "components": {
     "engine": {
-      "content_sha256": "18a8335da7cb9366d7bda0c2978389902ab01facf175f3caaad456b30733a272",
+      "content_sha256": "d879d0cd1cf4d8ae74432b80eaa14511dba486d25968ed43f98bc8b58226c671",
       "files": 325,
-      "payload": "engine-18a8335da7cb9366.zip",
+      "payload": "engine-d879d0cd1cf4d8ae.zip",
       "rebuild": "full",
-      "sha256": "e9d793527f591b26dae6be88608cdd353fba217cd437995540f7c3decfb79446",
-      "size": 3683573
+      "sha256": "915560532b3d80c47202221a402a0f3364fe33468679d8a14185ba1aad92b522",
+      "size": 3686646
     },
     "movies": {
       "content_sha256": "676a6b9348dc86b6880f8889fb6b95aa6ff0c1b5af12f3d375ce894ff70ce45c",
@@ -29,13 +29,13 @@
   },
   "min_updater": 1,
   "news": {
-    "payload": "news-f2d0ff151361f087.zip",
-    "sha256": "f2d0ff151361f0879bcd44ecd590eaa67503d7fbc6a88f467bdef5c5570b2015",
-    "size": 110897
+    "payload": "news-c375d10a18e88241.zip",
+    "sha256": "c375d10a18e8824177d6f9786bd5d730d7be0e2a3d762c0c28718ff63eff835f",
+    "size": 233740
   },
-  "notes": "0.3.7 Beta: on ultra-wide screens, the markers over places, enemies and targets no longer slide away when you turn the camera. With the PC keys, Quick Weapon Switch from the back palette (Q and E) uses the right attack, and the mouse keeps the camera when your character sits down.",
-  "published": "2026-12-28T12:18:45Z",
-  "release": 10,
+  "notes": "0.3.8 Beta: in co-op, a third player no longer drops out when two of you can't reach each other, and F10 no longer takes you out of your party (all of you need this version). On AMD cards with a 4K screen, Fullscreen opens the same way as Borderless, so it should no longer freeze.",
+  "published": "2026-12-29T03:55:25Z",
+  "release": 11,
   "schema": 1,
-  "version": "0.3.7-beta"
+  "version": "0.3.8-beta"
 }
