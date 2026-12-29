@@ -1,6 +1,44 @@
-# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.3.7 Beta
+# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.3.8 Beta
 
 These notes are for whoever builds and shares the release. They are not for players. The player-facing instructions are in [README.md](README.md). Delete this file from the download if you do not want to share it.
+
+## 0.3.8 Beta (29 December 2026)
+
+Feed release 11, version `0.3.8-beta`, built from 0e45eed. Built and tested on 2026-12-29; not published yet.
+
+### What changed since 0.3.7 Beta
+
+**The engine, and one file of Setup.** The English text and the movies are those of 0.3.7, and so is the generated C: no hook changed. As with every engine update, Setup does the full build again from the prepared game, about half an hour. `setup_reports.py` is part of Setup, which the automatic update does not replace, so the new report comes only with the ZIP.
+
+- **One copy between two others** (issue 36; 7f3d2e9, 9e4aded; `runtime\net\online\overlay.c`, `T_PEERS`, `T_RELAY`): a game needs every two of its players linked, and with three, one of them was dropped after ten seconds when the guests could not reach each other. Each copy now tells those linked to it about the others and passes sealed packets on between two of them, 128 KB a second for one copy and 512 KB for all. A 0.3.7 copy can be reached through such a copy but passes nothing on. `RECOMP_ONLINE_NO_PORTS=<port>` keeps copies on one PC apart, `RECOMP_ONLINE_NO_MIDDLE=1` is 0.3.7's way.
+- **F10 and the pauses in co-op** (issue 36; c07833e; `runtime\ui\overlay.cpp`, `packs\PCSG00351`): the menu, a window in the background and the wheel stopped the whole game, so the others lost the player. While a party is linked nothing stops it; the menu says ONLINE, NOT PAUSED. The Saves page is closed until the party is left, as the game may write its save.
+- **Fullscreen on AMD cards** (issue 32; 699f19a; `apply_mode` in `runtime\ui\window.c`): SDL's exclusive way, which froze an RX 580 at 4K, is not used with AMD and Vulkan; Fullscreen is the window Borderless uses there. Other cards keep it. `RECOMP_BORDERLESS_OVERSCAN=0|1` turns the AMD way off or on for any card. Not tried on an AMD card.
+- **F10, Game** (issue 32; 699f19a): the Open a port row follows the switch, not the session, and a line says when a change waits for the next start.
+- **The support report** (issue 36; 484b110; `setup_reports.py`): internet addresses become `<address-N>`, and `game\online.txt` holds both logs' lines about playing together.
+
+### How it was built (29 December 2026)
+
+- From 0e45eed and the 0.3.7 release folder: 415 text files come from the commit (only `release.json` differs, with this release's number), 13 of them changed. `engine\python`, `engine\toolchain`, FFmpeg and both launchers are the 0.3.7 files, compared by SHA-256 (9275 files).
+- `release.json` release 11, version `0.3.8-beta`; `version.txt` `0.3.8-beta`; `source_version.txt` `0e45eed 2026-12-29`. Folder: 9697 files, 807 MB.
+- ZIP `Phantasy-Star-Nova-Recomp-0.3.8-beta-windows.zip`: 9696 files, 262,794,564 bytes, SHA-256 `51fbba2bb31e13e2140bc2be5a69a88af57a2c07aa9f9767fd788b81722666c2`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
+
+### Feed release 11 (signed, not published yet)
+
+Verified with the main public key: `engine-d879d0cd1cf4d8ae.zip` (3,686,646 bytes) and `news-c375d10a18e88241.zip` (233,740 bytes) are new; `text-86613ab925e2359d.zip` and `movies-676a6b9348dc86b6.zip` are release 10's.
+
+### Tests (29 December 2026)
+
+Each install was played on its own files, with the last picture of every run looked at. The text archive of all three installs is the development one byte for byte.
+
+- **Automatic update from 0.3.7, passed.** A local signed feed and a fresh 0.3.7 install: exit 0 after 19.5 min, player files unchanged, 28 of 28 add-ons in English, rollback offered. base-walk 60.0 to 60.02 fps, mission-field 59.49 and 59.53.
+- **The ZIP extracted over a 0.3.7 install with its game files gone, passed, with a power cut in the middle.** The power went while the game was being compiled, about 12 min in. Setup, started again in the folder as it was left, went on from there: exit 0 after another 7.5 min, player files unchanged, 28 of 28 add-ons in English. base-walk 57.69, 60.0 and 60.02, mission-field 58.28 and 59.99: both drops fall on seconds in which other programs on the PC took 440 to 830 % of the processor.
+- **Clean install, passed.** From the exact ZIP into a folder with `é`: exit 0 after 32.8 min, 8.8 GB memory peak, 28 of 28 add-ons in English, and all 116 add-on opens came from the English files. base-walk 60.0 to 60.04 fps, mission-field 59.99 and 60.01; the preset auto-pick held 60.0 in both parts.
+- **Three players on the clean install, passed.** Three copies on one PC without the internet, the two guests unable to reach each other: both are linked through the leader's copy, which passed their packets on, and all three stand in the same quest. The leader's F10 was opened twice in the party and nobody was dropped. 59.18 to 59.31 fps over the whole run.
+- **Co-op between 0.3.7 and 0.3.8, passed both ways** with two players, each version once as host.
+- **Fullscreen the AMD way, on all three installs**, forced on for this NVIDIA card: the first picture is there after 19 to 21 ms at the start and 1 to 41 ms after a change between Borderless and Fullscreen.
+- **On all three installs:** at 32:9 no label over a place or a person changed its anchor while the camera turned; the save from issue 19 loads; the item palette's buttons light their own cells; the hair and stick routes run at 240 fps. The PC keys' route holds 60.01 on the last two; on the first the PC's disk stood still for seconds (single reads of 32 KB took 1 to 2.5 s) and it came to 56.5.
+- Setup's own eleven tests and `overlay_mesh_test.py` (with 0.3.7's code beside it) pass.
+- Not tested: a real AMD card, three players over the internet, installing from the live feed, Windows 10, Intel cards, a physical controller, pressing Roll back from 0.3.8.
 
 ## 0.3.7 Beta (28 December 2026)
 
