@@ -1,6 +1,6 @@
 # Phantasy Star Nova Recomp
 
-![Phantasy Star Nova Recomp 0.3.7 Beta](docs/media/0.3.7/00-banner.jpg)
+![Phantasy Star Nova Recomp 0.3.8 Beta](docs/media/0.3.8/00-banner.jpg)
 
 *Phantasy Star Nova* (PS Vita, Japan, 2014) as a native Windows game, with an English translation.
 
@@ -19,8 +19,14 @@ bring your own copy of the game; nothing from the game is in this repository.
 
 ## Status
 
-**0.3.7 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
+**0.3.8 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
 [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
+
+New in 0.3.8 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.3.8)):
+
+- Fixed in co-op: a third player no longer drops out when two of you can't reach each other, and F10 no longer takes you out of
+  your party.
+- Fixed on AMD cards with a 4K screen: Fullscreen opens the same way as Borderless, so it should no longer freeze.
 
 New in 0.3.7 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.3.7)):
 

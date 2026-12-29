@@ -3,6 +3,13 @@
 What is done, what comes next, and what is only an idea. Each item keeps its ID, so a report or a release note can
 name it. Ideas and bug reports are welcome in the [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
 
+## New in 0.3.8 Beta
+
+- **Co-op** with three or four players: it's enough that everyone reaches one of you, whose PC passes the rest on. The game runs on
+  behind F10 while you play together ([multiplayer.md](multiplayer.md)).
+- Fullscreen on AMD cards opens the way Borderless does.
+- The support report has a page about playing together, and internet addresses are taken out of it.
+
 ## New in 0.3.7 Beta
 
 - **E1.** On 21:9, 32:9 and 4:3 screens the markers over places, enemies and targets stay on them as the camera turns
@@ -13,8 +20,8 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 
 ## New in 0.3.6 Beta
 
-- A loading screen that never ended on PCs with four processor threads: the cause is found and fixed. Waiting for the players
-  who had it to confirm it.
+- A loading screen that never ended on PCs with four processor threads: the cause is found and fixed. Two players who
+  had it say it's gone.
 - **Co-op** over the internet: a forwarded port is used, a party code can be changed while you play, and F10 → Game says what
   stands in the way. New there: Open a port and Friend's address ([multiplayer.md](multiplayer.md)).
 - F10 with a controller: every row can be reached.
@@ -74,7 +81,7 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 - **A2.** An outside frame limiter (the NVIDIA App, RivaTuner) could make the game crawl. A fix is in, waiting for a
   player with one to confirm it. The F10 frame rate is still the better way.
 - **A4.** Stretched triangles on AMD cards: a fix is in since Beta 2, waiting for an AMD player to confirm it.
-- Fullscreen on AMD cards with a 4K screen could freeze the game. In the next version it opens the way Borderless does there, which
+- Fullscreen on AMD cards with a 4K screen could freeze the game. Since 0.3.8 Beta it opens the way Borderless does there, which
   an AMD player says works; waiting for them to try Fullscreen itself.
 - Co-op between two networks that both hide their players (most mobile internet, some providers) needs a VPN
   ([multiplayer.md](multiplayer.md#if-you-dont-find-each-other)).

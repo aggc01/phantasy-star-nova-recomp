@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "version": "0.3.8 Beta",
+  "date": "2026-12-29",
+  "items": [
+    {
+      "title": "Co-op with three or four players",
+      "picture": "01-party.jpg",
+      "crop": [40, 178, 1560, 824],
+      "text": "With three players, one of you could drop out after a few seconds: every two of you had to reach each other. Now it's enough that everyone reaches one of you, and that player's PC passes the rest on. With a VPN, everyone types the leader's address. All of you need 0.3.8 Beta."
+    },
+    {
+      "title": "F10 keeps you in your party",
+      "picture": "02-menu.jpg",
+      "crop": [40, 178, 1560, 824],
+      "text": "Opening F10 stopped your game, and the others lost you. In co-op the game now runs on behind the menu, so mind the enemies while you change a setting. The Saves page waits until you have left the party."
+    },
+    {
+      "title": "Fullscreen on AMD cards",
+      "text": "On an AMD card with a 4K screen, Fullscreen could freeze the game. It now opens the same way as Borderless, which works there. Please tell us if it works on yours."
+    }
+  ],
+  "fixes": [
+    "F10, Game: Open a port no longer disappears when you turn Play online back on, and the menu says when a change needs a restart.",
+    "The support report has a page about playing together, and internet addresses are taken out. This one comes with the new ZIP, not with the automatic update."
+  ]
+}
