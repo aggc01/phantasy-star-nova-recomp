@@ -1267,6 +1267,14 @@ def update_news():
     return news or setup_news.from_text(manifest["version"], manifest["published"], "\n".join(notes) if isinstance(notes, list) else notes)
 
 
+def update_space(plan, record, generation):
+    """How many bytes an update still needs free: its download, a build as large as the installed one, and some room. What it
+    made before it was stopped in the middle is there already: run_build goes on with it."""
+    begun = DATA / "installs" / generation
+    there = G.tree_bytes(begun / "library") if (begun / "progress.json").is_file() else 0
+    return plan["download_bytes"] + max(record.get("library_bytes", 7_000_000_000) - there, 0) + UPDATE_HEADROOM
+
+
 def prepare_update(args, report, attempt):
     config = U.load_config(ROOT)
     if not config.enabled:
@@ -1307,7 +1315,7 @@ def prepare_update(args, report, attempt):
     if wanted["text"] != record["ids"]["text"] or wanted["movies"] != record["ids"]["movies"]:
         check_font(font)               # names the font to choose again; the installed game is untouched
         check_paths([FALLBACK_FONT, FFMPEG])
-    need = plan["download_bytes"] + record.get("library_bytes", 7_000_000_000) + UPDATE_HEADROOM
+    need = update_space(plan, record, wanted["full"][:24])
     if free_bytes(DATA) < need:
         raise SetupError(f"Not enough free space for this update: it needs about {need / 1e9:.1f} GB on the release drive and "
                          f"{free_bytes(DATA) / 1e9:.1f} GB is free. Nothing was downloaded and the installed game is untouched.")

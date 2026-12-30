@@ -15,8 +15,6 @@ import os
 import shutil
 import subprocess
 import sys
-import threading
-import time
 import types
 from pathlib import Path
 
@@ -252,6 +250,15 @@ for answer in ({"analyze": False}, {"analyze": False, "translate": False, "compi
     check(found == {}, f"    an answer it does not understand: the usual times ({answer})")
 keeps.clear()
 
+# the room an update asks for
+plan, record = {"download_bytes": 10}, {"library_bytes": 1000}
+check(S.update_space(plan, record, "none") == 1010 + S.UPDATE_HEADROOM, "an update asks for room for its download and a whole build")
+half = S.DATA / "installs/half"
+put(half / "library/file", b"x" * 400)
+check(S.update_space(plan, record, "half") == 1010 + S.UPDATE_HEADROOM, "    also when only a copy was begun, which starts again")
+put(half / "progress.json", b"{}")
+check(S.update_space(plan, record, "half") == 610 + S.UPDATE_HEADROOM, "    stopped in the middle: only for what is still missing")
+
 # Build and install when the game files and the firmware are not there any more: the whole of setup.install, with stand-ins
 # for the packages and the tools
 shutil.rmtree(S.DATA)
@@ -384,8 +391,17 @@ check(S.update_status()["needs_files"], "    and the window says they are needed
 put_files()
 release("e7")
 FakeTool.stuck = "recompile"
-threading.Timer(0.3, S.stop).start()
-FakeTool.wait, waited = (lambda self, timeout=None, _wait=FakeTool.wait: (time.sleep(0.02), _wait(self, timeout))[1]), FakeTool.wait
+waited = FakeTool.wait
+
+
+def stop_while_it_runs(self, timeout=None):
+    """Stop is pressed once the tool that never ends is running (not after a fixed time: a busy PC is slower to get there)."""
+    if self.returncode is None:
+        S.stop()
+    return waited(self, timeout)
+
+
+FakeTool.wait = stop_while_it_runs
 was = G.read_generation(S.DATA / "current.txt")
 try:
     setup(**mine)
