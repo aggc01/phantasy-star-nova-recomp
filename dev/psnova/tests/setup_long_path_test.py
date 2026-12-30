@@ -58,8 +58,10 @@ files = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z"], capture_outpu
 engine = [f for f in files if f.split("/")[0] in ("decrypt", "dev", "packs", "pipeline", "recompiler", "runtime", "third_party")]
 component = "NovaData/Updates/components/engine/" + 16 * "0" + ".tmp/"
 library = "NovaData/installs/" + 24 * "0" + "/library/"
-addon = library + "decrypted/PCSG00351/recomp/fs/lang/en/addcont0/DITM000000000027/DITM000000000027.cpk.tmp"
-longest = max([component + f for f in engine] + [addon] + [library + "firmware/.new.1234567/" + f for f in S.FIRMWARE_MODULES], key=len)
+english = library + "decrypted/PCSG00351/recomp/fs/lang/en/"
+written = [english + "addcont0/DITM000000000027/DITM000000000027.cpk.tmp", english + "movie-cpk-12345678/" + S.MOVIE, english + "text-build-12345678/" + S.PATCH,
+           "NovaData/scratch-addon-text/DITM000000000027/dlc-build-12345678/DITM000000000027.cpk.tmp"]     # (with the temporary folders the English is made in)
+longest = max([component + f for f in engine] + written + [library + "firmware/.new.1234567/" + f for f in S.FIRMWARE_MODULES], key=len)
 check(len(engine) > 300 and len(longest) <= S.LONGEST_NAME, f"the longest name below the release folder fits: {len(longest)} of {S.LONGEST_NAME} characters ({longest.rpartition('/')[2]})")
 downloads = "C:\\Users\\" + 20 * "x" + "\\Downloads\\Phantasy-Star-Nova-Recomp-0.3.8-beta-windows\\Phantasy Star Nova Recomp"
 check(len(downloads) <= S.LONGEST_FOLDER, f"Windows' Extract All in Downloads is accepted for the longest user name ({len(downloads)} of {S.LONGEST_FOLDER})")

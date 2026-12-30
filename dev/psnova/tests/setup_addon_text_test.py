@@ -32,6 +32,7 @@ import setup_generations as G  # noqa: E402
 shutil.rmtree(work, ignore_errors=True)
 work.mkdir(parents=True)
 SU.PYTHON = Path(sys.executable)
+SU.DATA = work / "NovaData"
 fails = 0
 
 
@@ -128,7 +129,7 @@ check(count == 3 and runs() == 1 and all(text_of(n) == b"EN CPK " + n.encode() f
       f"every add-on gets its English archive in lang/en/addcont0 ({count})")
 check(any("Building English text for the add-ons (3)" in s for s in said) and any("Add-ons with English text: 3 of 3" in s for s in said),
       "the log says what it builds and how many add-ons have English")
-check(args[:4] == [str(fs / "app0" / SU.BASE), str(fs / "app0" / SU.PATCH), str(fs / "addcont0"), str(english / ".addcont0.new")]
+check(args[:4] == [str(fs / "app0" / SU.BASE), str(fs / "app0" / SU.PATCH), str(fs / "addcont0"), str(SU.DATA / "scratch-addon-text")]
       and args[4:6] == ["--font", str(font)] and args[-1] == "isolated 1",
       "it runs text/build_dlc.py in isolated mode with the game's archives, the add-ons and the font")
 check(sorted(p.name for p in english.iterdir()) == ["addcont0"] and (english / "addcont0" / SU.ADDON_TEXT_MARK).is_file(),
@@ -169,11 +170,11 @@ count, said = build(("inputs", "text 2", "font 2", "fallback"))
 check(count == 0 and any("could not be built, so they show in Japanese" in s and "stand-in failure" in s for s in said),
       "a failed build: the log says so, with the builder's own message, and setup goes on")
 check({p.relative_to(english).as_posix(): p.read_bytes() for p in english.rglob("*")
-       if p.is_file() and ".addcont0.new" not in p.parts} == before and text_of("DQST000000000003") is None,
+       if p.is_file()} == before and text_of("DQST000000000003") is None,
       "the English built before stays as it was")
 (STATE / "fail.txt").unlink()
 count, said = build(("inputs", "text 2", "font 2", "fallback"))
-check(count == 4 and text_of("DQST000000000003") is not None and not (english / ".addcont0.new").exists(),
+check(count == 4 and text_of("DQST000000000003") is not None and not (SU.DATA / "scratch-addon-text").exists(),
       "the next Setup builds it, and nothing of the failed build is left")
 (text_root / "text" / "build_dlc.py").rename(text_root / "text" / "build_dlc.off")
 addon("DQST000000000004")

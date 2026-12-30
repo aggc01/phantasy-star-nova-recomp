@@ -935,6 +935,7 @@ def english_addons(fs, text_root, basis, font, command, report):
     if not archives:
         return 0
     target = fs / "lang" / "en" / "addcont0"
+    new = DATA / "scratch-addon-text"   # (built aside, so an add-on that is gone leaves no English copy behind; up here because build_dlc.py's own names are long)
     try:
         key = sha_text("addons-v1", *basis, *(f"{p.parent.name} {digest_or_none(p)}" for p in archives))
         mark = json_file(target / ADDON_TEXT_MARK)
@@ -947,7 +948,6 @@ def english_addons(fs, text_root, basis, font, command, report):
         script = Path(text_root) / "text" / "build_dlc.py"   # (in the text component: a text update brings it along)
         check_paths([script, font])
         report(f"Building English text for the add-ons ({len(archives)})")
-        new = target.with_name(".addcont0.new")   # (built aside, so an add-on that is gone leaves no English copy behind)
         if new.exists():
             G.remove_tree(new)
         command("english-addons", [PYTHON, "-I", "-B", "-u", script, fs / "app0" / BASE, fs / "app0" / PATCH, addons, new,
@@ -962,6 +962,7 @@ def english_addons(fs, text_root, basis, font, command, report):
     except (SetupError, OSError) as error:
         report(f"The English text for the add-ons could not be built, so they show in Japanese. Run Setup again to retry.\n"
                f"{error}")
+        shutil.rmtree(new, ignore_errors=True)
         return 0
     report(f"Add-ons with English text: {len(sizes)} of {len(archives)}")
     report_skipped(skipped, report)
