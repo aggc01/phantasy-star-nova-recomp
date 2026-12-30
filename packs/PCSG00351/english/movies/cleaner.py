@@ -268,7 +268,6 @@ class Filler:
         self.DS = np.empty((n, (hc + 3) // 4, W // 4, 3), dtype=np.int16)
         for k, crop in enumerate(C):
             self.DS[k] = cv2.resize(crop, (W // 4, (hc + 3) // 4), interpolation=cv2.INTER_AREA)
-        self.stats = dict(frames=0, px=0, px_temporal=0, px_telea=0)
 
     def umask(self, k, key='dil'):
         """union of the dilated masks of the lines covering frame k; in a line's core frames also that frame's own
@@ -278,15 +277,16 @@ class Filler:
         m = self.A['lines'][cv[0]][key].copy() if cv else np.zeros(self.shape, bool)
         for i in cv[1:]: m |= self.A['lines'][i][key]
         if key == 'dil' and self.incore[k]:
-            if k not in self._pf:
+            own = self._pf.get(k)     # (several threads fill frames at once: the store can be emptied by another one)
+            if own is None:
                 full = np.zeros(m.shape, np.uint8)
                 K = self.A['K30'][k].copy()
                 for i in cv: K &= ~self.A['lines'][i]['bg']
                 full[self.off:self.off + K.shape[0]] = K.astype(np.uint8) * 255
                 full = cv2.dilate(full, self.grow); full[:self.c0] = 0; full[self.c1:] = 0
                 if len(self._pf) > 400: self._pf.clear()
-                self._pf[k] = full > 0
-            m |= self._pf[k]
+                own = self._pf[k] = full > 0
+            m |= own
         return m
 
     def textlike(self, j):
@@ -324,8 +324,6 @@ class Filler:
         chosen = [j for d, dist, j in scored[:MAXC]]
         out = crop.copy()
         hole = U.copy()
-        npx = int(U.sum())
-        self.stats['frames'] += 1; self.stats['px'] += npx
         if chosen:
             ncomp, lab = cv2.connectedComponents(U.astype(np.uint8), connectivity=8)
             ringall = cv2.dilate(U.astype(np.uint8), KRING) > 0
@@ -356,7 +354,6 @@ class Filler:
                 out[Rv] = np.clip(bg[Rv] + offs, 0, 255).astype(np.uint8)
                 hole[Rv] = False
         nh = int(hole.sum())
-        self.stats['px_telea'] += nh; self.stats['px_temporal'] += npx - nh
         if nh:
             out = cv2.inpaint(out, hole.astype(np.uint8) * 255, 3, cv2.INPAINT_TELEA)
         return out

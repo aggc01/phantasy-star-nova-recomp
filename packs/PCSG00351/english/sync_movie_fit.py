@@ -1,9 +1,10 @@
-"""Keep the movie builder's copy of the font sizing in step with the text builder's.
+"""Keep the movie builder's copies of the text builder's files in step with them.
 
 build_movies.py sizes the subtitles with font_fit.py, which lives in text/. An update ships the movies alone (build_movies.py
 and movies/, unpacked under NovaData\\Updates with no text/ beside it), and the first such update failed with
 "No module named 'font_fit'" (2026-12-07). So movies/ carries its own copy: font_fit.py and font-metrics.json as they are,
 and font-sample.json, the menu lines font_fit.py measures (taken from text/messages.json, which is too big to copy).
+helpers.py (several processes) is another.
 
   python sync_movie_fit.py           write the copies
   python sync_movie_fit.py --check   exit 1 if a copy is missing or out of date (publish_update_feed.py runs this)
@@ -22,6 +23,7 @@ def wanted():
     import font_fit
     sample = json.dumps(list(font_fit.sample_lines()), ensure_ascii=False, indent=0) + '\n'
     return {'font_fit.py': (TEXT / 'font_fit.py').read_bytes(),
+            'helpers.py': (TEXT / 'helpers.py').read_bytes(),
             'font-metrics.json': (TEXT / 'font-metrics.json').read_bytes(),
             'font-sample.json': sample.encode('utf-8')}
 

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,6 +17,7 @@ sys.path.insert(0, str(RECIPES))
 import apply_spec
 import cpk_build
 import font_fit
+import helpers
 import rmdwrite
 from center_dialogue_names import patch as center_dialogue_names
 from cpk import Cpk, read_entry
@@ -63,15 +65,18 @@ def original_font_data(archives):
     return recipe('codes'), pictures, charset
 
 
-def build_messages(archives, font, fallback_font, stats=None):
+def message_encoder(archives, font, fallback_font):
     codes, pictures, charset = original_font_data(archives)
     # the font's own size: Glenth Regular at 18 px is what the layout was made with (font_fit.py); menu-type messages are
     # also kept no wider than Glenth's lines (reference-widths.json, encode_text.py _fit_reference)
     settings = dict(recipe('font-metrics'), size=font_fit.text_size(font), reference=recipe('reference-widths')['widths'])
-    print(f'English text: {font.name} at {settings["size"]} px', flush=True)
-    encoder = Encoder(str(font), str(fallback_font), settings, codes, pictures, charset)
-    messages = recipe('messages')
+    return Encoder(str(font), str(fallback_font), settings, codes, pictures, charset)
+
+
+def encode_messages(archives, encoder, messages):
+    """({file: data}, {message: (context, size)} of those drawn smaller to fit)"""
     replacements = {}
+    encoder.shrunk.clear()
     base, patch = (archives[key] for key in ('base', 'patch'))
     for message_id, (text, context) in messages.items():
         name = f'msg_{message_id}.rmd'
@@ -80,16 +85,32 @@ def build_messages(archives, font, fallback_font, stats=None):
             replacements[name] = encoder.encode(int(message_id), text, template=template, context=context)
         except ValueError as exc:
             raise ValueError(f'English text encoding failed for {name}: {exc}') from exc
+    return replacements, dict(encoder.shrunk)
+
+
+def build_messages(archives, font, fallback_font, stats=None, pool=None):
+    size, messages, replacements, drawn_smaller = font_fit.text_size(font), recipe('messages'), {}, {}
+    print(f'English text: {font.name} at {size} px', flush=True)
+    ids, some = list(messages), 250
+    pieces = ({i: messages[i] for i in ids[k:k + some]} for k in range(0, len(ids), some))
+    if pool:
+        results = pool.map(helper_messages, pieces)
+    else:
+        encoder = message_encoder(archives, font, fallback_font)
+        results = (encode_messages(archives, encoder, piece) for piece in pieces)
+    for done, smaller in results:
+        replacements.update(done)
+        drawn_smaller.update(smaller)
         if len(replacements) % 2000 == 0:
             print(f'Encoded {len(replacements):,} of {len(messages):,} English messages', flush=True)
     shrunk = {}
-    for _, (context, _size) in encoder.shrunk.items():
+    for context, _size in drawn_smaller.values():
         shrunk[context] = shrunk.get(context, 0) + 1
     print(f'Encoded {len(replacements):,} English messages'
           + (f'; drawn smaller to fit: {", ".join(f"{n:,} {c}" for c, n in sorted(shrunk.items()))}' if shrunk else ''),
           flush=True)
     if stats is not None:
-        stats.update(size=settings['size'], shrunk=dict(encoder.shrunk), messages=messages)
+        stats.update(size=size, shrunk=drawn_smaller, messages=messages)
     return replacements
 
 
@@ -135,25 +156,66 @@ def scale_label(label, font, factor):
     label['size_en' if 'size_en' in label else 'size'] = size
 
 
-def build_textures(archives, font, allow_missing=False, log=print):
-    specs = recipe('textures')
+def draw_texture(archives, name, spec, font, log):
     factor = font_fit.scale(font)   # the labels' fixed sizes were chosen for Glenth (1: unchanged)
     if factor != 1:
-        for spec in specs.values():
-            for label in spec.get('labels', []):
-                scale_label(label, font, factor)
-    replacements = {}
-    for name, spec in specs.items():
+        for label in spec.get('labels', []):
+            scale_label(label, font, factor)
+    raw = archives[spec['archive']].read(name)
+    if hashlib.sha256(raw).hexdigest() != spec['sha256']:
+        raise ValueError(f'{name} differs from the original {spec["archive"]} archive used by this English patch')
+    return apply_spec.apply(spec, raw, str(font), log=log)
+
+
+def build_textures(archives, font, allow_missing=False, log=print, pool=None):
+    specs = {}
+    for name, spec in recipe('textures').items():
         if allow_missing and not archives[spec['archive']].has(name):
             print(f'{name} is missing from this copy (a fan translation dropped it): its English lettering is skipped',
                   flush=True)
             continue
-        raw = archives[spec['archive']].read(name)
-        if hashlib.sha256(raw).hexdigest() != spec['sha256']:
-            raise ValueError(f'{name} differs from the original {spec["archive"]} archive used by this English patch')
-        replacements[name] = apply_spec.apply(spec, raw, str(font), log=log)
+        specs[name] = spec
+    replacements = {}
+    if pool:
+        for name, (data, said) in zip(specs, pool.map(helper_texture, specs, specs.values())):
+            replacements[name] = data
+            for line in said:
+                log(line)
+    else:
+        for name, spec in specs.items():
+            replacements[name] = draw_texture(archives, name, spec, font, log)
     print(f'Redrew {len(replacements)} English UI textures', flush=True)
     return replacements
+
+
+# ---- several processes: no message and no picture depends on another one. Each helper opens the archives itself
+
+HELPER = {}
+
+
+def open_archives(base, patch, stack):
+    archives = {}
+    for region, path in (('base', base), ('patch', patch)):
+        archive = Cpk(path)
+        stack.callback(archive.close)
+        archives[region] = Archive(archive)
+    return archives
+
+
+def helper_start(base, patch, font, fallback_font):
+    helpers.start()
+    HELPER.update(archives=open_archives(base, patch, ExitStack()), font=font, fallback=fallback_font)
+
+
+def helper_messages(messages):
+    if 'encoder' not in HELPER:
+        HELPER['encoder'] = message_encoder(HELPER['archives'], HELPER['font'], HELPER['fallback'])
+    return encode_messages(HELPER['archives'], HELPER['encoder'], messages)
+
+
+def helper_texture(name, spec):
+    said = []
+    return draw_texture(HELPER['archives'], name, spec, HELPER['font'], said.append), said
 
 
 def build(base, patch, output, font, allow_missing=False):
@@ -167,14 +229,25 @@ def build(base, patch, output, font, allow_missing=False):
         raise ValueError('The English overlay destination would replace an original game archive')
 
     with ExitStack() as stack:
-        archives = {}
-        for region, path in (('base', base), ('patch', patch)):
-            archive = Cpk(path)
-            stack.callback(archive.close)
-            archives[region] = Archive(archive)
-        replacements = build_messages(archives, font, fallback_font)
-        replacements.update(build_name_tables(archives['patch']))
-        replacements.update(build_textures(archives, font, allow_missing))
+        archives = open_archives(base, patch, stack)
+
+        def make(pool=None):
+            made = build_messages(archives, font, fallback_font, pool=pool)
+            made.update(build_name_tables(archives['patch']))
+            made.update(build_textures(archives, font, allow_missing, pool=pool))
+            return made
+
+        jobs = helpers.count(0.7)
+        if jobs > 1:
+            print(f'{jobs} processes', flush=True)
+            try:
+                with ProcessPoolExecutor(jobs, initializer=helper_start, initargs=(base, patch, font, fallback_font)) as pool:
+                    replacements = make(pool)
+            except helpers.LOST as error:
+                print(f'The processes that helped are gone ({error!r}); going on with one', flush=True)
+                replacements = make()
+        else:
+            replacements = make()
         replacements['ui_field.crbpj'] = center_dialogue_names(archives['patch'].read('ui_field.crbpj'))
 
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -2,6 +2,7 @@
 story movies and English subtitles drawn in their place."""
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import os
@@ -22,6 +23,7 @@ sys.path[:0] = [str(RECIPES), str(HERE / 'text')] + ([str(HERE.parents[2] / 'pip
 
 import cleaner
 import cpk
+import helpers   # (movies/'s own copy, as font_fit)
 import repack
 import subtitles
 
@@ -115,6 +117,29 @@ def movie_size(path):
         cap.release()
 
 
+class Cleaned:
+    """filler.fill for one frame after another, the coming frames' made ahead by a few threads: it takes longer than reading and
+    encoding them, and most of it is work OpenCV and NumPy do beside each other"""
+
+    def __init__(self, filler, frames, threads=2):
+        self.filler, self.frames, self.ahead, self.made = filler, frames, 4 * threads, {}
+        self.pool = ThreadPoolExecutor(threads)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_error):
+        self.pool.shutdown(cancel_futures=True)
+
+    def apply(self, index, frame):
+        for k in range(index, min(self.frames, index + self.ahead)):
+            if k not in self.made:
+                self.made[k] = self.pool.submit(self.filler.fill, k)
+        band = self.made.pop(index).result() if index in self.made else None
+        if band is not None:
+            frame[self.filler.m0:self.filler.m1] = band
+
+
 def build_story(ffmpeg, font, source, output, recipe):
     top, bottom = recipe['top'], recipe['bottom']
     signal = np.unpackbits(
@@ -125,21 +150,16 @@ def build_story(ffmpeg, font, source, output, recipe):
     if len(analysis['lines']) != recipe['expected_lines']:
         raise ValueError(f'{source.name}: the Japanese subtitle detector returned {len(analysis["lines"])} '
                          f'lines, expected {recipe["expected_lines"]}')
-    filler = cleaner.Filler(analysis, top, bottom)
-    clean = source.with_name('clean.mp4')
-
-    def remove_japanese(index, frame):
-        if index < recipe['frames']:
-            band = filler.fill(index)
-            if band is not None:
-                frame[filler.m0:filler.m1] = band
-
-    encode(ffmpeg, source, clean, recipe['frames'], remove_japanese)
     lines = list(subtitles.story_spans(recipe['cues'], analysis['lines'], 960))
-    del filler, analysis
     captions = subtitles.Captions(lines, font, 960, 544, (top + bottom) / 2, False)
     print(f'{source.name}: applying {len(captions.layers)} English subtitle cues', flush=True)
-    encode(ffmpeg, clean, output, recipe['frames'], captions.apply)
+    with Cleaned(cleaner.Filler(analysis, top, bottom), recipe['frames']) as cleaned:
+
+        def replace_line(index, frame):
+            cleaned.apply(index, frame)
+            captions.apply(index, frame)
+
+        encode(ffmpeg, source, output, recipe['frames'], replace_line)
 
 
 def build_opening(ffmpeg, font, source, output, recipe):
@@ -171,13 +191,15 @@ def wrap_words(font, size, text, width):
 
 # The boot notice is drawn in a normal-width font when the text font is the shipped narrow one: its four rows have room,
 # and a wide face reads like the Japanese original's block of text. A font you choose yourself is used as it is.
-NOTICE_FONT = HERE / 'fonts' / 'NotoSans-Medium.ttf'
+NOTICE_FONT = 'NotoSans-Medium.ttf'
 NARROW_DEFAULT = 'NotoSans-ExtraCondensedMedium.ttf'
 
 
 def notice_font(font):
-    """the font the boot notice is drawn in (see NOTICE_FONT)"""
-    return NOTICE_FONT if Path(font).name == NARROW_DEFAULT and NOTICE_FONT.is_file() else Path(font)
+    """the font the boot notice is drawn in (see NOTICE_FONT): the one beside the default font. (An update ships this file and
+    movies/ without the fonts, and up to 0.3.8 would have drawn the notice in the narrow one)"""
+    beside = Path(font).with_name(NOTICE_FONT)
+    return beside if Path(font).name == NARROW_DEFAULT and beside.is_file() else Path(font)
 
 
 def balance_words(font, size, text, width, count):
@@ -304,16 +326,10 @@ def build_fan_story(ffmpeg, font, source, output, recipe):
     top, bottom = recipe['top'], recipe['bottom']
     print(f'{source.name}: fan re-encode, {frames} frames; erasing the Japanese line', flush=True)
     analysis = cleaner.analyse(source, top, bottom, recipe['threshold'], signal)
-    filler = cleaner.Filler(analysis, top, bottom)
     first = source.with_name('clean-japanese.mp4')
-
-    def remove_japanese(index, frame):
-        band = filler.fill(index)
-        if band is not None:
-            frame[filler.m0:filler.m1] = band
-
-    encode(ffmpeg, source, first, frames, remove_japanese, crf=8)   # (near-lossless: read again by the second pass)
-    del filler, analysis
+    with Cleaned(cleaner.Filler(analysis, top, bottom), frames) as cleaned:
+        encode(ffmpeg, source, first, frames, cleaned.apply, crf=8)   # (near-lossless: read again by the second pass)
+    del cleaned, analysis
     print(f'{source.name}: erasing the fan translation\'s English line', flush=True)
     # (its letters are outlined in black: found by the white strokes or the outline, and masked wider than the Japanese;
     # no background cut: the fan's lines follow each other so closely that their letters would pass for background)
@@ -328,14 +344,53 @@ def build_fan_story(ffmpeg, font, source, output, recipe):
              for i, (a, b, x0, x1) in enumerate(recipe['spans'])]
     captions = subtitles.Captions(spans, font, 960, 544, (top + bottom) / 2, False)
     print(f'{source.name}: applying {len(captions.layers)} English subtitle cues', flush=True)
+    with Cleaned(filler, frames) as cleaned:
 
-    def remove_fan_and_caption(index, frame):
-        band = filler.fill(index)
-        if band is not None:
-            frame[filler.m0:filler.m1] = band
-        captions.apply(index, frame)
+        def remove_fan_and_caption(index, frame):
+            cleaned.apply(index, frame)
+            captions.apply(index, frame)
 
-    encode(ffmpeg, first, output, frames, remove_fan_and_caption)
+        encode(ffmpeg, first, output, frames, remove_fan_and_caption)
+
+
+def build_clip(base, work, cache, font, ffmpeg, fan, size, name, recipe, build):
+    """one movie, made in cache/ unless an earlier run left it there whole (its receipt says so). Returns its name"""
+    subtitles.SIZE = size
+    cv2.setNumThreads(2)
+    archive = cpk.Cpk(base)
+    try:
+        entry = next((entry for entry in archive.entries if entry['path'] == name), None)
+        if entry is None:
+            raise ValueError(f'{base.name}: missing {name}')
+        body = cpk.read_entry(archive, entry)
+    finally:
+        archive.close()
+    if hashlib.sha256(body).hexdigest() != recipe['sha256']:
+        if not fan:
+            raise ValueError(f'{base.name}: {name} does not match the supported Japanese original')
+        if build is build_story:
+            build = build_fan_story
+        elif build is not build_notice:
+            raise ValueError(f'{base.name}: {name} is neither the original nor a known fan-translated movie')
+    destination = cache / name
+    receipt = destination.with_suffix('.sha256')
+    if destination.is_file() and receipt.is_file() and receipt.read_text() == file_hash(destination):
+        print(f'{name}: using verified output from the previous setup run', flush=True)
+        return name
+    with tempfile.TemporaryDirectory(prefix='clip-', dir=work) as scratch:
+        stage = Path(scratch)
+        original = stage / name
+        original.write_bytes(body)
+        del body
+        frames = frame_count(original) if build is build_fan_story else recipe['frames']
+        generated = stage / 'output.mp4'
+        build(ffmpeg, font, original, generated, recipe)
+        if movie_size(generated) != (960, 544, frames):
+            raise ValueError(f'{name}: encoded frame count or size does not match the source')
+        digest = file_hash(generated)
+        os.replace(generated, destination)
+        receipt.write_text(digest, encoding='ascii')
+    return name
 
 
 def replace_movies(base, out, work, font, ffmpeg, fan=False):
@@ -352,48 +407,35 @@ def replace_movies(base, out, work, font, ffmpeg, fan=False):
     work.mkdir(parents=True, exist_ok=True)
     cache = work / key
     cache.mkdir(exist_ok=True)
-    cv2.setNumThreads(2)
     clips = [(f'{name}.mp4', recipe, build_story) for name, recipe in recipes['stories'].items()]
     clips += [('OpeningDemo.mp4', recipes['opening'], build_opening),
               ('Attention.mp4', recipes['notice'], build_notice)]
 
-    replacements = {}
-    archive = cpk.Cpk(base)
-    try:
-        entries = {entry['path']: entry for entry in archive.entries}
-        for index, (name, recipe, build) in enumerate(clips, 1):
-            if name not in entries:
-                raise ValueError(f'{base.name}: missing {name}')
-            body = cpk.read_entry(archive, entries[name])
-            if hashlib.sha256(body).hexdigest() != recipe['sha256']:
-                if not fan:
-                    raise ValueError(f'{base.name}: {name} does not match the supported Japanese original')
-                if build is build_story:
-                    build = build_fan_story
-                elif build is not build_notice:
-                    raise ValueError(f'{base.name}: {name} is neither the original nor a known fan-translated movie')
-            destination = cache / name
-            receipt = destination.with_suffix('.sha256')
-            print(f'English movies ({index}/{len(clips)}) {name}', flush=True)
-            if destination.is_file() and receipt.is_file() and receipt.read_text() == file_hash(destination):
-                print('Using verified output from the previous setup run', flush=True)
-            else:
-                with tempfile.TemporaryDirectory(prefix='clip-', dir=work) as scratch:
-                    stage = Path(scratch)
-                    original = stage / name
-                    original.write_bytes(body)
-                    del body
-                    frames = frame_count(original) if build is build_fan_story else recipe['frames']
-                    generated = stage / 'output.mp4'
-                    build(ffmpeg, font, original, generated, recipe)
-                    if movie_size(generated) != (960, 544, frames):
-                        raise ValueError(f'{name}: encoded frame count or size does not match the source')
-                    digest = file_hash(generated)
-                    os.replace(generated, destination)
-                    receipt.write_text(digest, encoding='ascii')
-            replacements[name] = destination
-    finally:
-        archive.close()
+    common = (base, work, cache, font, ffmpeg, fan, subtitles.SIZE)
+
+    def say(done, name):
+        print(f'English movies ({done}/{len(clips)}) {name}', flush=True)
+
+    jobs = helpers.count(2.2, threads_each=4)
+    if jobs > 1:
+        print(f'{jobs} movies at once', flush=True)
+        try:
+            with ProcessPoolExecutor(jobs, initializer=helpers.start) as pool:
+                # (the longest first, so that no long one is left alone at the end)
+                made = [pool.submit(build_clip, *common, *clip) for clip in sorted(clips, key=lambda clip: -clip[1]['frames'])]
+                try:
+                    for done, clip in enumerate(as_completed(made), 1):
+                        say(done, clip.result())
+                except BaseException:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                    raise
+        except helpers.LOST as error:
+            print(f'The processes that helped are gone ({error!r}); going on with one', flush=True)
+            jobs = 1
+    if jobs == 1:   # (what is made already is only checked)
+        for done, clip in enumerate(clips, 1):
+            say(done, build_clip(*common, *clip))
+    replacements = {name: cache / name for name, _recipe, _build in clips}
     with tempfile.TemporaryDirectory(prefix='movie-cpk-', dir=out.parent) as scratch:
         stage = Path(scratch) / out.name
         repack.replace(base, stage, replacements)
