@@ -6,7 +6,7 @@ Use this if you want to change the code or follow development between releases. 
 In a source build your saves, settings and log are in `dump\decrypted\PCSG00351\recomp\` (`fs\savedata0`,
 `settings.ini`, `session.log`).
 
-You set up once, in six steps. It takes 40 minutes to an hour, most of it waiting while your PC builds the game. After
+You set up once, in six steps. It takes 20 to 45 minutes, most of it waiting. After
 that you start the game with a double-click.
 
 | Step | What it does | Time |
@@ -15,7 +15,7 @@ that you start the game with a double-click.
 | [2. Install the build tools](#2-install-the-build-tools) | Downloads the compiler and libraries | 5–30 min |
 | [3. Add the Vita system software](#3-add-the-vita-system-software) | Takes the modules the game needs from Sony's firmware file | 1 min |
 | [4. The English font (optional)](#4-the-english-font-optional) | Only if you want a font other than the bundled one | 1 min |
-| [5. Add your game](#5-add-your-game) | Builds the Windows game and its English | 30 min |
+| [5. Add your game](#5-add-your-game) | Builds the Windows game and its English | 10–20 min |
 | [6. Play](#6-play) | | |
 
 ### Before you start
@@ -121,7 +121,7 @@ Run the first command with your base game and its licence file, then the second 
 .\.venv\Scripts\python.exe pipeline\vitarecomp.py add "C:\path\to\update-1.05.pkg"
 ```
 
-The first takes a minute. The second builds the game (about 15 minutes), then the English (about 15 minutes), and
+The first takes a minute. The second builds the game (about 5 minutes), then the English (about 5 minutes), and
 prints a lot as it goes. **It worked if** it ends with a line starting `English localization ready`. Without the
 font, it ends with a message about the font instead, and the game is built in Japanese.
 
@@ -146,7 +146,7 @@ is expected. A step has worked if it ends without an error message.
 <details>
 <summary>You added the font later, or the English stopped</summary>
 
-Build only the English (about 15 minutes):
+Build only the English (about 5 minutes):
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\vitarecomp.py localize PCSG00351

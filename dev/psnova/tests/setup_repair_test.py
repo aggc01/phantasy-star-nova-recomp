@@ -142,14 +142,16 @@ class FakeTool:
 
 
 S.subprocess = types.SimpleNamespace(run=lambda *_a, **_k: None, Popen=FakeTool, TimeoutExpired=subprocess.TimeoutExpired, STDOUT=subprocess.STDOUT,
-                                     DEVNULL=subprocess.DEVNULL, CREATE_NO_WINDOW=0)
+                                     DEVNULL=subprocess.DEVNULL, CREATE_NO_WINDOW=0, BELOW_NORMAL_PRIORITY_CLASS=subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+S.free_memory = lambda: 0        # one step after another (side by side: setup_lanes_test.py)
 source = types.SimpleNamespace
 sources = source(base=source(path="base.pkg", form="pkg", label="base", role="base"),
                  update=source(path="update.pkg", form="pkg", label="update", role="update"), license=None)
 sourceset = source(roots={k: REPO for k in ("engine", "text", "movies")}, release=1, hashes={k: "0" for k in S.U.KINDS},
                    origins={k: "release" for k in S.U.KINDS}, releases={k: 1 for k in S.U.KINDS})
-steps, usual = [], []       # what the window's progress bar is told: (step, the steps still to come), and the seconds of the quicker steps
-attempt = source(set=lambda **k: None, stage=lambda n: None, progress=lambda step, later, seconds: (steps.append((step, later)), usual.append(seconds)))
+steps, usual = [], []       # what the window's progress bar is told: (the steps being done, the ones still to come), and the seconds of the quicker steps
+attempt = source(set=lambda **k: None, stage=lambda *_a: None, ended=lambda n: None,
+                 progress=lambda now, later, seconds, together: (steps.append((now, later)), usual.append(seconds)))
 said = []
 
 
@@ -171,10 +173,10 @@ title = library / "decrypted" / S.TITLE
 recomp = title / "recomp"
 check(ran == list(S.STAGES), "a new build does every stage")
 whole = [*S.STAGES, "finishing"]
-check(steps == [(s, whole[i + 1:]) for i, s in enumerate(whole)], "    and tells the progress bar each one and what is left")
+check(steps == [([s], whole[i + 1:]) for i, s in enumerate(whole)], "    and tells the progress bar each one and what is left")
 build()
 check(ran == [], "run again over an undamaged build: nothing is done again")
-check(steps == [("finishing", [])], "    and the progress bar has only the finishing step")
+check(steps == [(["finishing"], [])], "    and the progress bar has only the finishing step")
 
 
 def damage(path, expected, what, gone=False):
@@ -212,7 +214,7 @@ check(ran[:1] == ["update"], "    and with them it is repaired")
 put(recomp / "fs/addcont0/HANDPLACED000000/data.cpk", b"dlc")
 second = build("b", donor=first, seeded={"reuse": {"native": True, "text": False, "movies": True}})
 check(ran == ["english-text"], "a build copied from an earlier one does only its own part")
-check(steps == [("copy", ["english-text", "finishing"]), ("english-text", ["finishing"]), ("finishing", [])], "    and the progress bar counts only that")
+check(steps == [(["copy"], ["english-text", "finishing"]), (["english-text"], ["finishing"]), (["finishing"], [])], "    and the progress bar counts only that")
 other = S.DATA / "installs" / second / "library/decrypted" / S.TITLE / "recomp"
 check(not (other / "game_part99.c").exists() and (other / "fs/addcont0/HANDPLACED000000/data.cpk").is_file(), "    without the code, with the add-on placed by hand")
 check(sorted(p.name for p in (other / "obj_win").rglob("*")) == ["compiled.json", "game.o", "game_part99.o"], "    with the code's finished parts, the note on them, and nothing else from their folder")
@@ -236,7 +238,7 @@ other = S.DATA / "installs" / fourth / "library/decrypted" / S.TITLE / "recomp"
 check(ran == list(S.STAGES[3:7]) and not (other / "game_part99.c").exists() and (other / "game_host.exe").is_file(), "an update with the code in an earlier build: the same steps, no code translated")
 check((other / "fs/lang/en/addcont0/HANDPLACED000000/HANDPLACED000000.cpk").read_bytes() == b"its english", "    the add-ons' English comes along with the English text")
 check(S.skip_for_seed("data", {"native": False, "text": False, "movies": True})(f"decrypted/{S.TITLE}/recomp/fs/lang/en/addcont0/A/A.cpk"), "    but not when the text is another one")
-check(all(u == S.KEPT_SECONDS for u in usual) and steps[0][0] == "copy", "    and the progress bar knows they are short")
+check(all(u == S.KEPT_SECONDS for u in usual) and steps[0][0] == ["copy"], "    and the progress bar knows they are short")
 build("d")
 check(ran == [], "    run again: nothing is done again")
 put(other / "game.img", b"torn")

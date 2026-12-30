@@ -86,7 +86,10 @@ whole = [*S.STAGES, "finishing"]
 def slow(say, step):
     say("Checking the game, update, firmware, and font...")
     for i, name in enumerate(whole[:7]):
-        step(name, whole[i + 1:])
+        if name in S.LANES[0]:     # (the code, with the English text beside it)
+            step([name, "english-text"], [s for s in whole[i + 1:] if s != "english-text"], None, True)
+        else:
+            step([name], whole[i + 1:], None, True)
         say(f"{name}: running")
     go.wait(20)
     go.clear()
@@ -123,7 +126,7 @@ class Backend(S.Backend):
         S.STOP.clear()
         calls.append(("update", options))
         for i, name in enumerate(("copy", "english-text", "finishing")):
-            step(name, ("copy", "english-text", "finishing")[i + 1:])
+            step([name], ("copy", "english-text", "finishing")[i + 1:])
         status.update(state={"last_result": "release 8 is installed"}, installed_version="0.4.0-beta", previous_version="0.3.0-beta", can_roll_back=True)
 
     @staticmethod
@@ -312,9 +315,9 @@ def walk():
           and chosen.font is None, "Install hands over what was found")
     # (a build that is as far as its step says: the clock of the finished steps moves on)
     progress = page.job["progress"]
-    progress.work = progress.spent = 677
-    progress.started = progress.clock() - 60
-    until(lambda: page.shown > 25)
+    progress.work = progress.spent = 213
+    progress.began = dict.fromkeys(progress.began, progress.clock() - 60)
+    until(lambda: page.shown > 15)
     check("%" in words() and "min left" in words() and "Building the game program" in words(), f"the build page: {words()[:120]}")
     page.show_work()
     picture("4 building")
@@ -406,7 +409,7 @@ def walk():
 
     press("Text font")
     press("Segoe UI")
-    check("Use it in the game" in words() and "about 15 minutes" in words(), "another font: it says how long that takes")
+    check("Use it in the game" in words() and "about 5 minutes" in words(), "another font: it says how long that takes")
     picture("17 font")
     press("Cancel")
     check(page.page == "home" and page.font is None, "    Cancel keeps the font")
@@ -424,7 +427,7 @@ def walk():
     status.update(can_roll_back=True, previous_version="0.2.0-beta")
     page.refresh(then=page.show_home)
     until(lambda: "0.4.0 Beta is ready" in words())
-    check("12.3 MB to download, then 2 to 40 minutes to build it" in words(), "an update: its size and time")
+    check("12.3 MB to download, then 1 to 20 minutes to build it" in words(), "an update: its size and time")
     picture("19 home, an update")
     press("See what's new")
     on("news")

@@ -25,18 +25,20 @@ from setup_sources import GameFiles
 ISSUES = "https://github.com/aggc01/phantasy-star-nova-recomp/issues"
 ARKS_LAYER = "https://arks-layer.com/nova.php"
 MARGIN, WIDE = 44, look_at.WINDOW[0] - 2 * 44
-REBUILD_TIME = {"none": "", "full": "2 to 40 minutes", "english-text": "a few minutes", "english-movies": "about 10 minutes",
-                "english-text+english-movies": "about 15 minutes"}
+REBUILD_TIME = {"none": "", "full": "1 to 20 minutes", "english-text": "a few minutes", "english-movies": "about 5 minutes",
+                "english-text+english-movies": "about 5 minutes"}
 
-# The steps of a build: what the window calls them, and about how many seconds each took in two measured
-# installs of 31 and 34 minutes. BuildProgress corrects them for the PC it runs on.
+# The steps of a build: what the window calls them, and about how many seconds each takes with the PC to itself (measured on
+# 8 cores; a whole install 9 minutes). BuildProgress corrects them for the PC it runs on.
 STEPS = {
-    "copy": ("Copying what is ready", 130), "firmware": ("Reading the Vita firmware", 10),
-    "base": ("Reading the game", 20), "update": ("Reading the update", 6), "import": ("Putting them together", 6),
-    "analyze": ("Reading the game's code", 245), "recompile": ("Translating the code for your PC", 390),
-    "build": ("Building the game program", 385), "english-text": ("Making the English text", 340),
-    "english-movies": ("Making the English movie subtitles", 530), "finishing": ("Finishing", 25),
+    "copy": ("Copying what is ready", 130), "firmware": ("Reading the Vita firmware", 4),
+    "base": ("Reading the game", 20), "update": ("Reading the update", 2), "import": ("Putting them together", 2),
+    "analyze": ("Reading the game's code", 80), "recompile": ("Translating the code for your PC", 45),
+    "build": ("Building the game program", 150), "english-text": ("Making the English text", 59),
+    "english-movies": ("Making the English movie subtitles", 170), "finishing": ("Finishing", 20),
 }
+LANES = (("analyze", "recompile", "build"), ("english-text", "english-movies"))   # (setup.py's: side by side when the PC has the memory)
+BESIDE = {"analyze": 118, "recompile": 67, "build": 193, "english-movies": 357}   # the same with both going on (an install of 8 minutes)
 # What the list on the build page shows.
 PHASES = (("Read your files", ("copy", "firmware", "base", "update", "import")), ("Read the game's code", ("analyze",)),
           ("Translate the code for your PC", ("recompile",)), ("Build the game program", ("build",)),
@@ -54,52 +56,67 @@ class BuildProgress:
 
     def __init__(self, clock=time.monotonic):
         self.clock = clock
-        self.step, self.later, self.done = None, [], 0      # the running step, the ones after it, how many are finished
-        self.work = self.spent = self.started = 0.0         # usual and real seconds of the finished steps
+        self.step, self.later = None, []                    # the (first) running step, the ones still to come
+        self.began = {}                                     # {running step: when it began}
+        self.together = False                               # whether the code's steps and the English ones run side by side
+        self.work = self.spent = 0.0                        # usual and real seconds of the finished steps
         self.shown = 0.0
         self.planned = []                                   # every step it has had or will have
         self.seconds = {}                                   # the usual seconds of the steps this build is quicker with (setup.shorter_steps)
 
     def usual(self, step):
-        return self.seconds.get(step, STEPS[step][1])
+        both = self.together and all(any(s in self.planned for s in lane) for lane in LANES)
+        return self.seconds.get(step, BESIDE.get(step, STEPS[step][1]) if both else STEPS[step][1])
 
-    def start(self, step, later, seconds=None):
-        self.seconds = seconds or self.seconds
+    def start(self, steps, later, seconds=None, together=False):
+        """What is being done now (one step, or one of the code and one of the English) and what is still to come."""
+        self.seconds, self.together = seconds or self.seconds, together
         now = self.clock()
-        if self.step:
-            self.work += self.usual(self.step)
-            self.spent += now - self.started
-            self.done += 1
-        self.step, self.later, self.started = step, list(later), now
-        self.planned += [s for s in (step, *later) if s not in self.planned]
-        self.trust = min(self.TRUST, sum(self.usual(s) for s in self.planned) / 10)
+        for step in [s for s in self.began if s not in steps]:
+            self.work += self.usual(step)
+            self.spent += now - self.began.pop(step)
+        for step in steps:
+            self.began.setdefault(step, now)
+        self.step, self.later = min(steps, key=list(STEPS).index), list(later)
+        self.planned += [s for s in (*steps, *later) if s not in self.planned]
+        self.trust = min(self.TRUST, self.length({s: self.usual(s) for s in self.planned}) / 10)
+
+    def length(self, seconds):
+        """How long the steps of {step: seconds} take: one after another, but the two lanes side by side as long as the longer one."""
+        if not self.together:
+            return sum(seconds.values())
+        lanes = [sum(seconds.get(s, 0) for s in lane) for lane in LANES]
+        return sum(seconds.values()) - sum(lanes) + max(lanes)
 
     def pace(self):
         """How much longer than usual this PC takes (2.0: twice as long). A step running over its time counts at once."""
-        elapsed, usual = self.clock() - self.started, self.usual(self.step)
         trust = max(self.trust - 0.7 * self.work, 1)
-        finished = (self.spent + trust) / (self.work + trust)
-        return min(max(finished, (self.spent + elapsed + trust) / (self.work + usual + trust), 0.25), 10.0)
+        now = self.clock()
+        running = [(self.spent + now - began + trust) / (self.work + self.usual(step) + trust) for step, began in self.began.items()]
+        return min(max((self.spent + trust) / (self.work + trust), 0.25, *running), 10.0)
 
     def measured(self):
         """Whether the pace says something about this PC yet: a long step has finished, or runs over its usual time."""
         return self.work >= self.trust or self.pace() > 1.1
 
-    def part(self):
-        """How much of the running step is done, 0 to 1."""
-        part = (self.clock() - self.started) / (self.usual(self.step) * self.pace())
+    def part(self, step):
+        """How much of a running step is done, 0 to 1."""
+        part = (self.clock() - self.began[step]) / (self.usual(step) * self.pace())
         return part if part <= 0.8 else 1 - 0.2 / (1 + 5 * (part - 0.8))   # (the same speed at 0.8, then ever slower)
+
+    def left(self):
+        """The usual seconds of what is still to be done."""
+        return self.length({**{s: self.usual(s) for s in self.later}, **{s: self.usual(s) * (1 - self.part(s)) for s in self.began}})
 
     def percent(self):
         if not self.step:
             return 0.0
-        usual = self.usual(self.step)
-        total = self.work + usual + sum(self.usual(s) for s in self.later)
-        self.shown = max(self.shown, min(100 * (self.work + usual * self.part()) / total, 99.0))
+        total = self.length({s: self.usual(s) for s in self.planned})
+        self.shown = max(self.shown, min(100 * (1 - self.left() / total), 99.0))
         return self.shown
 
     def seconds_left(self):
-        return self.pace() * (self.usual(self.step) * (1 - self.part()) + sum(self.usual(s) for s in self.later))
+        return self.pace() * self.left()
 
     def time_left(self):
         """In words, and no finer than the estimate is: to 5 minutes, to 1 minute under ten. "Usually" until this PC's own
@@ -115,7 +132,7 @@ class BuildProgress:
 
     def phases(self):
         """[(name, "done", "now" or "todo")] for the parts this build has, as the window lists them."""
-        return [(name, "now" if self.step in steps else "todo" if any(s in self.later for s in steps) else "done")
+        return [(name, "now" if any(s in self.began for s in steps) else "todo" if any(s in self.later for s in steps) else "done")
                 for name, steps in PHASES if any(s in self.planned for s in steps)]
 
 
@@ -787,7 +804,7 @@ class Window:
         remembered = Path(self.memory["font"]) if self.memory.get("font") else None
         if installed and self.font != remembered:
             made = self.bottom(("Use it in the game", lambda: self.repair(), "main"), ("Cancel", self.keep_font, "side"))
-            self.text("Makes the English text and subtitles again: about 15 minutes.", MARGIN, 36, 14, C.soft, parent=self.bar, anchor="w")
+            self.text("Makes the English text and subtitles again: about 5 minutes.", MARGIN, 36, 14, C.soft, parent=self.bar, anchor="w")
             self.focus(made["Use it in the game"])
 
     def keep_font(self):
@@ -887,7 +904,7 @@ class Window:
 
     def ask_repair(self):
         self.tell("Repair the game?", "Setup checks the installed game and makes only what is damaged again. Checking takes a few minutes; making a part "
-                  "again can take up to half an hour.\n\nYour saves and settings are not touched.",
+                  "again can take up to 20 minutes.\n\nYour saves and settings are not touched.",
                   ("Repair", self.repair, "main"), ("Cancel", self.show_home, "side"), back=self.show_home)
 
     def ask_roll_back(self):

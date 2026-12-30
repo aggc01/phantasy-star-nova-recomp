@@ -18,6 +18,7 @@ import re
 import secrets
 import socket
 import sys
+import threading
 import time
 import zipfile
 
@@ -60,10 +61,11 @@ def process_alive(pid) -> bool:
 
 class Attempt:
     """The latest setup attempt, written through to disk at every change so a killed setup still leaves its record."""
-    progress = None      # the setup window's progress bar: called as progress(step, the steps still to come)
+    progress = None      # the setup window's progress bar: called as progress(the steps being done, the ones still to come, their usual seconds, whether side by side)
 
     def __init__(self, data: Path, kind: str, private_names=(), private_paths=()):
         self.path = data / ATTEMPT
+        self.lock = threading.RLock()     # (steps side by side write here from two threads)
         self.record = {"schema": 1, "attempt_id": secrets.token_hex(4), "kind": kind, "started": now_iso(), "updated": now_iso(),
                        "pid": os.getpid(), "stage": "checking the selected files", "stages": [], "outcome": "running",
                        "exit_code": None, "generation": None, "target_release": None, "message": "", "lines": [],
@@ -72,26 +74,37 @@ class Attempt:
         self._write()
 
     def _write(self) -> None:
-        self.record["updated"] = now_iso()
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_json(self.path, self.record)
-        except OSError:
-            pass          # a record that cannot be written must never stop setup
+        with self.lock:
+            self.record["updated"] = now_iso()
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                atomic_json(self.path, self.record)
+            except OSError:
+                pass          # a record that cannot be written must never stop setup
 
     def line(self, text: str) -> None:
-        lines = self.record["lines"]
-        lines.append(f"{time.strftime('%H:%M:%S')} {str(text)[:MAX_LINE]}")
-        del lines[:-MAX_LINES]
-        self._write()
+        with self.lock:
+            lines = self.record["lines"]
+            lines.append(f"{time.strftime('%H:%M:%S')} {str(text)[:MAX_LINE]}")
+            del lines[:-MAX_LINES]
+            self._write()
 
-    def stage(self, name: str) -> None:
-        stages = self.record["stages"]
-        if stages and "end" not in stages[-1]:
-            stages[-1]["end"] = now_iso()
-        stages.append({"name": name, "start": now_iso()})
-        self.record["stage"] = name
-        self._write()
+    def stage(self, name: str, beside=()) -> None:
+        """A stage starts. The ones before it have ended, but for those that go on `beside` it."""
+        with self.lock:
+            for stage in self.record["stages"]:
+                if "end" not in stage and stage["name"] not in beside:
+                    stage["end"] = now_iso()
+            self.record["stages"].append({"name": name, "start": now_iso()})
+            self.record["stage"] = " + ".join((*beside, name))
+            self._write()
+
+    def ended(self, name: str) -> None:
+        with self.lock:
+            for stage in self.record["stages"]:
+                if stage["name"] == name:
+                    stage.setdefault("end", now_iso())
+            self._write()
 
     def set(self, **fields) -> None:
         self.record.update(fields)
@@ -104,9 +117,8 @@ class Attempt:
         self._write()
 
     def finish(self, outcome: str, exit_code: int, message: str = "") -> None:
-        stages = self.record["stages"]
-        if stages and "end" not in stages[-1]:
-            stages[-1]["end"] = now_iso()
+        for stage in self.record["stages"]:
+            stage.setdefault("end", now_iso())
         self.record.update(outcome=outcome, exit_code=exit_code, message=str(message)[:2000])
         self._write()
 

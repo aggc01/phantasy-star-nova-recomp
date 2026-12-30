@@ -5,6 +5,7 @@ setup_generations.py, and in the parts of this file that use them.
 """
 
 import argparse
+import ctypes
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 import hashlib
@@ -70,6 +71,8 @@ LAYERED_FILES = {
 }
 STAGES = ("firmware", "base", "update", "import", "analyze", "recompile", "build", "english-text", "english-movies")
 NATIVE_STAGES = STAGES[:7]
+# The two things a build makes from the prepared game, side by side when the PC has the memory: neither needs the other's files.
+LANES = (("analyze", "recompile", "build"), ("english-text", "english-movies"))
 DATA_STAGES = STAGES[:3]
 UPDATE_HEADROOM = 1_500_000_000
 TRANSLATED_CODE = 1_250_000_000      # room for the generated C, which a build that kept its code from an earlier one does not have
@@ -211,11 +214,48 @@ def end_with_children(process):
     process.wait()
 
 
-def run_logged(log, argv, env, cwd):
-    """Run one build step with its output in `log`. A failure raises SetupError with the log's last lines; `stop` ends it."""
+class Beside:
+    """Room on the processor for the game's code while the English is made beside it. The tools added here, and what they start,
+    take only the processor time that others leave, and until `all_cores` they stay off one core: the analysis is a single
+    thread that waits for memory most of the time, and shares badly (on 8 cores it took a third longer without its own)."""
+
+    class Limits(ctypes.Structure):       # JOBOBJECT_BASIC_LIMIT_INFORMATION
+        _fields_ = [("times", ctypes.c_int64 * 2), ("flags", ctypes.c_ulong), ("working", ctypes.c_size_t * 2), ("active", ctypes.c_ulong),
+                    ("affinity", ctypes.c_size_t), ("priority", ctypes.c_ulong), ("scheduling", ctypes.c_ulong)]
+
+    def __init__(self):
+        self.kernel = ctypes.WinDLL("kernel32")
+        self.kernel.CreateJobObjectW.restype = self.kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        self.job = ctypes.c_void_p(self.kernel.CreateJobObjectW(None, None))
+        mine, system = ctypes.c_size_t(), ctypes.c_size_t()
+        self.kernel.GetProcessAffinityMask(ctypes.c_void_p(self.kernel.GetCurrentProcess()), ctypes.byref(mine), ctypes.byref(system))
+        self.all = mine.value
+        rest = self.all & (self.all - 1)          # (without the lowest processor ...
+        rest &= rest - 1                          # ... and the next: the two threads of the first core)
+        self.limit(rest if rest & (rest - 1) else self.all)
+
+    def limit(self, processors):
+        limits = self.Limits(flags=0x10, affinity=processors)     # JOB_OBJECT_LIMIT_AFFINITY
+        self.kernel.SetInformationJobObject(self.job, 2, ctypes.byref(limits), ctypes.sizeof(limits))
+
+    def add(self, process):
+        self.kernel.AssignProcessToJobObject(self.job, ctypes.c_void_p(int(process._handle)))
+
+    def all_cores(self):
+        self.limit(self.all)
+
+    def __del__(self):
+        self.kernel.CloseHandle(self.job)
+
+
+def run_logged(log, argv, env, cwd, beside=None):
+    """Run one build step with its output in `log`. A failure raises SetupError with the log's last lines; `stop` ends it.
+    `beside`: the Beside it runs in, when it must leave the others room."""
     with log.open("w", encoding="utf-8") as output:
         with subprocess.Popen([str(x) for x in argv], cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT,
-                              creationflags=subprocess.CREATE_NO_WINDOW) as result:
+                              creationflags=subprocess.CREATE_NO_WINDOW | (subprocess.BELOW_NORMAL_PRIORITY_CLASS if beside else 0)) as result:
+            if beside:
+                beside.add(result)
             while True:
                 try:
                     result.wait(0.25)
@@ -227,6 +267,25 @@ def run_logged(log, argv, env, cwd):
     if result.returncode:
         tail = "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-16:])
         raise SetupError(f"{log.stem} failed (exit {result.returncode}).\nLog: {log}\n\n{tail}")
+
+
+def free_memory():
+    """The memory this PC has free, in GB."""
+    class Status(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(f"n{i}", ctypes.c_ulonglong) for i in range(7)]
+    status = Status(size=ctypes.sizeof(Status))
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+    return status.n1 / 2**30
+
+
+def english_beside_code(free, threads):
+    """{English step: how many processes it may use} when the English can be made while the game's code is, in what the code
+    leaves: 2 GB is what the analysis takes, a gigabyte is left for everything else. The text takes 0.7 GB a process, the
+    movies 2.2 GB a movie and about four processor threads. {} when too little memory is free: then one step after another."""
+    room = free - 3
+    if room < 2.2 or threads < 2:
+        return {}
+    return {"english-text": min(int(room / 0.7), threads), "english-movies": min(int(room / 2.2), max(threads // 4, 1))}
 
 
 def free_bytes(path):
@@ -456,8 +515,8 @@ def earlier_builds(b):
 # About how many seconds the steps on the game's code take when an earlier build has all of it: files to look through, and the
 # program's own sources to build. A whole build's are the window's own (setup_ui.STEPS).
 KEPT_SECONDS = {"analyze": 2, "recompile": 2, "build": 15}
-PARTS_SECONDS = 370           # what compiling every part of the game's code adds to "build"
-ONE_PART_SECONDS = 60         # and one alone: the slowest of them, which is also the one the compiler does not always write the same
+PARTS_SECONDS = 160           # what compiling every part of the game's code adds to "build"
+ONE_PART_SECONDS = 40         # and one alone (most take 15, the slowest 50)
 
 
 def shorter_steps(b, command, logs):
@@ -548,6 +607,39 @@ GAME_FILES = "your game files (the game, the update, its license and the Vita fi
 NEEDS_SOURCES = "The {name} files are needed again to make this build. Choose " + GAME_FILES + " in Setup again. The installed game is untouched."
 
 
+def side_by_side(works):
+    """Run the works at the same time and wait for all of them. Returns the SetupErrors of those that failed; the others go on.
+    Any other error (Stopped too) ends them all and is raised."""
+    problems, ends = [], []
+
+    def run(work):
+        try:
+            work()
+        except Stopped as error:
+            ends.append(error)
+        except SetupError as error:
+            problems.append(error)
+        except BaseException as error:  # noqa: BLE001
+            ends.append(error)
+            STOP.set()
+
+    threads = [threading.Thread(target=run, args=(work,), daemon=True) for work in works]
+    for thread in threads:
+        thread.start()
+    try:
+        for thread in threads:
+            while thread.is_alive():
+                thread.join(0.25)
+    except BaseException:       # (Ctrl+C: the tools end too)
+        STOP.set()
+        for thread in threads:
+            thread.join()
+        raise
+    if ends:
+        raise next((error for error in ends if not isinstance(error, Stopped)), ends[0])
+    return problems
+
+
 def run_build(b):
     """The stages that turn the player's game into a generation (or reuse an earlier one's), then the activation. Returns the
     generation id."""
@@ -564,8 +656,8 @@ def run_build(b):
     engine_root = b.sourceset.roots["engine"]
     env = {**stage_environment(library, engine_root), "RECOMP_EARLIER_BUILDS": "|".join(map(str, earlier_builds(b)))}
 
-    def command(name, argv, cwd=None, extra_env=None):
-        run_logged(logs / f"{name}.log", argv, {**env, **(extra_env or {})}, cwd or engine_root)
+    def command(name, argv, cwd=None, extra_env=None, beside=None):
+        run_logged(logs / f"{name}.log", argv, {**env, **(extra_env or {})}, cwd or engine_root, beside)
 
     pipeline_script = engine_root / "pipeline/vitarecomp.py"
 
@@ -576,16 +668,17 @@ def run_build(b):
     journal = json_file(state)
     if journal and journal.get("inputs") != b.ids["full"]:
         raise SetupError(f"The install record is inconsistent. Use a fresh release folder.\n{install}")
-    tell = getattr(attempt, "progress", None) or (lambda step, later, seconds: None)
+    tell = getattr(attempt, "progress", None) or (lambda steps, later, seconds, together: None)
     seconds = shorter_steps(b, command, logs) if "build" not in (journal or {}).get("stages", []) else {}
-    progress = lambda step, later: tell(step, later, seconds)  # noqa: E731
+    shares = english_beside_code(free_memory(), os.cpu_count() or 1)    # (empty: one step after another)
+    doing, keep = [], threading.RLock()                                 # the stages being done now; held while the journal changes
 
-    def to_come(done, after=None):
-        """The steps after `after` that `done` does not hold: what the progress bar still has to cover."""
-        return [s for s in STAGES[STAGES.index(after) + 1 if after else 0:] if s not in done] + ["finishing"]
+    def progress(steps, done):
+        """Tell the progress bar the steps being done and the ones that neither they nor `done` hold."""
+        tell(list(steps), [s for s in STAGES if s not in done and s not in steps] + ["finishing"], seconds, bool(shares))
 
     if not journal and b.donor:
-        progress("copy", to_come(seeded_stages(b)))
+        progress(["copy"], seeded_stages(b))
         G.remove_tree(library)
         seed_generation(b, library, install, report)
         journal = json_file(state)
@@ -606,20 +699,30 @@ def run_build(b):
             raise SetupError(f"{path.name} is damaged but in use. Close {GAME_EXE.name} and run Setup again.") from error
 
     def stage(name, label, work, outputs):
-        attempt.stage(name)
-        if name in completed and all(path.is_file() and path.stat().st_size for path in outputs):
-            report(f"{label} - already complete")
-            return
-        report(label)
-        if name in completed:
-            del completed[completed.index(name):]
-            atomic_text(state, json.dumps(journal, indent=2) + "\n")
-        progress(name, to_come(completed, name))
-        work()
-        check_paths(outputs)
-        completed.append(name)
-        completed.sort(key=STAGES.index)   # (a repair does a stage in the middle again)
-        atomic_text(state, json.dumps(journal, indent=2) + "\n")
+        with keep:
+            attempt.stage(name, tuple(doing))
+            if name in completed and all(path.is_file() and path.stat().st_size for path in outputs):
+                report(f"{label} - already complete")
+                return
+            report(label)
+            if name in completed:
+                completed[:] = [s for s in completed if s != name and s not in REMADE_AFTER[name]]
+                atomic_text(state, json.dumps(journal, indent=2) + "\n")
+            doing.append(name)
+            progress(doing, completed)
+        try:
+            work()
+            check_paths(outputs)
+            with keep:
+                completed.append(name)
+                completed.sort(key=STAGES.index)   # (a repair does a stage in the middle again)
+                atomic_text(state, json.dumps(journal, indent=2) + "\n")
+                attempt.ended(name)
+        finally:
+            with keep:
+                doing.remove(name)
+                if doing:          # (the other lane's goes on: this one leaves the bar and the list now)
+                    progress(doing, completed)
 
     if "firmware" not in completed and free_bytes(ROOT) < BUILD_SPACE:
         raise SetupError("Setup needs 14 GB of available space on the release drive to build the game.")
@@ -696,8 +799,6 @@ def run_build(b):
             if line.startswith(("Finished files", "The list of finished files")):
                 report(line)
 
-    stage("analyze", "Analyzing the game and firmware modules", analyze, [title / "analysis/eboot.data.json"])
-
     def recompile():
         pipeline("recompile", "recompile", TITLE)
         command("labels", [PYTHON, "-I", "-B", engine_root / "dev/psnova/check_labels.py", recomp, "game"])
@@ -705,24 +806,54 @@ def run_build(b):
             check_paths([recomp / f"{name}.c" if (recomp / f"{name}.c").is_file() else recomp / f"obj_win/{name}.o"])
 
     image_files = [recomp / "game.img"] + [recomp / (Path(name).name.split(".")[0] + ".img") for name in FIRMWARE_MODULES]
-    stage("recompile", "Recompiling Vita code and checking generated labels", recompile, image_files + [recomp / ".recompile_inputs"])
-    stage("build", "Building the Windows game executable", lambda: pipeline("build", "build", TITLE),
-          program)
     game_data = recomp / "fs/app0"
     english = recomp / "fs/lang/en"
     english.mkdir(parents=True, exist_ok=True)
     text_root, movies_root = b.sourceset.roots["text"], b.sourceset.roots["movies"]
-    stage("english-text", "Building English menus and dialogue",
-          lambda: command("english-text", [PYTHON, "-I", "-B", "-u", text_root / "build_text.py", game_data / BASE,
-                                           game_data / PATCH, english / PATCH, "--font", b.font], cwd=ENGINE), [english / PATCH])
-    stage("english-movies", "Building the English movie subtitles",
-          lambda: command("english-movies", [PYTHON, "-s", "-B", "-u", movies_root / "build_movies.py", game_data / MOVIE,
-                                             english / MOVIE, "--font", b.font, "--ffmpeg", FFMPEG,
-                                             "--work", install / "movie-work"], cwd=ENGINE,
-                          extra_env={"PYTHONPATH": str(engine_root / "pipeline" / "cri")}), [english / MOVIE])
+
+    def english_step(name, argv, extra_env=None):
+        share = {"RECOMP_JOBS": str(shares[name])} if name in shares else {}
+        command(name, argv, cwd=ENGINE, extra_env={**share, **(extra_env or {})}, beside=beside if shares else None)
+
+    def english_text():
+        english_step("english-text", [PYTHON, "-I", "-B", "-u", text_root / "build_text.py", game_data / BASE, game_data / PATCH,
+                                      english / PATCH, "--font", b.font])
+
+    def english_movies():
+        english_step("english-movies", [PYTHON, "-s", "-B", "-u", movies_root / "build_movies.py", game_data / MOVIE, english / MOVIE,
+                                        "--font", b.font, "--ffmpeg", FFMPEG, "--work", install / "movie-work"],
+                     {"PYTHONPATH": str(engine_root / "pipeline" / "cri")})
+
+    made = {
+        "analyze": ("Analyzing the game and firmware modules", analyze, [title / "analysis/eboot.data.json"]),
+        "recompile": ("Recompiling Vita code and checking generated labels", recompile, image_files + [recomp / ".recompile_inputs"]),
+        "build": ("Building the Windows game executable", lambda: pipeline("build", "build", TITLE), program),
+        "english-text": ("Building English menus and dialogue", english_text, [english / PATCH]),
+        "english-movies": ("Building the English movie subtitles", english_movies, [english / MOVIE]),
+    }
+    beside = Beside() if shares else None
+
+    def run_lane(lane):
+        for name in lane:
+            try:
+                stage(name, *made[name])
+            finally:
+                if beside and name == "analyze":
+                    beside.all_cores()
+
+    lane_work = [lambda lane=lane: run_lane(lane) for lane in LANES]
+    if shares:
+        problems = side_by_side(lane_work)
+        for problem in problems:   # (only when it fails with the PC to itself too is it one for you to solve)
+            report(f"A step did not work beside the others and is done again: {str(problem).splitlines()[0]}")
+        lane_work = lane_work if problems else []
+        if problems:
+            shares.clear()
+    for work in lane_work:
+        work()
     shutil.rmtree(install / "movie-work", ignore_errors=True)   # scratch frames from the subtitle build
     attempt.stage("finishing")
-    progress("finishing", [])
+    tell(["finishing"], [], seconds, bool(shares))
     report("Installing the English language and game launcher")
     atomic_text(english / "language.txt", "English\n")
     atomic_text(english.parent / "default.txt", "en\n")
