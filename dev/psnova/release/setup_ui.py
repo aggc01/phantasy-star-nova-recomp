@@ -50,7 +50,7 @@ class BuildProgress:
     grow when a PC turns out slower."""
 
     TRUST = 200    # the usual pace counts as this many seconds already seen, so the first short steps (reading and writing
-                   # files) do not decide it alone; it fades out as longer steps finish
+                   # files) do not decide it alone; it fades out as longer steps finish. In a short build, a tenth of its time
 
     def __init__(self, clock=time.monotonic):
         self.clock = clock
@@ -72,17 +72,18 @@ class BuildProgress:
             self.done += 1
         self.step, self.later, self.started = step, list(later), now
         self.planned += [s for s in (step, *later) if s not in self.planned]
+        self.trust = min(self.TRUST, sum(self.usual(s) for s in self.planned) / 10)
 
     def pace(self):
         """How much longer than usual this PC takes (2.0: twice as long). A step running over its time counts at once."""
         elapsed, usual = self.clock() - self.started, self.usual(self.step)
-        trust = max(self.TRUST - 0.7 * self.work, 1)
+        trust = max(self.trust - 0.7 * self.work, 1)
         finished = (self.spent + trust) / (self.work + trust)
         return min(max(finished, (self.spent + elapsed + trust) / (self.work + usual + trust), 0.25), 10.0)
 
     def measured(self):
         """Whether the pace says something about this PC yet: a long step has finished, or runs over its usual time."""
-        return self.work >= self.TRUST or self.pace() > 1.1
+        return self.work >= self.trust or self.pace() > 1.1
 
     def part(self):
         """How much of the running step is done, 0 to 1."""

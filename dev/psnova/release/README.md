@@ -134,7 +134,7 @@ Run **Setup Phantasy Star Nova.exe** again to resume an interrupted setup. Finis
 | --- | --- | --- |
 | English menus and dialogue | only the English text archive | a few minutes |
 | English movie subtitles | only the English movie archive | about ten minutes |
-| The game's engine | the game itself, from the game data already on your PC | about half an hour |
+| The game's engine | the game program, from the game data already on your PC. The parts of the game's code that stay the same are kept | MINUTES |
 
 Nothing is installed until you click **Update**, and the game has to be closed. The new build is made next to your working one and only switched on when it is complete and checked, so a stopped or failed update leaves the build you were playing untouched. **Check for updates** asks the feed again right away. With no connection the check fails quietly and the game starts as usual. Updates are signed: Setup checks the signature and every download's SHA-256 before it unpacks or runs anything, and ignores an older release than one it already took. Changes to Setup's own programs, the bundled Python or the build tools come only with a new release download: extract it over the old folder, open Setup and click **Update the game**. It does not need your game files if they are gone.
 

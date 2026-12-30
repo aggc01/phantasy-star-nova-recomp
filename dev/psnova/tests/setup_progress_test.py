@@ -1,7 +1,8 @@
 """setup_progress_test.py
 
 Checks the percent and the time left of a build in the Setup window (setup_ui.BuildProgress) with a made-up clock: a normal, a
-slow and a fast PC, a step that takes far longer than usual, and an update that reuses most of a build. The window itself is
+slow and a fast PC, a step that takes far longer than usual, an update that reuses most of a build, and one that finds the
+game's code in it (setup.shorter_steps). The window itself is
 in setup_window_test.py. No game data. Prints PASS/FAIL per check; exit 1 on any failure."""
 import sys
 from pathlib import Path
@@ -25,14 +26,14 @@ check(set(UI.STEPS) == {"copy", *S.STAGES, "finishing"}, "every stage of setup.p
 check([s for _name, steps in UI.PHASES for s in steps] == list(UI.STEPS), "and is in the window's list, in order")
 
 
-def play(steps, seconds):
+def play(steps, seconds, told=None):
     """Runs the steps against a made-up clock. Returns [(real share of the time, percent shown,
     real seconds left, seconds left shown)], one a second."""
     now = [0.0]
     bar = UI.BuildProgress(clock=lambda: now[0])
     total, seen = sum(seconds(s) for s in steps), []
     for i, name in enumerate(steps):
-        bar.start(name, steps[i + 1:])
+        bar.start(name, steps[i + 1:], told)
         end = now[0] + seconds(name)
         while now[0] < end:
             seen.append((100 * now[0] / total, bar.percent(), total - now[0], bar.seconds_left()))
@@ -52,6 +53,12 @@ for what, seconds, limit in (("the usual PC", usual, 5), ("a PC three times slow
           f"{what}: never goes back, ends at {shown[-1]:.0f}%, at most {off:.0f} points from the real share")
 update = play(["copy", "english-text", "finishing"], usual)
 check(max(abs(s[0] - s[1]) for s in update) <= 8, "an update that reuses most of a build fills the whole bar too")
+
+short = {**S.KEPT_SECONDS, "copy": 60}
+for what, times in (("an update that finds the game's code in the earlier build", 1), ("    on a PC three times slower", 3)):
+    seen = play(["copy", "import", "analyze", "recompile", "build", "finishing"], lambda s: times * short.get(s, usual(s)), S.KEPT_SECONDS)
+    share, left = max(abs(s[0] - s[1]) for s in seen), max(s[3] for s in seen)
+    check(share <= 35 and left < 900 * times, f"{what}: at most {share:.0f} points from the real share, never says more than {left / 60:.0f} minutes")
 
 # the time left: a real install (12-23, 34 minutes; the seconds of each step), then the same on slower and faster PCs
 real = dict(zip(whole, (10, 12, 6, 7, 250, 391, 426, 360, 546, 25)))

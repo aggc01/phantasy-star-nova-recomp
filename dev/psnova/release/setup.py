@@ -72,6 +72,7 @@ STAGES = ("firmware", "base", "update", "import", "analyze", "recompile", "build
 NATIVE_STAGES = STAGES[:7]
 DATA_STAGES = STAGES[:3]
 UPDATE_HEADROOM = 1_500_000_000
+TRANSLATED_CODE = 1_250_000_000      # room for the generated C, which a build that kept its code from an earlier one does not have
 BUILD_SPACE = 14 * 1024**3
 
 
@@ -418,7 +419,7 @@ def seed_generation(b, library, install, report):
     level = "native" if b.seeded["reuse"]["native"] else "data"
     source = DATA / "installs" / b.donor / "library"
     need = G.tree_bytes(source)
-    if free_bytes(DATA) < need + UPDATE_HEADROOM // 2:
+    if free_bytes(DATA) < need + (UPDATE_HEADROOM // 2 if level == "native" else TRANSLATED_CODE):
         raise SetupError(f"Not enough free space to prepare the new build: it needs about {need / 1e9:.1f} GB and "
                          f"{free_bytes(DATA) / 1e9:.1f} GB is free. The installed game is untouched. Free up space and try again.")
     report(f"Copying the prepared game from build {b.donor[:8]} ({need / 1e9:.1f} GB) instead of rebuilding it")
