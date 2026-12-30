@@ -68,7 +68,7 @@
  *   focus_pause   overlay.cpp 0 | 1 (default 0)     the game paused while another window has the focus
  *   focus_mute    window.c    0 | 1 (default 0)     silent while another window has the focus
  *   stick_deadzone window.c   0..0.4 (default 0)    a radial dead zone on each stick, the rest stretched to full tilt (a drifting stick)
- *   osd           metrics.c   0 | 1 | 2                 the F1 overlay's level
+ *   osd           metrics.c   0 | 1 | 2                 the F1 panel's level: off, the frame rate, also the PC's load
  *   view_distance hooks.c     1..3 (default 1, the game's own): how much further faded-out scenery reaches
  *                             (Uncharted: the floor's rocks and foliage; RECOMP_VIEW_DISTANCE wins; read live)
  *   fov           hooks.c     a multiplier, 1.0 = the game's own vertical field of view (Unit 13's

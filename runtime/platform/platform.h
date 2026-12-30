@@ -43,6 +43,12 @@ void plat_sleep_ns(uint64_t ns);                         /* as precise as the pl
 int plat_mem_stats(double *proc_mb, double *total_mb);   /* this process's resident memory and the machine's physical memory, MB; 0 if unknown */
 int plat_gpu_stats(double *busy_pct, double *vram_mb, double *vram_total_mb);   /* this process's GPU load (the busiest engine type, as
                                                           * Task Manager shows it), its video memory and the GPU's own; 0 where the system has no counters */
+int plat_thread_count(void);                             /* this process's threads; 0 if unknown */
+/* how busy the whole machine is, for the F1 panel: every program's share, not only the game's. -1: this machine doesn't give the
+ * number. `gpu`: the name of the GPU the game draws on, so with two the right one answers (none yet: its numbers wait). Loads are what happened since the
+ * call before, so the first call has none. It can take tens of ms: one thread calls it (metrics.c's sampler). */
+typedef struct { double cpu_pct, ram_mb, ram_total_mb, gpu_pct, gpu_temp_c, gpu_power_w, vram_mb, vram_total_mb; } PlatLoad;
+void plat_machine_load(const char *gpu, PlatLoad *out);
 
 /* the GPU driver's shader disk cache in a folder of this build's own, before the first Vulkan call (Windows: NVIDIA keeps one
  * 1 GiB cache per exe NAME and every game's program is game_host.exe; elsewhere nothing) */

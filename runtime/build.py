@@ -136,7 +136,7 @@ def main(argv):
         # win32_compat.h: the POSIX names Windows spells differently (mkdir's mode, pread, realpath); 64-bit off_t;
         # mingw-w64's localtime_r/gmtime_r
         FLAGS += ["-D_FILE_OFFSET_BITS=64", "-D_POSIX_THREAD_SAFE_FUNCTIONS", "-include", os.path.join(RT, "platform", "win32_compat.h"), "-I", os.path.join(WT, "zlib", "include")]
-        PLATFORM = [part("platform_win32"), part("win32_compat")]
+        PLATFORM = [part("platform_win32"), part("load_win32"), part("win32_compat")]
         OUT = OUT.removesuffix(".exe") + ".exe"
         sdl_cflags = ["-I" + os.path.join(SDLW, "include")]
         sdl_libs = [os.path.join(SDLW, "lib", "libSDL3.dll.a")]   # (the import library by path: links under -static too)

@@ -30,7 +30,7 @@ static uint64_t pause_off, pause_at;   /* total real time paused so far; nonzero
 void display_set_paused(int on) {
 	uint64_t raw = raw_us(), at = __atomic_load_n(&pause_at, __ATOMIC_ACQUIRE);
 	if (on && !at) __atomic_store_n(&pause_at, raw - __atomic_load_n(&pause_off, __ATOMIC_RELAXED), __ATOMIC_RELEASE);
-	else if (!on && at) { __atomic_store_n(&pause_off, raw - at, __ATOMIC_RELEASE); __atomic_store_n(&pause_at, 0, __ATOMIC_RELEASE); }
+	else if (!on && at) { metrics_frame_gap(); __atomic_store_n(&pause_off, raw - at, __ATOMIC_RELEASE); __atomic_store_n(&pause_at, 0, __ATOMIC_RELEASE); }
 }
 static uint64_t now_us(void) { uint64_t at = __atomic_load_n(&pause_at, __ATOMIC_ACQUIRE); return at ? at : raw_us() - __atomic_load_n(&pause_off, __ATOMIC_ACQUIRE); }
 /* RECOMP_CLOCK=fixed (vitarecomp test/capture set it): the time the GAME sees -- process time, RTC

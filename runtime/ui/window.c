@@ -8,7 +8,7 @@
  *
  * keys: arrows d-pad, Z cross, X circle, A square, S triangle, Enter start, Backspace select,
  *       Q/W L/R triggers; any SDL gamepad (A/B/X/Y as cross/circle/square/triangle); F1 cycles the
- *       performance overlay off / basic (FPS + frame time) / full (metrics.c); F10 (or a gamepad's
+ *       performance panel off / the frame rate / with the PC's load (metrics.c, overlay.cpp); F10 (or a gamepad's
  *       Back+Start held together, or its Guide button) opens/closes the in-game menu (overlay.c*,
  *       Dear ImGui), Escape also closes it -- while it's open every key/mouse/gamepad event above
  *       goes to the menu instead, not the game (see the event loop's own comment on why). The mouse
@@ -18,15 +18,15 @@
  *       hides the bar. The OS cursor hides after a few seconds still over the picture (overlay.cpp).
  * env:  RECOMP_HEADLESS=1   no window (tests, the checker); RECOMP_SCALE=n window scale (default 1)
  *       RECOMP_RENDER_SCALE=n the GPU backend's internal resolution (1-6, default 1; F2 cycles them: gfx_gpu.c)
- *       RECOMP_OSD=0|1|2    the overlay's level at start-up (default 0: see metrics.c and window_present_gpu's own comment on why the GPU path doesn't default it on)
+ *       RECOMP_OSD=0|1|2|3  the performance panel's level at start-up (default 0); 3: the technical numbers as text (metrics.c)
  *       RECOMP_METRICS=1    one performance line to stderr a second (metrics.c), with or without a window
  *       RECOMP_OSD_DUMP=f   writes the overlay's own bitmap to f once, to check the font (see metrics.c)
  *       RECOMP_OVERLAY_DUMP=f.ppm  headless: renders the in-game menu once, open, over the next
  *                           presented frame, into an offscreen texture, and writes it to f -- so the
  *                           menu can be looked at without a screen (see overlay_dump_maybe below)
- *       RECOMP_OVERLAY_DUMP_UI=menu|menu:<tab>|bar|Game|View|Controls|Help|toast|intro[:pad|:touch][@<s>]|quit|layout[,...]  what that dump
+ *       RECOMP_OVERLAY_DUMP_UI=menu|menu:<tab>|bar|Game|View|Controls|Help|toast|hud|intro[:pad|:touch][@<s>]|quit|layout[,...]  what that dump
  *                           shows (overlay.h: overlay_render_forced); several, comma-separated, write
- *                           one file each, f_<name>.ppm
+ *                           one file each, f_<name>.ppm. RECOMP_OVERLAY_DUMP_SIZE=WxH: as a window that size shows it
  */
 #include <SDL3/SDL.h>
 #include "gpulock.h"   /* every SDL submit/fence call below is the locked one: Homebrew SDL 3.4.16's Metal fence race, see that header */
@@ -1192,6 +1192,7 @@ static int osd_round_trip(SDL_GPUTexture *src, SDL_GPUTexture *dst, uint32_t w, 
 static int osd_cpu(void) { static int v = -1; if (v < 0) v = getenv("RECOMP_OSD_CPU") != 0; return v; }   /* RECOMP_OSD_CPU=1: the overlay composited into the frame's pixels on the CPU, as before the ImGui HUD */
 void window_present_gpu(void *src, uint32_t w, uint32_t h, int raw) {
 	if (!active || !gpu || !w || !h || w > 16384 || h > 16384) return;
+	metrics_set_picture(w, h, 1);
 	pthread_mutex_lock(&lock);
 	int n = (gidx + 1) % 3; if (n == gshow) n = (n + 1) % 3;
 	/* a frame over twice the window's size (render scale 4x and up on most displays) carries mip levels,
@@ -1206,15 +1207,15 @@ void window_present_gpu(void *src, uint32_t w, uint32_t h, int raw) {
 			.width = w, .height = h, .layer_count_or_depth = 1, .num_levels = levels, .sample_count = SDL_GPU_SAMPLECOUNT_1 };
 		gtex[n] = SDL_CreateGPUTexture(gpu, &ci); gtw[n] = w; gth[n] = h; gtl[n] = levels;
 	}
-	/* the overlay is off here by default (RECOMP_OSD=0, metrics.c's own comment says why): without
+	/* the performance overlay, drawn on the CPU: without
 	 * a blending shader of its own in gfx_gpu.c (not written yet), the only way to blend a
 	 * translucent overlay onto a frame that's already a GPU texture is to round-trip it through the
 	 * CPU -- download `src`, composite, re-upload into gtex[n] below -- with a GPU fence wait to
 	 * make the download safe to read. That's a real per-frame stall, only worth paying when someone
-	 * actually asked to see the overlay (F1 or RECOMP_OSD=1|2); otherwise this falls through to the
+	 * actually asked to see the overlay (F1 or RECOMP_OSD); otherwise this falls through to the
 	 * plain same-GPU blit at the bottom, unchanged from before this feature existed. */
 	/* ... which is why, with the ImGui overlay up (overlay_draws_hud: every windowed run), the lines are
-	 * now drawn by ImGui into the swapchain in the present loop below, beside the touch markers
+	 * drawn by ImGui (as a panel) into the swapchain in the present loop below, beside the touch markers
 	 * (overlay_marks), and this round trip isn't taken: the overlay on, the frame no longer costs a GPU
 	 * sync. Our test setup had osd=2 on at render scale 2: 8 MB down, 8 MB up and the frame's whole
 	 * GPU time waited for, every frame. RECOMP_OSD_CPU=1: the composite below, as before. */
@@ -1277,9 +1278,14 @@ static void overlay_dump_maybe(uint32_t base, uint32_t w, uint32_t h, uint32_t p
 	const char *path = getenv("RECOMP_OVERLAY_DUMP");
 	if (!gpu) { fprintf(stderr, "RECOMP_OVERLAY_DUMP: no GPU device, skipping\n"); return; }
 	if (!overlay_init(gpu, 0, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)) { fprintf(stderr, "RECOMP_OVERLAY_DUMP: overlay_init failed\n"); return; }
+	/* RECOMP_OVERLAY_DUMP_SIZE=WxH: as a window that size shows it, the frame stretched to fill it (a 4K or a 21:9 window on any screen) */
+	const uint32_t fw0 = w, fh0 = h; { unsigned a, b; const char *e = getenv("RECOMP_OVERLAY_DUMP_SIZE"); if (e && sscanf(e, "%ux%u", &a, &b) == 2 && a && b && a <= 8192 && b <= 8192) { w = a; h = b; } }
 	uint8_t *tmp = malloc(4u * w * h);
 	if (!tmp) return;
-	for (uint32_t y = 0; y < h; y++) memcpy(tmp + 4u * w * y, G(base + 4 * pitch * y), 4u * w);
+	for (uint32_t y = 0; y < h; y++) {
+		const uint32_t *row = (const uint32_t *)G(base + 4 * pitch * (uint32_t)((uint64_t)y * fh0 / h)); uint32_t *to = (uint32_t *)(tmp + 4u * w * y);
+		for (uint32_t x = 0; x < w; x++) to[x] = row[(uint64_t)x * fw0 / w];
+	}
 	SDL_GPUTextureCreateInfo ci = { .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
 		.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
 		.width = w, .height = h, .layer_count_or_depth = 1, .num_levels = 1, .sample_count = SDL_GPU_SAMPLECOUNT_1 };
@@ -1343,6 +1349,7 @@ void window_present(uint32_t base, uint32_t w, uint32_t h, uint32_t pitch) {
 	if (!w || !h || w > 4096 || h > 4096) return;
 	overlay_dump_maybe(base, w, h, pitch);
 	if (!active) return;
+	metrics_set_picture(w, h, 0);
 	pthread_mutex_lock(&lock);
 	gnew = 0; gshow = -1;   /* a software frame supersedes any GPU one */
 	if (!frame || fw != w || fh != h) { free(frame); frame = malloc(4 * w * h); fw = w; fh = h; }

@@ -144,7 +144,9 @@ Most of these turn one optimisation back to the slower path, for an A/B comparis
 | `RECOMP_GPU_HDR_RG11B10=1` | Store HDR lighting targets in a 4-byte format. Not usable: games read the alpha this format drops. |
 | `RECOMP_GPU_NO_PRESENT=1` | Present through guest memory instead of from the GPU texture. |
 | `RECOMP_SHADER_CACHE=<dir>\|0` | Where translated shaders are cached (default `shader_cache/` beside the game), or 0 for no cache. |
-| `RECOMP_OSD_CPU=1` | Draw the F1 overlay on the CPU instead of with ImGui. |
+| `RECOMP_OSD=3` | The technical numbers as text over the game: speed, scenes, draws, render and present time, audio queue. |
+| `RECOMP_OSD_CPU=1` | Draw the F1 overlay on the CPU, as text, instead of as ImGui's panel. |
+| `RECOMP_GPU_SENSORS=0` | The F1 panel without the GPU driver's own library, as on a GPU that has none: load and memory from Windows' counters, no temperature or power. |
 
 **Texture changes** are found by write-protecting the guest pages under cached textures (`runtime/gfx/guestwatch.c`):
 the first CPU write to one faults and marks the texture stale. A system call that writes guest memory, such as a file

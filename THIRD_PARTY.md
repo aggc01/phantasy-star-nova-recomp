@@ -21,7 +21,7 @@ listed under "Ported from". Each keeps its own licence, whose text travels with 
 
 ## Ported from
 
-Written in Python after these projects' code, which they credit in their headers.
+Written after these projects' code, which the files credit in their headers.
 
 | Here | Ported from | Licence |
 |---|---|---|
@@ -30,6 +30,9 @@ Written in Python after these projects' code, which they credit in their headers
 | the PKG format Vita3K credits | [pkg2zip](https://github.com/mmozeiko/pkg2zip) | Unlicense |
 | `decrypt/vitadecrypt/pfs.py` | [psvpfstools](https://github.com/motoharu-gosuto/psvpfstools) and Vita3K's [psvpfsparser](https://github.com/Vita3K/psvpfsparser) | none published |
 | `decrypt/nidmap.tsv` (function names by NID) | [VitaSDK's NID database](https://github.com/vitasdk/vita-headers) | MIT |
+| the F1 panel: `runtime/platform/load_win32.c` (the PC's load and the GPU's sensors) and its arrangement in `runtime/ui/overlay.cpp` | [TOTK-recomp](https://github.com/valentderah/totk-pc-recomp) by Valiantsin Dzerakh | MIT (`third_party/f1-panel/LICENSE.txt`) |
+| the NVIDIA sensor calls TOTK-recomp credits | [SavageWindRecomp](https://github.com/Revivedx/SavageWindRecomp) by Revivedx, its contributors and Peiikai | MIT (same file) |
+| the AMD sensor declarations TOTK-recomp credits | [AMD Display Library](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | MIT (same file) |
 
 ## Installed with it
 

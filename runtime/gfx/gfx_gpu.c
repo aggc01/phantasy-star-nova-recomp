@@ -6985,13 +6985,19 @@ static pthread_mutex_t fm_m = PTHREAD_MUTEX_INITIALIZER;
 static int fence_stats_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_GPU_FENCE_STATS"); v = e && *e && *e != '0'; } return v; }
 /* presets.c's auto-pick: the marks on while it measures (no stderr line), and every finished frame's busy time summed for it */
 static volatile int busy_want; static uint64_t busy_acc; static uint32_t busy_frames;
-static int fence_on(void) { return fence_stats_on() || busy_want; }
+/* the F1 panel's: the marks on while it is up (busy_watch), and a total that only grows, so it doesn't meet the auto-pick's */
+static volatile int busy_watch; static uint64_t watch_acc; static uint32_t watch_frames;
+static int busy_on(void) { return busy_want || busy_watch; }
+static int fence_on(void) { return fence_stats_on() || busy_on(); }
+void gfx_gpu_busy_watch(int on) { busy_watch = on; }
+void gfx_gpu_busy_total(uint64_t *us, uint32_t *frames) { pthread_mutex_lock(&fm_m); *us = watch_acc; *frames = watch_frames; pthread_mutex_unlock(&fm_m); }
+const char *gfx_gpu_name(void) { SDL_GPUDevice *d = gpu(); return d ? SDL_GetStringProperty(SDL_GetGPUDeviceProperties(d), SDL_PROP_GPU_DEVICE_NAME_STRING, "") : ""; }   /* "" before the device is made */
 void gfx_gpu_busy_measure(int on) { pthread_mutex_lock(&fm_m); busy_acc = 0; busy_frames = 0; pthread_mutex_unlock(&fm_m); busy_want = on; }
 int gfx_gpu_busy_read(double *ms) { pthread_mutex_lock(&fm_m); int n = (int)busy_frames; *ms = n ? busy_acc / 1e3 / n : 0; pthread_mutex_unlock(&fm_m); return n; }   /* frames summed since gfx_gpu_busy_measure(1), and their mean busy ms */
 static void *fm_poll(void *arg) {
 	(void)arg;
 	for (;;) {
-		usleep(fence_stats_on() || busy_want || fm_r != fm_w ? 100 : 20000);   /* (100 us while marks are in use; at rest after the auto-pick's measurement, 50 wakes a second) */
+		usleep(fence_on() || fm_r != fm_w ? 100 : 20000);   /* (100 us while marks are in use; at rest after the auto-pick's measurement, 50 wakes a second) */
 		pthread_mutex_lock(&fm_m);
 		for (int i = fm_r; i != fm_w; i = (i + 1) % NFM) if (fm[i].state == 1 && fm[i].f && SDL_QueryGPUFence(gpu(), fm[i].f)) { fm[i].done = us_now(); fm[i].state = 2; }
 		pthread_mutex_unlock(&fm_m);
@@ -7011,7 +7017,7 @@ static void fence_mark(int present) {
 		fmst.acc_busy += busy; fmst.frame_acc += busy; fmst.nmarks++;
 		{ static int tr = -1; if (tr < 0) { const char *te = getenv("RECOMP_GPU_FENCE_TRACE"); tr = te && *te && *te != '0'; }
 		  if (tr) fprintf(stderr, "    gpu fence mark %u%s: busy %.2f ms, submit->done %.2f ms, idle before %.2f ms [f%llu %s]\n", fmst.nmarks, e->present ? " (present)" : "", busy / 1e3, (e->done - e->submit) / 1e3, idle / 1e3, (unsigned long long)e->frame, e->tag); }
-		if (e->present) { busy_acc += fmst.frame_acc; busy_frames++; uint64_t lat = e->done - e->submit; fmst.acc_lat += lat; if (lat > fmst.max_lat) fmst.max_lat = lat; if (fmst.frame_acc > fmst.max_frame) fmst.max_frame = fmst.frame_acc; fmst.frame_acc = 0; fmst.nframes++; }
+		if (e->present) { busy_acc += fmst.frame_acc; busy_frames++; watch_acc += fmst.frame_acc; watch_frames++; uint64_t lat = e->done - e->submit; fmst.acc_lat += lat; if (lat > fmst.max_lat) fmst.max_lat = lat; if (fmst.frame_acc > fmst.max_frame) fmst.max_frame = fmst.frame_acc; fmst.frame_acc = 0; fmst.nframes++; }
 		SDL_ReleaseGPUFence(gpu(), e->f); e->f = 0; e->state = 0;
 		fm_r = (fm_r + 1) % NFM;
 	}
@@ -7247,7 +7253,7 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
 	render_scale_init();
 	hud_note_present(base);
 	if (gpu()) { batch_flush("present"); readbacks_complete_at_present(); vis_complete(0); }   /* normally empty: the scene's end flushed; the CPU reads its readbacks from the next frame on */
-	if (gpu() && fence_stats_on()) fence_stats_present(); else if (gpu() && busy_want) fence_mark(1);
+	if (gpu() && fence_stats_on()) fence_stats_present(); else if (gpu() && busy_on()) fence_mark(1);
 	if (gpu()) gfx_preset_frame((int)metrics_frame_draws());   /* the auto-pick's clock: the last game frame's draws (presets.c) */
 	if (stats) {
 		fprintf(stderr, "    gpu stats: frame %llu: %u draws on the GPU (%llu indices), %u on the software path this frame, %u skipped (building), %u readbacks, tables %d shaders %d pipelines", (unsigned long long)gpu_frame_no, n_gpu_draws, (unsigned long long)n_gpu_indices, n_fallback, n_async_skips, n_readbacks, nshaders, npipelines); n_readbacks = 0; n_gpu_indices = 0; if (!hitch_log()) n_async_skips = 0;

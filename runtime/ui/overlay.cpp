@@ -12,7 +12,7 @@
  *   - the full menu (build_ui; F10, Escape, Back+Start or Guide in window.c): a tabbed window with
  *     every setting, the controls reference and the help page. The game is paused while it's up
  *     (display.c), every event is ImGui's (window.c), keyboard and gamepad navigation are on.
- *   - closed (build_closed): the HUD -- the performance overlay's lines and the gamepad-touch
+ *   - closed (build_closed): the HUD -- the performance overlay (build_panel) and the gamepad-touch
  *     markers -- plus the MENU BAR: a strip that slides down from the window's top edge when the
  *     pointer rests within a few pixels of it (or the pull tab at the top centre is tapped: touch
  *     has no hover), stays while the pointer is over it or one of its menus is open, and slides
@@ -75,14 +75,13 @@ int gfx_gpu_ui_filter_default_hd(void);
 #include "online/m2.h"   /* (online_status: the Game page's Online now) */
 int net_adhoc_active(void); int net_adhoc_just_left(void); extern int (*window_game_together)(void); int net_online(void); int net_online_default(void); const char *net_online_needs(void);
 /* display.c */
-void display_set_paused(int on);
+void display_set_paused(int on); int display_frame_rate(void);   /* the frame rate limit in force: 30, 60, ... 1000 for Unlimited */
 /* window.c */
 int window_get_aspect(void); void window_set_aspect(int mode);
 int window_get_fullscreen(void); void window_set_fullscreen(int on);
 int window_get_mode(void); int window_fullscreen_plain(void); void window_set_mode(int m);   /* 0 windowed, 1 borderless, 2 exclusive fullscreen */
 int window_display_count(void); int window_display_label(int i, char *buf, int n); int window_display_current(void); void window_display_set(int i);
 int window_focused(void);
-int metrics_frame_times(float *ms, int max);
 int window_raw_look(void); void window_set_raw_look(int on);
 int window_controls_count(void);
 int window_gyro_present(void);
@@ -105,10 +104,7 @@ int window_aspect_supported(void);
 const char *window_aspect_default(void);
 float window_aspect_widen(void);
 float window_aspect_heighten(void); extern int window_aspect_tall;
-/* metrics.c: the F1 overlay's level, direct (not just cycling) and F1's cycle, and the live fps for the Performance page */
-int metrics_osd_level(void); void metrics_osd_set(int level); void metrics_osd_cycle(void);
-double metrics_fps(void);
-int metrics_osd_lines(char (*out)[40], int max);   /* the F1 overlay's text, drawn here as the HUD (overlay_marks) */
+#include "metrics.h"   /* the F1 overlay: its level, its numbers (build_panel), the live fps and the frame times for the Performance page */
 /* settings.c */
 int settings_has(const char *key);
 int settings_int(const char *key, int def);
@@ -207,6 +203,7 @@ static bool g_layout_card, g_layout_remember;
 /* the game's UI font (ui_font_ttf.h, embedded by runtime/build.py) for the F10 menu, with the system's face and a Japanese one
  * merged in for the glyphs it lacks (x, arrows, Arabic, kana); none embedded: null, the menu keeps the system's face */
 static ImFont *g_menu_font;
+static ImFont *g_bold_font;   /* (null: none on this system) */
 static ImFont *menu_font_load(ImGuiIO &io) {
 	if (!ui_font_ttf_len) return nullptr;
 	ImFontConfig cfg; cfg.FontDataOwnedByAtlas = false;   /* (a static array: the atlas must not free it) */
@@ -230,6 +227,7 @@ int overlay_init(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTextureFormat
 		depends on a DPI scale the headless path never sets, and picks a degenerate (zero-size) one */
 	ui::apply(15.0f, 1.0f);     /* the launcher's look (ui_theme.h), a point smaller: the menu sits over a 960x544 game */
 	g_menu_font = menu_font_load(io);   /* the F10 menu's face: the game's own (null: the system's) */
+	{ struct stat st; if (stat("C:\\Windows\\Fonts\\seguisb.ttf", &st) == 0) g_bold_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\seguisb.ttf"); }   /* the F1 panel's names and its big number: Segoe UI Semibold (elsewhere the system's face) */
 	gl::cur_look() = nova_title() ? &gl::nova_look() : &gl::neutral_look();
 	g_has_window = window != nullptr; g_window = window;
 	if (g_has_window && !ImGui_ImplSDL3_InitForSDLGPU(window)) { ImGui::DestroyContext(g_ctx); g_ctx = nullptr; return 0; }
@@ -671,8 +669,8 @@ static void page_performance(void) {
 	frame_graph();
 	ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.3f));
 	if (!gl::rows_begin("perf")) return;
-	gl::row("On-screen stats", "Frame rate and timings drawn over the game. F1 cycles them.");
-	{ static const char *const names[3] = {"Off##osd", "FPS##osd", "Full##osd"}; int lvl = metrics_osd_level(); if (gl::choice(names, 3, &lvl)) set_osd(lvl); }
+	gl::row("On-screen stats", "FPS: the frame rate, the frame time and the last frames as a graph. Full: also the 1% low and how busy this PC is. F1 changes it while you play.");
+	{ static const char *const names[3] = {"Off##osd", "FPS##osd", "Full##osd"}; int lvl = metrics_osd_level(); if (lvl > 2) lvl = 2; if (gl::choice(names, 3, &lvl)) set_osd(lvl); }
 	gl::row("Graphics for this PC", "Measures the GPU for 5 s of play (in a 3D scene: a field, the base) and picks the graphics preset that keeps 60 fps with room to spare, as on the first start.");
 	if (gfx_preset_autopick_busy()) ImGui::TextDisabled("Measuring when the game is back in a 3D scene…");
 	else if (ImGui::Button("Test this PC again")) { gfx_preset_autopick_again(); overlay_close(); }
@@ -1660,18 +1658,140 @@ static void build_pause_banner(float w, float hgt) {
 	dl->AddText(font, fs * 0.5f, ImVec2(w * 0.5f - s2.x * 0.5f, p0.y + 2 * pad + s1.y), gl::col(gl::L().muted), l2);
 }
 /* the HUD while the menu is closed: the touch markers (window.c's gamepad touch) and the performance overlay
- * (metrics.c's F1 lines) -- no window, no input, the foreground draw list only */
+ * (metrics.c's numbers, F1) -- no window, no input, the foreground draw list only */
 static const OverlayMark *g_marks; static int g_nmarks;
 static float g_rear[4];   /* the rear panel's rows on the picture, in window points (x, y, w, h); w 0: none */
-static char g_osd[9][40]; static int g_nosd;   /* the overlay's lines this frame (metrics_osd_lines) */
+static char g_osd[9][40]; static int g_nosd;   /* the text level's lines this frame (metrics_osd_lines) */
+static int g_panel; static MetricsPanel g_mp;     /* the F1 panel's level this frame (0 none) and its numbers */
 int overlay_draws_hud(void) { return g_ctx && g_has_window; }
+static void hud_read(void) {   /* what the performance overlay shows this frame */
+	static const bool pixels = std::getenv("RECOMP_OSD_CPU") != nullptr;   /* (window.c draws the text into the frame instead) */
+	g_panel = pixels ? 0 : metrics_panel(&g_mp); g_nosd = pixels ? 0 : metrics_osd_lines(g_osd, 9);
+}
+/* ---- the F1 panel, in the picture's top left corner, the one place Phantasy Star Nova keeps nothing during play. F1 once: the
+ * frame rate, the frame time and the last frames as bars. F1 twice: also the 1% low and what the PC is doing. Its size follows
+ * the window's height, every number is right-aligned in a place of its own, so nothing moves as the numbers change, and what
+ * this PC doesn't tell is left out. The arrangement and the colours follow TOTK-recomp's panel (runtime/ui/menu.cpp's perf_*,
+ * MIT, Copyright (c) 2026 Valiantsin Dzerakh: third_party/f1-panel/LICENSE.txt). */
+#define PANEL_WHITE IM_COL32(245, 243, 236, 255)
+#define PANEL_DIM IM_COL32(158, 164, 160, 255)
+#define PANEL_GOOD IM_COL32(104, 214, 120, 255)
+#define PANEL_MID IM_COL32(245, 190, 72, 255)
+#define PANEL_BAD IM_COL32(240, 96, 84, 255)
+#define PANEL_GPU IM_COL32(140, 212, 79, 255)
+#define PANEL_CPU IM_COL32(76, 170, 226, 255)
+#define PANEL_RAM IM_COL32(214, 125, 186, 255)
+#define PANEL_PICTURE IM_COL32(158, 178, 242, 255)
+#define PANEL_TIME IM_COL32(237, 194, 84, 255)
+static void build_panel(ImDrawList *dl) {
+	const ImVec2 ds = ImGui::GetIO().DisplaySize; const bool full = g_panel == 2; const MetricsPanel &m = g_mp;
+	const float k = fmaxf(0.7f, fminf(ds.y / 1080.0f, ds.x / 1280.0f));
+	auto S = [k](float v) { return floorf(v * k + 0.5f); };
+	ImFont *plain = ImGui::GetFont(), *bold = g_bold_font ? g_bold_font : plain;
+	auto F = [&](float size) { return S(size * 1.33f); };   /* a letter size as ImGui counts it: the height of a line, a third more in these faces */
+	auto wide = [&](ImFont *f, float size, const char *t) { return f->CalcTextSizeA(F(size), FLT_MAX, 0.0f, t).x; };
+	auto text = [&](ImFont *f, float size, float x, float baseline, ImU32 c, const char *t, bool right = false) {
+		const float px = F(size); if (right) x -= wide(f, size, t);
+		dl->AddText(f, px, ImVec2(floorf(x), floorf(baseline - f->GetFontBaked(px)->Ascent)), c, t);
+	};
+	char b[64];
+
+	/* the frame rate to compare with is the limit you chose, so 30 is as good at 30 as 120 at 120. Unlimited has none: a frame is
+	 * then slow against the average */
+	int limit = display_frame_rate(); if (limit > 60 && fps_max() <= 60) limit = 60;
+	const bool limited = limit > 0 && limit < 1000; const float target = limited ? 1000.0f / limit : m.frame_ms > 0 ? (float)m.frame_ms : 1000.0f / 60;
+	/* red is for what you'd feel: with a limit above 60, a steady 60 is only yellow (the title and the loads run at 60 whatever the limit) */
+	auto rate = [&](double fps, double good, double mid) { const double want = limited ? limit : 60; return fps >= want * good ? PANEL_GOOD : fps >= fmin(want * mid, 60 * good) ? PANEL_MID : PANEL_BAD; };
+	const float slow = fmaxf(target * 1.8f, 18.5f);
+
+	/* the rows: a number this PC has given once keeps its row */
+	static bool has_gpu, has_cpu, has_vram, has_ram, has_ms; const PlatLoad &pc = m.pc;
+	if (full && m.pc_known) { has_gpu |= pc.gpu_pct >= 0 || pc.gpu_temp_c >= 0; has_cpu |= pc.cpu_pct >= 0; has_vram |= pc.vram_mb >= 0; has_ram |= pc.ram_mb >= 0; }
+	has_ms |= m.gpu_ms >= 0;
+	const bool wait = full && !m.pc_known && !(has_gpu || has_cpu || has_vram || has_ram);   /* (nothing read yet: every row, empty, for a moment) */
+	const int rows = !full ? 0 : wait ? 4 : has_gpu + has_cpu + has_vram + has_ram, lines = (m.picture_w > 0) + has_ms;
+	const float x = S(12), y = S(12) + floorf(g_bar_h * g_bar_vis), w = S(full ? 392 : 262), h = S(full ? 142 + 32 * rows + (lines ? 10 + 25 * lines : 0) + 10 : 92);
+	dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), IM_COL32(13, 16, 21, 189), S(12));
+	const float L = x + S(full ? 18 : 16), R = x + w - S(full ? 18 : 16), base = y + S(full ? 58 : 50), big = full ? 54 : 46;
+
+	/* the frame rate, in a place as wide as the limit's digits */
+	const int fps = (int)(m.fps + 0.5), digits = fps >= 1000 ? 4 : fps >= 100 || !limited || limit >= 100 ? 3 : 2;
+	const float num = wide(bold, big, digits == 4 ? "0000" : digits == 3 ? "000" : "00");
+	const ImU32 fps_col = rate(m.fps, 0.93, 0.55);
+	snprintf(b, sizeof b, "%d", fps); text(bold, big, L + num, base, fps_col, b, true);
+	text(plain, full ? 20 : 18, L + num + S(7), base, PANEL_WHITE, "FPS");
+	snprintf(b, sizeof b, m.frame_ms < 99.95 ? "%.1f ms" : "%.0f ms", m.frame_ms);
+	text(plain, full ? 19 : 20, R, full ? y + S(32) : base, PANEL_WHITE, m.frame_ms > 0 ? b : "-", true);
+	if (full) {
+		if (m.low_fps > 0) snprintf(b, sizeof b, "%.0f", m.low_fps); else snprintf(b, sizeof b, "-");
+		const float low = wide(plain, 19, digits == 2 ? "00" : "000"); const ImU32 c = m.low_fps > 0 ? rate(m.low_fps, 0.8, 0.55) : PANEL_DIM;
+		text(plain, 19, R, base, c, b, true); text(plain, 19, R - low - S(8), base, c, "1% low", true);
+	}
+
+	/* the last frames, the newest at the right: whole pixels, so every bar is as wide as the next */
+	const float top = target * 2.4f, gy = y + S(full ? 126 : 80), gh = S(full ? 54 : 20), step = fmaxf(2.0f, S(3)), gap = step >= 3 ? fmaxf(1.0f, S(1)) : 0.0f;
+	static float ms[512]; int nb = (int)((R - L) / step); if (nb > 512) nb = 512; const int n = metrics_frame_times(ms, nb);
+	for (int i = 0; i < n; i++) {
+		const float t = ms[i], bx = R - (n - i) * step; const ImU32 c = t < target * 1.25f ? PANEL_GOOD : t < slow ? PANEL_MID : PANEL_BAD;
+		dl->AddRectFilled(ImVec2(bx, gy - fmaxf(1.0f, floorf(fminf(t, top) / top * gh))), ImVec2(bx + step - gap, gy), c);
+	}
+	if (!full) return;
+	if (limited) {
+		const float ty = gy - floorf(target / top * gh), dash = S(5), pitch = S(9), lw = fmaxf(1.0f, S(1));
+		for (float d = L; d < R; d += pitch) dl->AddRectFilled(ImVec2(d, ty), ImVec2(fminf(d + dash, R), ty + lw), PANEL_WHITE);
+		snprintf(b, sizeof b, "%d FPS", limit); const float tw = wide(plain, 16, b);
+		dl->AddRectFilled(ImVec2(R - tw - S(5), ty - S(24)), ImVec2(R, ty - S(2)), IM_COL32(13, 16, 21, 215), S(3));   /* (readable over a slow frame's tall bar too) */
+		text(plain, 16, R, ty - S(8), PANEL_WHITE, b, true);
+	}
+
+	/* what the PC is doing: a name, a bar, the number, and what goes with it */
+	float ry = y + S(142);
+	auto row = [&](const char *name, ImU32 c, double part, const char *value, const char *more) {
+		const float bl = ry + S(17), gx = L + S(66), gt = ry + S(6), gw = S(94), gb = S(10);
+		text(bold, 19, L, bl, c, name);
+		dl->AddRectFilled(ImVec2(gx, gt), ImVec2(gx + gw, gt + gb), IM_COL32(52, 58, 66, 255), gb * 0.5f);
+		if (part > 0) dl->AddRectFilled(ImVec2(gx, gt), ImVec2(gx + fmaxf(gb, floorf(gw * (float)(part > 1 ? 1 : part))), gt + gb), c, gb * 0.5f);
+		text(plain, 19, L + S(238), bl, *value == '-' ? PANEL_DIM : PANEL_WHITE, value, true);
+		if (*more) text(plain, 16, R, bl, PANEL_DIM, more, true);
+		ry += S(32);
+	};
+	auto percent = [&](double v) { if (m.pc_known && v >= 0) snprintf(b, sizeof b, "%.0f%%", v); else snprintf(b, sizeof b, "-"); return b; };
+	auto memory = [&](const char *name, ImU32 c, double used, double total) {
+		char of[32] = ""; const bool ok = m.pc_known && used >= 0;
+		if (ok) snprintf(b, sizeof b, "%.1f GB", used / 1024); else snprintf(b, sizeof b, "-");
+		if (ok && total > 0) snprintf(of, sizeof of, "of %.1f", total / 1024);
+		row(name, c, ok && total > 0 ? used / total : 0, b, of);
+	};
+	if (wait || has_gpu) {
+		char t[16] = "", p[16] = "", more[40];
+		if (m.pc_known && pc.gpu_temp_c >= 0) snprintf(t, sizeof t, "%.0f \xC2\xB0""C", pc.gpu_temp_c);
+		if (m.pc_known && pc.gpu_power_w >= 0) snprintf(p, sizeof p, "%.0f W", pc.gpu_power_w);
+		snprintf(more, sizeof more, "%s%s%s", t, *t && *p ? "   " : "", p);
+		row("GPU", PANEL_GPU, m.pc_known ? pc.gpu_pct / 100 : 0, percent(pc.gpu_pct), more);
+	}
+	if (wait || has_cpu) row("CPU", PANEL_CPU, m.pc_known ? pc.cpu_pct / 100 : 0, percent(pc.cpu_pct), "");
+	if (wait || has_vram) memory("VRAM", PANEL_GPU, pc.vram_mb, pc.vram_total_mb);
+	if (wait || has_ram) memory("RAM", PANEL_RAM, pc.ram_mb, pc.ram_total_mb);
+
+	if (!lines) return;
+	dl->AddRectFilled(ImVec2(L, ry + S(2)), ImVec2(R, ry + S(2) + fmaxf(1.0f, S(1))), IM_COL32(60, 66, 76, 255));
+	ry += S(10);
+	if (m.picture_w > 0) {
+		if (m.render_scale > 0) snprintf(b, sizeof b, "%dx, %dx%d", m.render_scale, m.picture_w, m.picture_h); else snprintf(b, sizeof b, "%dx%d", m.picture_w, m.picture_h);
+		text(plain, 16, L, ry + S(17), PANEL_PICTURE, "Picture"); text(plain, 16, R, ry + S(17), PANEL_WHITE, b, true); ry += S(25);
+	}
+	if (has_ms) {
+		if (m.gpu_ms >= 0) snprintf(b, sizeof b, "%.1f ms", m.gpu_ms); else snprintf(b, sizeof b, "-");
+		text(plain, 16, L, ry + S(17), PANEL_TIME, "GPU per frame"); text(plain, 16, R, ry + S(17), PANEL_WHITE, b, true);
+	}
+}
 static void build_marks(void) {
 	ImDrawList *dl = g_intro ? ImGui::GetForegroundDrawList() : ImGui::GetBackgroundDrawList();   /* over the game's frame (LOAD), under the bar and its menus; over the touch card */
-	if (g_nosd) {   /* the overlay: a translucent dark panel at the top-left corner with the lines, as the bitmap version drew it (metrics.c); below the bar while that's down */
-		ImFont *font = ImGui::GetFont(); float fs = ImGui::GetFontSize() * 2.0f;   /* the embedded bitmap font at an integer multiple: crisp */
-		const float x = 8, y = 8 + g_bar_h * g_bar_vis, pad = 6, lh = fs + 2; float wmax = 0;
+	if (g_panel) build_panel(dl);
+	if (g_nosd) {   /* RECOMP_OSD=3, the technical lines: plain text on a dark panel in the same corner */
+		ImFont *font = ImGui::GetFont(); const float k = fmaxf(0.7f, ImGui::GetIO().DisplaySize.y / 1080.0f), fs = floorf(20 * k), pad = floorf(8 * k), lh = floorf(24 * k), x = floorf(12 * k), y = x + g_bar_h * g_bar_vis; float wmax = 0;
 		for (int i = 0; i < g_nosd; i++) { ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, g_osd[i]); if (sz.x > wmax) wmax = sz.x; }
-		dl->AddRectFilled(ImVec2(x, y), ImVec2(x + wmax + 2 * pad, y + g_nosd * lh + 2 * pad), IM_COL32(0, 0, 0, 170));
+		dl->AddRectFilled(ImVec2(x, y), ImVec2(x + wmax + 2 * pad, y + g_nosd * lh + 2 * pad), IM_COL32(13, 16, 21, 189));
 		for (int i = 0; i < g_nosd; i++) dl->AddText(font, fs, ImVec2(x + pad, y + pad + i * lh), IM_COL32(255, 255, 255, 255), g_osd[i]);
 	}
 	if (g_rear[2] > 0) dl->AddRect(ImVec2(g_rear[0], g_rear[1]), ImVec2(g_rear[0] + g_rear[2], g_rear[1] + g_rear[3]), IM_COL32(255, 170, 60, 140), 0.0f, 2.0f);   /* (rounding 0, thickness 2: ImGui 1.92.8+ argument order -- the old (0, 0, 2.0f) put 2 in `flags`, an ImGui user-error assert) */
@@ -2531,11 +2651,11 @@ void overlay_frame(SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, uint32_t w
 }
 void overlay_marks(SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, uint32_t w, uint32_t h, double dt_s, const OverlayMark *marks, int n, const float rear_rect[4]) {
 	if (overlay_is_open()) return;   /* the menu has its own fps line (page_performance) */
-	g_nosd = metrics_osd_lines(g_osd, 9);
+	hud_read();
 	/* headless (the dump's HUD check): only with something to show. Windowed: every present -- the bar's
 	 * hover and timers, the cursor and the capture flag live in this frame (a frame that draws nothing is
 	 * a few microseconds of CPU and no render pass: render_frame) */
-	if (!g_has_window && !n && !g_nosd && !(rear_rect && rear_rect[2] > 0)) return;
+	if (!g_has_window && !n && !g_nosd && !g_panel && !(rear_rect && rear_rect[2] > 0)) return;
 	g_marks = marks; g_nmarks = n;
 	for (int i = 0; i < 4; i++) g_rear[i] = rear_rect ? rear_rect[i] : 0;
 	render_frame(cmd, target, w, h, dt_s, g_has_window, build_closed);
@@ -2544,7 +2664,7 @@ void overlay_marks(SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, uint32_t w
  * thing that makes the rest of the host think the menu is open (display.c's pause gate, window.c's
  * input routing and audio mute all key off that flag, not off anything here). `ui` (overlay.h): NULL
  * or "menu" the full menu; "bar" the menu bar down; "Game"/"View"/"Controls"/"Help" the bar with that
- * menu open; "toast" the first-launch hint and the pull tab. */
+ * menu open; "toast" the first-launch hint and the pull tab; "hud" only what play shows (the F1 panel). */
 /* one headless frame of `build`, on a command buffer of its own when drawn (the SDLGPU3 backend keeps one
  * vertex/index buffer set and one texture-upload path per frame: one drawn frame per command buffer, as
  * the interactive present loop does, keeps a later frame's uploads out of an earlier frame's draws) */
@@ -2558,7 +2678,7 @@ static void forced_frame(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32_t
 }
 void overlay_render_forced(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32_t w, uint32_t h, const char *ui) {
 	if (!g_ctx || !device) return;
-	g_nmarks = 0; g_rear[2] = 0; g_nosd = 0;
+	g_nmarks = 0; g_rear[2] = 0; g_nosd = g_panel = 0;
 	if (!ui || !*ui || !strncmp(ui, "menu", 4)) {
 		/* "menu:<tab>" opens the full menu on that page (the tab bar applies a selection on its next layout) */
 		if (ui && ui[4] == ':') for (int i = 0; i < TAB_N; i++) if (!strcmp(ui + 5, g_tab_names[i])) g_select_tab = i;
@@ -2582,12 +2702,12 @@ void overlay_render_forced(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32
 		return;
 	}
 	if (!strcmp(ui, "toast")) g_force_toast = true;
-	else { g_force_bar = true; if (strcmp(ui, "bar")) g_force_menu = ui; }
-	g_nosd = metrics_osd_lines(g_osd, 9);   /* the HUD too (RECOMP_OSD), in the same frame as the bar so it layers as it does live: under it */
+	else if (strcmp(ui, "hud")) { g_force_bar = true; if (strcmp(ui, "bar")) g_force_menu = ui; }
+	hud_read();   /* the HUD too (RECOMP_OSD), in the same frame as the bar so it layers as it does live: under it */
 	/* three frames: the bar's first, its menu popup's auto-fit on the second, and only the settled third
 	 * drawn (the texture is LOADed into, so drawing all three would stack the bar's translucency) */
 	for (int i = 0; i < 3; i++) forced_frame(device, target, w, h, i == 2, build_closed);
-	g_nosd = 0;
+	g_nosd = g_panel = 0;
 	/* then put the closed state back the way a run finds it, inside one more (undrawn) frame so an open
 	 * menu popup is closed through ImGui itself, not left in its popup stack */
 	g_force_bar = false; g_force_menu = nullptr; g_bar_vis = 0; g_bar_want = false; g_toast_until = -1e9; g_tab_a = 0; g_dismiss_req = true;

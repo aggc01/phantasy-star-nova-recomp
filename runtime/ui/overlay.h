@@ -100,9 +100,9 @@ typedef struct { float x, y; int rear, pressed, cursor; } OverlayMark;
 /* window.c: the free pointer is a touch cursor this frame (drawn as a mark): the OS arrow is hidden over the picture */
 void overlay_touch_cursor(int on);
 void overlay_marks(SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, uint32_t w, uint32_t h, double dt_s, const OverlayMark *marks, int n, const float rear_rect[4]);
-/* overlay_marks also draws the performance overlay (metrics.c's F1 lines, metrics_osd_lines) when its level is
+/* overlay_marks also draws the performance overlay (F1: metrics.c's numbers as a panel, metrics_panel) when its level is
  * on: the HUD. overlay_draws_hud says whether it will (ImGui up, with a window), so window.c can skip the
- * CPU composite of the same overlay into the frame -- on the GPU path a fence wait + download + re-upload
+ * CPU composite of the same numbers as text into the frame -- on the GPU path a fence wait + download + re-upload
  * of every frame (window_present_gpu's own comment). RECOMP_OSD_CPU=1 (window.c) keeps that composite.
  * Windowed, overlay_marks builds a frame every present whether or not anything shows: the menu bar's
  * hover and timers, the idle cursor and overlay_mouse_captured live in it (a frame that draws nothing
@@ -117,7 +117,7 @@ int overlay_draws_hud(void);
  * entry of RECOMP_OVERLAY_DUMP_UI (window.c): NULL or "menu" the full menu (the default), "menu:<tab>"
  * the full menu on that page (Display, Performance, Game, Controls, Help); "bar" the menu bar slid
  * down; "Game", "View", "Controls" or "Help" the bar with that menu open; "toast" the first-launch
- * hint with the pull tab; "intro", "intro:pad" or "intro:touch" the touch card with that device
+ * hint with the pull tab; "hud" only what is up during play (the F1 panel: RECOMP_OSD); "intro", "intro:pad" or "intro:touch" the touch card with that device
  * highlighted, and after it "@<seconds>" that moment of its demonstration's loop; "quit" the quit card; "layout" the layout card. */
 void overlay_render_forced(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32_t w, uint32_t h, const char *ui);
 

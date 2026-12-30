@@ -83,6 +83,40 @@ int plat_mem_stats(double *proc_mb, double *total_mb) {   /* resident set and ph
 #endif
 }
 int plat_gpu_stats(double *busy_pct, double *vram_mb, double *vram_total_mb) { *busy_pct = *vram_mb = *vram_total_mb = -1; return 0; }   /* no portable counters */
+int plat_thread_count(void) {
+#ifdef __APPLE__
+	thread_array_t threads; mach_msg_type_number_t n;
+	if (task_threads(mach_task_self(), &threads, &n) != KERN_SUCCESS) return 0;
+	vm_deallocate(mach_task_self(), (vm_address_t)threads, (vm_size_t)n * sizeof(thread_t));
+	return (int)n;
+#else
+	FILE *f = fopen("/proc/self/status", "r"); if (!f) return 0;
+	char line[128]; int n = 0;
+	while (fgets(line, sizeof line, f)) if (sscanf(line, "Threads: %d", &n) == 1) break;
+	fclose(f); return n;
+#endif
+}
+void plat_machine_load(const char *gpu, PlatLoad *o) {   /* Linux: processor and memory from /proc (Android keeps /proc/stat to itself: no processor there). No GPU, and nothing on macOS */
+	(void)gpu; o->cpu_pct = o->ram_mb = o->ram_total_mb = o->gpu_pct = o->gpu_temp_c = o->gpu_power_w = o->vram_mb = o->vram_total_mb = -1;
+#ifndef __APPLE__
+	FILE *f = fopen("/proc/stat", "r");
+	if (f) {
+		static unsigned long long all0, idle0; unsigned long long v[8] = {0}, all = 0;   /* user nice system idle iowait irq softirq steal */
+		if (fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7) >= 5) {
+			for (int i = 0; i < 8; i++) all += v[i];
+			const unsigned long long idle = v[3] + v[4];
+			if (all0 && all > all0) o->cpu_pct = idle - idle0 >= all - all0 ? 0 : 100.0 * (double)((all - all0) - (idle - idle0)) / (double)(all - all0);
+			all0 = all; idle0 = idle;
+		}
+		fclose(f);
+	}
+	if ((f = fopen("/proc/meminfo", "r"))) {
+		char line[128]; unsigned long long total = 0, avail = 0;
+		while (fgets(line, sizeof line, f)) { sscanf(line, "MemTotal: %llu", &total); if (sscanf(line, "MemAvailable: %llu", &avail) == 1) break; }   /* (kB) */
+		fclose(f); if (total && avail) { o->ram_total_mb = total / 1024.0; o->ram_mb = (total - avail) / 1024.0; }
+	}
+#endif
+}
 
 /* macOS: the uptime counter (a register read). Its clock_gettime(CLOCK_MONOTONIC) also reads the boot time through
  * gettimeofday on every call: the renderer's per-draw timers were 9% of Uncharted's main thread in Low Power Mode

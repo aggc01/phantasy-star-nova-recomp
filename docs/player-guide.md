@@ -124,7 +124,8 @@ appears only once.
   Also in Phantasy Star Nova: the L button (right mouse button, LT) only locks on. The item cursor in the Subpalette
   moves with the mouse wheel, the **G** key or a click of the left stick (L3). To have L do both, as on the Vita,
   choose Controls > Item cursor > With L.
-- **F1**: the frame-rate overlay.
+- **F1**: the frame rate, the frame time and a graph of the last frames. Press it again for the 1% low and how busy your
+  PC is (GPU, processor, memory), and once more to turn it off.
 - **F2**: cycle the render scale (sharper picture, more GPU work).
 - **F5**: mark a moment for a bug report (see below).
 - **F7**: switch the camera's light on or off, for Uncharted's hold-it-to-the-light puzzles.

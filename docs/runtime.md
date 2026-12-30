@@ -161,7 +161,11 @@ projection had left objects popping in and out at the new edges.
 
 ## Metrics
 
-`runtime/core/metrics.c` measures play: frames per second and frame times (average, worst, 1% low), game speed,
-scenes and draws per frame, renderer and present time, CPU use, and the audio queue. They show in the window title,
-in an overlay that F1 cycles (`RECOMP_OSD=0|1|2` to start with one), or as one line a second on stderr with
-`RECOMP_METRICS=1`, headless too. The overlay is drawn on the window only, never into guest memory or screenshots.
+`runtime/core/metrics.c` measures play: frames per second and frame times (average, worst, 1% low over ten seconds),
+game speed, scenes and draws per frame, renderer and present time, CPU use, and the audio queue. They show in a panel
+that F1 cycles (`RECOMP_OSD=0|1|2` to start with one), or as one line a second on stderr with `RECOMP_METRICS=1`,
+headless too. The panel (`build_panel` in `runtime/ui/overlay.cpp`) is drawn on the window only, never into guest memory
+or screenshots. Its second level adds what the whole PC is doing: `plat_machine_load` reads the processor, the memory
+and the GPU's load, temperature, power and video memory, from the GPU driver's own library when there is one
+(`runtime/platform/load_win32.c`), else from Windows' counters. That reading, and the timing of the GPU, run only while
+the second level is up. `RECOMP_OSD=3` shows the technical numbers (scenes, draws, render, present, audio) as text.
