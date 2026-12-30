@@ -288,8 +288,9 @@ def fake_compiler(argv, **_):
     if "--version" in argv:
         return types.SimpleNamespace(returncode=0, stdout="clang version 1\nTarget: x\nInstalledDir: " + str(tools), stderr="")
     if "-c" in argv:
-        compiled.append(Path(argv[argv.index("-o") - 1]).stem)
-        put(Path(argv[argv.index("-o") + 1]), obj(99, Path(argv[argv.index("-o") - 1]).read_bytes() + (another if compiled[-1] == "game_part1" else b"")))
+        source, target = Path(argv[argv.index("-o") - 1]), Path(argv[argv.index("-o") + 1])     # (several run at once)
+        compiled.append(source.stem)
+        put(target, obj(99, source.read_bytes() + (another if source.stem == "game_part1" else b"")))
     return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
 
