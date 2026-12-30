@@ -267,18 +267,20 @@ def decrypt_tree_selfs(root: str) -> tuple[int, list[str]]:
 # Top-level driver
 # ---------------------------------------------------------------------------
 
-def install_pup(pup_path: str, out_dir: str, *, verbose: bool = False) -> dict:
+def install_pup(pup_path: str, out_dir: str, *, verbose: bool = False, only: list[str] | None = None) -> dict:
     """Decrypt a PUP into out_dir: the one-off top-level entries (version.txt
     etc, plus any that are themselves SELFs), and out_dir/{os0,vs0}/... trees
     with every extracted file plus a decrypted "<name>.elf" sibling for the
-    ones that are SELF modules."""
+    ones that are SELF modules. `only` ("os0/us", "vs0/sys/external"): just
+    version.txt and what is in those folders."""
+    folders = None if only is None else tuple(f.strip("/") + "/" for f in only)
     with open(pup_path, "rb") as f:
         data = f.read()
     info, records = parse_pup(data)
     os.makedirs(out_dir, exist_ok=True)
 
     for rec in records:
-        if rec.filetype not in PUP_TYPES:
+        if rec.filetype not in PUP_TYPES or (folders is not None and rec.name != "version.txt"):
             continue
         blob = data[rec.offset: rec.offset + rec.length]
         with open(os.path.join(out_dir, rec.name), "wb") as f:
@@ -303,7 +305,7 @@ def install_pup(pup_path: str, out_dir: str, *, verbose: bool = False) -> dict:
     for part, img_bytes in images.items():
         part_dir = os.path.join(out_dir, part)
         img = fat16.FAT16Image(img_bytes)
-        n = img.extract_all(part_dir)
+        n = img.extract_all(part_dir, None if folders is None else tuple(f[len(part) + 1:] for f in folders if f.startswith(part + "/")))
         ok, failures = decrypt_tree_selfs(part_dir)
         results["partitions"][part] = {
             "image_size": len(img_bytes), "file_count": n,
@@ -434,6 +436,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("pup", nargs="?")
     p.add_argument("outdir", nargs="?")
     p.add_argument("-v", "--verbose", action="store_true")
+    p.add_argument("--only", action="append", metavar="FOLDER",
+                   help="write only version.txt and what is in this folder (os0/us, vs0/sys/external); can be given again")
     p.add_argument("--selftest", action="store_true")
     args = p.parse_args(argv)
 
@@ -443,7 +447,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.outdir:
         p.error("outdir is required unless --selftest is given")
 
-    results = install_pup(args.pup, args.outdir, verbose=args.verbose)
+    results = install_pup(args.pup, args.outdir, verbose=args.verbose, only=args.only)
     info = results["info"]
     print(f"PUP: fw_version=0x{info['fw_version']:X} (version.txt: {results['fw_version_txt']!r}) "
           f"pup_version=0x{info['pup_version']:X} build={info['build_number']} entries={info['count']}")

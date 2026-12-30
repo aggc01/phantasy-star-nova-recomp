@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """vitarecomp: a Vita game from a player's own decrypted dump to a native program, stage by stage.
 
-  vitarecomp firmware  <PSP2UPDAT.PUP>      Sony's firmware update file (any recent one; 3.74 is what
-                                            Sony serves) decrypted here -> dump/firmware/<version>/
+  vitarecomp firmware  <PSP2UPDAT.PUP> [--all]   Sony's firmware update file (any recent one; 3.74 is what
+                                            Sony serves) decrypted here -> dump/firmware/<version>/: the modules
+                                            games load, or with --all the whole system
   vitarecomp scan      <folder> [--import-licences] [--out <file>]   every game, update, add-on and firmware file
                                             under it, at any depth (a copied ux0:, a downloads folder): pipeline/
                                             packs.py's rows, each with what the game's pack says of that version (and
@@ -231,10 +232,16 @@ def version_of(versions, digest):
 
 # ---- the commands that take a file or folder rather than a title: firmware, scan, licenses and add
 
-def cmd_firmware(T):
+FIRMWARE_FOLDERS = ("os0/us", "vs0/sys/external")   # where the modules are that a game can load (modelf)
+
+
+def cmd_firmware(T, everything=False):
+    """The modules only, unless `everything` is asked for: the whole system is 2167 files (250 MB) that no build reads, and the
+    names of some are so long that Windows refuses them when the library is in a long folder"""
     FW = os.path.join(DUMP, "firmware"); tmp = os.path.join(FW, f".new.{os.getpid()}")
     rmtree(tmp); os.makedirs(tmp)
-    if run([PY, "-m", "vitadecrypt.pup", os.path.realpath(T), tmp], env=env_with(TOOLS_ENV), check=False).returncode:
+    only = [] if everything else [a for f in FIRMWARE_FOLDERS for a in ("--only", f)]
+    if run([PY, "-m", "vitadecrypt.pup", os.path.realpath(T), tmp] + only, env=env_with(TOOLS_ENV), check=False).returncode:
         rmtree(tmp); die()
     if not os.path.isfile(os.path.join(tmp, "os0", "us", "libgxm_es4.suprx.elf")):
         rmtree(tmp); die(f"no libgxm_es4 came out of {T}: not a Vita firmware update file?")
@@ -397,7 +404,7 @@ class Game:
         # first: libgxm_es4/libgpu_es4 3.65 -> 3.74 differ only in a version constant and the module fingerprint)
         own = os.path.join(self.W, "elf", m + ".suprx.elf")
         cands = [own, os.path.join(DUMP, "decrypted", "us", m + ".suprx.elf"), os.path.join(DUMP, "decrypted", "sys", "external", m + ".suprx.elf")]
-        for sub in (os.path.join("os0", "us"), os.path.join("vs0", "sys", "external")):
+        for sub in (os.path.join(*f.split("/")) for f in FIRMWARE_FOLDERS):
             cands += sorted(glob.glob(os.path.join(glob.escape(os.path.join(DUMP, "firmware")), "*", sub, m + ".suprx.elf")), key=natkey, reverse=True)
         for f in cands:
             if os.path.isfile(f): return f
@@ -1276,7 +1283,7 @@ def main(argv):
     cmd = argv[0] if argv else ""; T = argv[1] if len(argv) > 1 else ""
     if cmd == "update-check": cmd_update_check(); return 0
     if not cmd or (not T and cmd != "licenses"): usage(); return 1
-    if cmd == "firmware": cmd_firmware(T); return 0
+    if cmd == "firmware": cmd_firmware(T, "--all" in argv[2:]); return 0
     if cmd == "scan": cmd_scan(T, argv[2:]); return 0
     if cmd == "licenses": return run([PY, os.path.join(R, "licenses.py")] + argv[1:], env=env_with({"ATIV_DUMP": DUMP}), check=False).returncode
     if cmd == "add": cmd_add(T, argv[2:]); return 0

@@ -225,11 +225,14 @@ class FAT16Image:
             else:
                 yield rel, e
 
-    def extract_all(self, out_dir: str) -> int:
-        """Extract every file under out_dir, preserving directory structure.
-        Returns the number of files written."""
+    def extract_all(self, out_dir: str, folders: tuple[str, ...] | None = None) -> int:
+        """Extract every file under out_dir, preserving directory structure;
+        with `folders` ("sys/external/"), only the files below those. Returns
+        the number of files written."""
         n = 0
         for rel, entry in self.walk():
+            if folders is not None and not rel.startswith(folders):
+                continue
             dest = os.path.join(out_dir, *rel.split("/"))
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             with open(dest, "wb") as f:

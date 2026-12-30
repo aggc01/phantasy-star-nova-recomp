@@ -33,7 +33,7 @@ The English font comes with the release: **Noto Sans ExtraCondensed Medium** (SI
 
 ## Setup
 
-1. **Extract** the whole release to a folder you can write to, such as `C:\Games\Phantasy Star Nova`. Do not run setup from inside the zip.
+1. **Extract** the whole release to a folder you can write to, such as `C:\Games\Phantasy Star Nova`. A short path is best: Windows can't open files whose whole path is too long. Do not run setup from inside the zip.
 2. Open **Setup Phantasy Star Nova.exe**. It looks for your game files beside itself and in your Downloads folder.
 3. If it did not find them all, click **Choose a folder…** and pick the folder they are in, or drop the files or the folder on the window. You don't have to say which file is which. The list shows what was found, and the line beside **Install** says what is still needed.
 4. Click **Install**. You see the percent, the time left and the step it is on, and you can keep using your PC. If you click **Stop** or close the window, the next start goes on from the last finished step.
@@ -169,6 +169,7 @@ From a command prompt: `"Setup Phantasy Star Nova.exe" --export-report`.
 | It cannot find the base game or the update in a folder (command line) | Choose the folder that contains `app\PCSG00351` and `patch\PCSG00351`, or choose the two folders separately. |
 | Required files are missing or empty (folders) | Copy the listed files from your dump into the matching folder, then run setup again. |
 | The firmware is not the supported file | Download `PSVUPDAT.PUP` for system software 3.74 from the PlayStation page above. |
+| This folder's path is too long for Windows | Close Setup, move the whole release folder to a shorter place, such as `C:\Games\Phantasy Star Nova`, and open Setup there. |
 | Not enough free space | Free up space on the release drive and run setup again. |
 | The update needs more free space | An update makes a second build before it switches. Free up the space it names. Nothing was downloaded and your build is untouched. |
 | Close Phantasy Star Nova, then try again | An update, a repair or going back only runs while the game is closed. |

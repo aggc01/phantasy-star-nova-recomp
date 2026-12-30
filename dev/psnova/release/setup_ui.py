@@ -187,6 +187,15 @@ def advice(text, building):
     return steps
 
 
+def reason(text):
+    """The lines of an error that the window shows. Of a program's traceback that is the last line, which says what went wrong."""
+    lines = text.strip().splitlines() or ["No reason was given."]
+    trace = next((i for i, line in enumerate(lines) if line.startswith(("Traceback (", '  File "'))), None)
+    if trace is not None:
+        lines = lines[:trace] + lines[-1:]
+    return "\n".join(lines[:7])[:760]
+
+
 def version_words(version):
     """0.3.0-beta: 0.3.0 Beta."""
     number, dash, rest = str(version).partition("-")
@@ -553,9 +562,7 @@ class Window:
         if details:
             self.show_log([*job["log"], "", *text.strip().splitlines()], self.y + 16, look_at.WINDOW[1] - 72 - 16)
         else:
-            lines = text.strip().splitlines() or ["No reason was given."]
-            short = "\n".join(lines[:7] if not lines[0].startswith("Traceback") else lines[-1:])[:760]
-            box = self.text(short, MARGIN, self.y + 18, 16, wrap=WIDE - 40)
+            box = self.text(reason(text), MARGIN, self.y + 18, 16, wrap=WIDE - 40)
             self.window.update_idletasks()
             y = self.y + 18 + box.winfo_reqheight() / self.look.scale + 20
             steps = advice(text, job["building"]) if job["building"] or job["again"] else []
@@ -690,6 +697,9 @@ class Window:
         notes = [self.notice] if self.notice else []
         self.notice = ""
         notes += found["problems"][:2]
+        too_long = self.backend.folder_problem()
+        if too_long:
+            notes = [too_long]
         if not notes and self.looked and not installed and found["missing"]:
             notes = [gone_note(self.memory)]
         if notes and notes[0]:
@@ -699,7 +709,7 @@ class Window:
         chosen = ready or found["addons"] or not installed         # (one main button: the next thing to do)
         made = self.bottom((label, self.install_files, "main" if chosen else "side"), quiet=() if installed else (("Text font", self.show_font),))
         enough = self.backend.free_space() >= self.backend.space_needed
-        made[label].set(enabled=(ready or stands_in) and not self.looking)
+        made[label].set(enabled=(ready or stands_in) and not self.looking and not too_long)
         free = f"{self.backend.free_space() / 1024**3:.0f} GB free"
         need = f"{self.backend.space_needed / 1024**3:.0f} GB needed"
         line = f"{need}, {free}" if enough else f"{need}, only {free} on this drive"

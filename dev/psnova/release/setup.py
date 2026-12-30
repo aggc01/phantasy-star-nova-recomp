@@ -74,6 +74,10 @@ DATA_STAGES = STAGES[:3]
 UPDATE_HEADROOM = 1_500_000_000
 TRANSLATED_CODE = 1_250_000_000      # room for the generated C, which a build that kept its code from an earlier one does not have
 BUILD_SPACE = 14 * 1024**3
+# Windows refuses a path of 260 characters or more, for the game and the compiler on every PC. The longest names below the
+# release folder are an update's engine while it is unpacked (137) and the add-ons' English text (135).
+LONGEST_NAME = 145
+LONGEST_FOLDER = 259 - 1 - LONGEST_NAME
 
 
 def digest(path):
@@ -231,6 +235,16 @@ def free_bytes(path):
     if override and U.load_config(ROOT).qa:
         return int(override)
     return shutil.disk_usage(path).free
+
+
+def folder_problem():
+    """Why nothing can be installed in this release folder, or "": its path is too long. A folder with an installed game is
+    never refused: that game's files have the same names."""
+    length = len(str(ROOT).encode("utf-16-le", "surrogatepass")) // 2     # (as Windows counts)
+    if length <= LONGEST_FOLDER or G.read_generation(DATA / "current.txt"):
+        return ""
+    return (f"This folder's path is too long for Windows: {length} characters, and Setup needs {LONGEST_FOLDER} or fewer. Move the "
+            "whole folder to a shorter place, such as C:\\Games\\Phantasy Star Nova, and open Setup there.")
 
 
 INPUT_KEYS = ("game", "update", "license", "firmware", "font")
@@ -1091,6 +1105,8 @@ def remove_unpacked_game(report):
 
 
 def prepare_install(args, report, attempt):
+    if problem := folder_problem():
+        raise SetupError(problem)
     gone = files_not_there(args)
     if gone and (generation := prepare_from_installed(args, gone, report, attempt)):
         return generation
@@ -1549,6 +1565,7 @@ class Backend:
     firmware_sha256 = PUP_SHA256
     space_needed = BUILD_SPACE
     free_space = staticmethod(lambda: free_bytes(ROOT))
+    folder_problem = staticmethod(folder_problem)
     release_info = staticmethod(lambda: R.release_info(ROOT))
     check_font = staticmethod(check_font)
     installed_news = staticmethod(installed_news)

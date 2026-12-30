@@ -57,6 +57,7 @@ status = dict(base_status)
 languages = {"use": "en", "list": [{"code": "en", "name": "English", "about": "Built by Setup from your game", "added": False},
                                    {"code": "original", "name": "Japanese", "about": "The game as it was released", "added": False}]}
 memory, free = {}, [53 * 1024**3]
+long_folder = [False]
 
 
 class Files(UI.GameFiles):
@@ -100,6 +101,7 @@ class Backend(S.Backend):
     windows_font = Path(r"C:\Windows\Fonts\segoeuib.ttf")
     remembered_inputs = staticmethod(lambda *a: dict(memory))
     free_space = staticmethod(lambda: free[0])
+    folder_problem = staticmethod(lambda: S.folder_problem() if long_folder[0] else "")
     release_info = staticmethod(lambda: {"version": "0.3.0-beta", "release": 7})
     look_places = staticmethod(lambda: [(work / "downloads", 1)])
     update_status = staticmethod(lambda: dict(status))
@@ -293,7 +295,14 @@ def walk():
     page.show_files()
     check("14 GB needed, only 6 GB free on this drive" in words(), "too little space is said before the start")
     free[0] = 53 * 1024**3
+    long_folder[0], short = True, S.LONGEST_FOLDER
+    S.LONGEST_FOLDER = 10
     page.show_files()
+    check(not enabled("Install") and "path is too long for Windows" in words() and "open Setup there." in words(), "a folder with too long a path: it says to move it, and Install is off")
+    picture("2b folder too long")
+    long_folder[0], S.LONGEST_FOLDER = False, short
+    page.show_files()
+    check(enabled("Install"), "and on again in a short one")
     picture("3 ready to install")
 
     press("Install")
