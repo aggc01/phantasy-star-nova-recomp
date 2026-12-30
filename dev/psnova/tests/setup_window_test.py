@@ -415,7 +415,7 @@ def walk():
     status.update(can_roll_back=True, previous_version="0.2.0-beta")
     page.refresh(then=page.show_home)
     until(lambda: "0.4.0 Beta is ready" in words())
-    check("12.3 MB to download, then about 30 minutes to build it" in words(), "an update: its size and time")
+    check("12.3 MB to download, then 2 to 40 minutes to build it" in words(), "an update: its size and time")
     picture("19 home, an update")
     press("See what's new")
     on("news")
