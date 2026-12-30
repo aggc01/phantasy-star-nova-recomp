@@ -1,7 +1,8 @@
 """made_files_test.py <work folder> [<toolchain folder>]
 
 Checks how a build keeps an earlier one's finished files (pipeline/made.py, `vitarecomp analyze`, `recompile`, `build` and `made`,
-runtime/build.py): only a file that is the listed one byte for byte is kept, every other one is made; a list for another
+runtime/build.py): only a file that is the listed one byte for byte is kept, or a part a build noted as compiled from the
+listed C; every other one is made, a part from the earlier build's C when that is the listed one; a list for another
 translator, compiler or game is not used; nothing is kept but in a build of Setup's, which may be older than the list. With a release's toolchain folder: also that
 packs/PCSG00351/made.json is the list for these sources.
 
@@ -57,9 +58,11 @@ check(digest("a.img") != digest("b.img"), "    and only in object files")
 put(work / "short.o", b"abc")
 check(not made.same(str(work / "short.o"), digest("a.o")) and not made.same(str(work / "none.o"), digest("a.o")), "a torn or missing file is not the listed one")
 pack = work / "pack"
-good = {"schema": made.SCHEMA, "game": {"eboot": "x"}, "files": {"analysis/a.json": "0"}}
+good = {"schema": made.SCHEMA, "game": {"eboot": "x"}, "compile": "c", "files": {"analysis/a.json": "0"}, "code": {"recomp/a.c": "0"}}
+put(pack / made.NAME, json.dumps(good).encode())
+check(made.load(str(pack)) == good, "a list")
 for broken in ({"schema": 2}, {"files": {}}, {"files": {"../x": "0"}}, {"files": {"recomp/../../x": "0"}}, {"files": {"recomp/C:/x": "0"}},
-               {"files": {"other/x": "0"}}, {"files": {"recomp/a\\..\\x": "0"}}, {"files": {"recomp/x": 1}}, {"game": 1}):
+               {"files": {"other/x": "0"}}, {"files": {"recomp/a\\..\\x": "0"}}, {"files": {"recomp/x": 1}}, {"game": 1}, {"code": None}, {"code": {"recomp/../x": "0"}}, {"compile": None}):
     put(pack / made.NAME, json.dumps({**good, **broken}).encode())
     check(made.load(str(pack)) is None, f"not a list: {broken}")
 put(pack / made.NAME, b"{torn")
@@ -112,7 +115,7 @@ def go(where, *commands, earlier=None, hooks=None):
     said.clear()
     result = None
     for command in commands:
-        V._made_files = None
+        V._made_list = None
         g = V.Game(T, command)
         if hooks:
             g.c["HOOKS"] = hooks
@@ -149,6 +152,12 @@ check(all(os.stat(second / n).st_nlink == 1 for n in listed["files"]), "    copi
 check(not list(second.rglob("*.tmp")), "    and nothing half written")
 
 
+def lose_code(donor):
+    """As a build that kept its parts from an earlier one: no C."""
+    for f in [*(donor / "recomp").glob("*.c"), *(donor / "recomp").glob("*.h")]:
+        f.unlink()
+
+
 def again(change, earlier=None):
     shutil.rmtree(library)
     folder = title(library)
@@ -160,20 +169,35 @@ def again(change, earlier=None):
     return folder
 
 
+def torn_part(donor):
+    lose_code(donor)
+    put(donor / "recomp/obj_win/game_part1.o", obj(1, b"torn"))
+
+
 folder = again(lambda d: put(d / "recomp/obj_win/game_part1.o", obj(1, b"torn")))
-check([r for r in ran] == [("recomp.py", "game.c"), ("mkimage.py", "game.img")], "one damaged part: only the game's own code is translated again")
+check(ran == [] and sorted(p.name for p in (folder / "recomp").glob("*.[ch]")) == ["game.h", "game_part1.c"] and not (folder / "recomp/obj_win/game_part1.o").exists(),
+      "one part that is not the listed file, in a build that has its C: only that C comes along, nothing is translated")
+check("30" in said[0] and "29 of 30" in said[0] and "1 more only to be compiled" in said[0], f"    {said[0]}")
+folder = again(lambda d: (put(d / "recomp/obj_win/game_part1.o", obj(1, b"torn")), put(d / "recomp/game_part1.c", b"changed")))
+check(ran == [("recomp.py", "game.c"), ("mkimage.py", "game.img")], "    its C is not the listed one either: translated")
+folder = again(lambda d: (put(d / "recomp/obj_win/game_part1.o", obj(1, b"torn")), (d / "recomp/game.h").unlink()))
+check(ran == [("recomp.py", "game.c"), ("mkimage.py", "game.img")], "    the header it includes is gone: translated")
+folder = again(torn_part)
+check([r for r in ran] == [("recomp.py", "game.c"), ("mkimage.py", "game.img")], "    no C there: only the game's own code is translated again")
 check((folder / "recomp/game_part1.c").is_file() and not (folder / "recomp/obj_win/game_part1.o").exists() and (folder / "recomp/obj_win/game_part0.o").is_file(),
       "    the damaged part is not taken, the others are")
-again(lambda d: put(d / "recomp/obj_win/game_part1.o", obj(1, b"torn")), earlier=[first])
+again(torn_part, earlier=[first])
 check(ran == [], "    with a second build that has it whole: taken from there")
-again(lambda d: (d / "recomp/obj_win/mod_libc.o").unlink())
+again(lambda d: (lose_code(d), (d / "recomp/obj_win/mod_libc.o").unlink()))
 check(ran == [("recomp.py", "mod_libc.c"), ("mkimage.py", "libc.img")], "a module's part missing: that module alone")
 again(lambda d: put(d / "analysis/eboot.data.json", b"other"))
 check(ran == [("analyze.py", "eboot.data.json")], "a damaged analysis: made again, the finished parts stay")
 again(lambda d: put(d / "recomp/game.img", b"other"))
 check(ran == [("recomp.py", "game.c"), ("mkimage.py", "game.img")], "a damaged image: translated again")
+again(lambda d: (lose_code(d), shutil.rmtree(d / "recomp/obj_win")))
+check(len(ran) == 12 and ran[0][0] == "recomp.py", "an earlier build without its parts and its C: all translated, nothing analysed")
 again(lambda d: shutil.rmtree(d / "recomp/obj_win"))
-check(len(ran) == 12 and ran[0][0] == "recomp.py", "an earlier build without its parts: all translated, nothing analysed")
+check(ran == [], "    with its C: all to be compiled")
 again(lambda d: shutil.rmtree(d))
 check(ran == everything, "an earlier build with nothing: everything")
 
@@ -197,7 +221,7 @@ go(mine, "analyze", "recompile")
 check(ran == [] and go(mine, "check") == 0, "under a Setup from before the list: the build beside this one is found")
 stub = folder / "recomp/game_part1.c"
 check(sorted(p.name for p in (folder / "recomp").glob("*.c")) == [stub.name] and stub.read_text().startswith("#error"), "    and the last C file it looks for is there, one that never compiles")
-V.DUMP, V._made_files = str(mine), None
+V.DUMP, V._made_list = str(mine), None
 V.build_command = lambda g, mode="", _real=V.build_command: (["the build"], {})
 ran_build = []
 real_tool, V.run = V.run, lambda argv, *_, **k: ran_build.append(k["env"].get("RECOMP_MADE")) if argv == ["the build"] else tool(argv)
@@ -206,8 +230,7 @@ ran.clear()
 V.cmd_build(V.Game(T, "build"), "")
 check(ran == [] and ran_build == [str(work / "packs" / T / made.NAME)], "    the build gets the list and translates nothing")
 put(folder / "recomp/obj_win/game_part0.o", obj(3, b"torn"))
-put(theirs_before / "decrypted" / T / "recomp/obj_win/game_part0.o", obj(3, b"torn"))
-V._made_files = None
+V._made_list = None
 V.cmd_build(V.Game(T, "build"), "")
 check(ran == [("recomp.py", "game.c"), ("mkimage.py", "game.img")] and not stub.read_text().startswith("#error"), "    a part torn since: the game is translated before the build, and the stand-in file is replaced")
 V.run = real_tool
@@ -257,7 +280,7 @@ tools = work / "toolchain"
 for f in ("llvm-mingw/bin/x86_64-w64-mingw32-clang.exe", "llvm-mingw/bin/x86_64-w64-mingw32-clang++.exe", "SDL3/x86_64-w64-mingw32/bin/SDL3.dll"):
     put(tools / f, b"x")
 os.environ["ATIV_WIN_TOOLCHAIN"], os.environ["TARGET"] = str(tools), "windows"
-compiled = []
+compiled, another = [], b""      # (another: what the compiler adds to one part, as clang may write other code for the same C)
 
 
 def fake_compiler(argv, **_):
@@ -266,7 +289,7 @@ def fake_compiler(argv, **_):
         return types.SimpleNamespace(returncode=0, stdout="clang version 1\nTarget: x\nInstalledDir: " + str(tools), stderr="")
     if "-c" in argv:
         compiled.append(Path(argv[argv.index("-o") - 1]).stem)
-        put(Path(argv[argv.index("-o") + 1]), obj(99, Path(argv[argv.index("-o") - 1]).read_bytes()))
+        put(Path(argv[argv.index("-o") + 1]), obj(99, Path(argv[argv.index("-o") - 1]).read_bytes() + (another if compiled[-1] == "game_part1" else b"")))
     return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
 
@@ -314,6 +337,39 @@ build()
 check(len(theirs()) == 8 and theirs() == sorted(p.stem for p in folder.glob("*.c")), "a list for another compiler: every part whose code is here is compiled")
 build(use_list=False)
 check(theirs() == [], "without the list: parts are reused by date, as before")
+
+# a compiler that does not always write the same: game_part1 comes out as another file than the listed one
+made.write(str(work / "packs" / T), {**now, "compile": printed[0]})
+compiler[0], another = printed[0], b" in another order"
+part = "recomp/obj_win/game_part1.o"
+put(newer / part, obj(4, b"changed game_part1, as this PC's compiler wrote it"))
+
+
+def update_from(donor):
+    fresh()
+    go(library, "analyze", "recompile", earlier=[donor], hooks=hook)
+    steps = list(ran)
+    return steps, build(), theirs()
+
+
+check(update_from(newer) == ([], 0, ["game_part1"]), "a part this PC compiled to another file: only that part is compiled, from the earlier build's C")
+noted = json.loads((folder / "obj_win/compiled.json").read_text())
+check(list(noted["parts"]) == [part] and made.digest(str(library / "decrypted" / T / part)) != now["files"][part], "    it is another file than the listed one again, and the build notes it")
+check(go(library, "check", hooks=hook) == 0 and any("another file of here: " + part in s for s in said), "    `made check` says so and accepts it")
+check(build() == 0 and theirs() == [], "    built again: it stays")
+shutil.rmtree(work / "second", ignore_errors=True)
+shutil.copytree(library, work / "second")
+second = work / "second/decrypted" / T
+lose_code(second)
+check(update_from(second) == ([], 0, []) and (folder / "obj_win/compiled.json").is_file() and go(library, "check", hooks=hook) == 0, "    the next update keeps it: nothing is translated or compiled")
+put(second / part, obj(4, b"torn"))
+steps, code, parts = update_from(second)
+check(steps == [("recomp.py", "game.c"), ("mkimage.py", "game.img")] and code == 0 and parts == ["game_part1"], "    torn since: not taken")
+put(second / "recomp/obj_win/compiled.json", b"{torn")
+check(made.compiled(str(second), made.load(str(work / "packs" / T))) == {}, "    a torn note: none")
+for wrong in ({"compile": "another"}, {"parts": {part: {"code": "0", "object": "1"}}}, {"parts": {part: 1}}, {"parts": {"recomp/obj_win/none.o": {"code": "none", "object": "1"}}}):
+    put(second / "recomp/obj_win/compiled.json", json.dumps({**noted, **wrong}).encode())
+    check(made.compiled(str(second), made.load(str(work / "packs" / T))) == {}, f"    a note for other code or another compiler does not count: {wrong}")
 
 # ---- the list this repository ships
 if len(sys.argv) > 2:

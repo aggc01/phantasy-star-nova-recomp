@@ -220,21 +220,21 @@ def main(argv):
     inputs_changed = old_stamp != stamp
     headers = {BASE: BASE + ".h"}; headers.update({m: m + ".h" for m in mods})
     # RECOMP_MADE: the parts already here that are the very ones a clean build gives, compared by content. They stay as they
-    # are, whatever their dates and with or without the C they came from (an update takes them from the earlier build).
-    listed, kept = made.load(os.path.dirname(ENV["RECOMP_MADE"])) if listing and ENV.get("RECOMP_MADE") else None, set()
+    # are, whatever their dates and with or without the C they came from (an update takes them from the earlier build). The
+    # other listed parts are compiled, whatever their dates.
+    listed, kept, parts, TITLE = made.load(os.path.dirname(ENV["RECOMP_MADE"])) if listing and ENV.get("RECOMP_MADE") else None, set(), {}, os.path.dirname(os.path.dirname(BASE))
     if listed and listed.get("compile") == part_inputs(CC, FLAGS, ((WT, "<toolchain>"), (ROOT, "<root>"))):
-        parts = {os.path.join(OBJ, os.path.basename(n)): h for n, h in listed["files"].items() if n.startswith("recomp/obj_win/")}
-        kept = {o for o, h in parts.items() if made.same(o, h)}
-        here = {os.path.splitext(os.path.basename(s))[0] for s in srcs if os.path.isfile(s)}
-        gone = sorted(stem for stem in (os.path.splitext(os.path.basename(o))[0] for o in set(parts) - kept) if stem not in here)
-        if gone: die(f"build: no translated code for {len(gone)} part(s) ({', '.join(gone[:4])}): recompile first")
+        parts = {os.path.join(OBJ, os.path.basename(n)): n for n in listed["files"] if n.startswith("recomp/obj_win/")}
+        kept = {o for o, n in parts.items() if made.finished(TITLE, n, listed)}
+        gone = made.without_code(TITLE, [parts[o] for o in set(parts) - kept], listed)
+        if gone: die(f"build: no translated code for {len(gone)} part(s) ({', '.join(sorted(gone)[:4])}): recompile first")
         if kept: say(f"  {len(kept)} of {len(parts)} parts of the game's code are finished")
     work = []
     for s in srcs:
         o = os.path.join(OBJ, os.path.splitext(os.path.basename(s))[0] + ".o")
         if o in kept: continue
         hdr = next((headers[b] for b in headers if os.path.basename(s).startswith(os.path.basename(b) + "_part") or s == b + ".c"), None)
-        if inputs_changed or not os.path.isfile(o) or newer(s, o) or (hdr and os.path.isfile(hdr) and newer(hdr, o)):
+        if o in parts or inputs_changed or not os.path.isfile(o) or newer(s, o) or (hdr and os.path.isfile(hdr) and newer(hdr, o)):
             work.append(([CC, "-c"] + FLAGS + [s, "-o", o], s, o, CC, False))
     # the in-game overlay (runtime/ui/overlay.cpp, this project's one C++ file) and Dear ImGui itself
     # (third_party/imgui/, MIT: see its own README for the pinned release): built once into their own
@@ -286,6 +286,7 @@ def main(argv):
                  f"  compiling {len(work)} file(s), {jobs} at once ({memory_gb()} GB free / {per} GB each, {os.cpu_count()} CPUs; JOBS=n to change)")
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex: failed = [f for f in ex.map(compile_one, work) if f]
     if failed: die("build: " + ", ".join(os.path.basename(f) for f in failed) + " did not compile")
+    if parts: made.note(TITLE, listed, {parts[o]: False for o in set(parts) - kept})   # (for the next update)
     if old_stamp != stamp or not os.path.isfile(stamp_path):   # (what the objects now in OBJ were compiled from)
         with open(stamp_path + ".tmp", "w") as fh: fh.write(stamp + "\n")
         os.replace(stamp_path + ".tmp", stamp_path)

@@ -396,7 +396,7 @@ def skip_for_seed(level, reuse):
             return False
         sub = relative[len(recomp):]
         if sub.startswith("obj_win/"):
-            return sub != "obj_win/" and not (sub.count("/") == 1 and sub.endswith(".o"))
+            return sub != "obj_win/" and not (sub.count("/") == 1 and sub.endswith((".o", "/compiled.json")))   # (pipeline/made.py's note on them)
         if sub.startswith(("obj/", "captures/", "nvidia-cache/", "shader_cache/")):
             return True
         if "/" not in sub.rstrip("/") and sub.endswith((".c", ".h", ".o", ".a", ".log")):
@@ -443,6 +443,7 @@ def earlier_builds(b):
 # program's own sources to build. A whole build's are the window's own (setup_ui.STEPS).
 KEPT_SECONDS = {"analyze": 2, "recompile": 2, "build": 15}
 PARTS_SECONDS = 370           # what compiling every part of the game's code adds to "build"
+ONE_PART_SECONDS = 45         # and one alone: the slowest of them, which is also the one the compiler does not always write the same
 
 
 def shorter_steps(b, command, logs):
@@ -458,7 +459,8 @@ def shorter_steps(b, command, logs):
         seconds = {} if found["analyze"] else {"analyze": KEPT_SECONDS["analyze"]}
         if not found["translate"]:
             seconds["recompile"] = KEPT_SECONDS["recompile"]
-        seconds["build"] = KEPT_SECONDS["build"] + round(PARTS_SECONDS * found["compile"] / found["parts"])
+        parts = round(PARTS_SECONDS * found["compile"] / found["parts"])
+        seconds["build"] = KEPT_SECONDS["build"] + (max(parts, ONE_PART_SECONDS) if found["compile"] else 0)
         return seconds
     except Stopped:
         raise
@@ -685,8 +687,8 @@ def run_build(b):
     def recompile():
         pipeline("recompile", "recompile", TITLE)
         command("labels", [PYTHON, "-I", "-B", engine_root / "dev/psnova/check_labels.py", recomp, "game"])
-        if not code.is_file():       # (kept from an earlier build: then its compiled parts are here)
-            check_paths([recomp / "obj_win/game.o", recomp / "obj_win/game_part99.o"])
+        for name in ("game", "game_part99"):       # (kept from an earlier build: then the compiled part is here, not its code)
+            check_paths([recomp / f"{name}.c" if (recomp / f"{name}.c").is_file() else recomp / f"obj_win/{name}.o"])
 
     image_files = [recomp / "game.img"] + [recomp / (Path(name).name.split(".")[0] + ".img") for name in FIRMWARE_MODULES]
     stage("recompile", "Recompiling Vita code and checking generated labels", recompile, image_files + [recomp / ".recompile_inputs"])

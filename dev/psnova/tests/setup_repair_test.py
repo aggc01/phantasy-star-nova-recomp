@@ -105,7 +105,7 @@ def fake_run(argv, cwd=None, env=None, stdout=None, stderr=None, creationflags=0
         if not (recomp / "game_part99.c").is_file() and not (recomp / "obj_win/game_part99.o").is_file():
             stdout.write("no code to build\n")
             return types.SimpleNamespace(returncode=1)
-        for n in ("game_host.exe", "SDL3.dll", ".built_version", "obj_win/game.o", "obj_win/game_part99.o", "obj_win/imgui/imgui.o", "obj_win/.part_inputs"):
+        for n in ("game_host.exe", "SDL3.dll", ".built_version", "obj_win/game.o", "obj_win/game_part99.o", "obj_win/compiled.json", "obj_win/imgui/imgui.o", "obj_win/.part_inputs"):
             put(recomp / n, n.encode())
     elif step == "english-text":
         put(recomp / "fs/lang/en" / S.PATCH, b"english text")
@@ -214,7 +214,7 @@ check(ran == ["english-text"], "a build copied from an earlier one does only its
 check(steps == [("copy", ["english-text", "finishing"]), ("english-text", ["finishing"]), ("finishing", [])], "    and the progress bar counts only that")
 other = S.DATA / "installs" / second / "library/decrypted" / S.TITLE / "recomp"
 check(not (other / "game_part99.c").exists() and (other / "fs/addcont0/HANDPLACED000000/data.cpk").is_file(), "    without the code, with the add-on placed by hand")
-check(sorted(p.name for p in (other / "obj_win").rglob("*")) == ["game.o", "game_part99.o"], "    with the code's finished parts, and nothing else from their folder")
+check(sorted(p.name for p in (other / "obj_win").rglob("*")) == ["compiled.json", "game.o", "game_part99.o"], "    with the code's finished parts, the note on them, and nothing else from their folder")
 (other / "game_host.exe").write_bytes(b"damaged")
 build("b")
 check(ran == ["recompile", "build"], "    its damaged program: the code first, then the program")
@@ -243,7 +243,7 @@ build("d")
 check(ran == ["recompile", "build"], "    a damaged image: made again")
 keeps.update(translate=True, compile=10)
 build("e", donor=fourth, seeded={"reuse": {"native": False, "text": True, "movies": True}})
-check(usual[0] == {"analyze": S.KEPT_SECONDS["analyze"], "build": S.KEPT_SECONDS["build"] + S.PARTS_SECONDS // 10}, "    a tenth of the parts to compile: the translation takes its whole time, the build a part of it")
+check(usual[0] == {"analyze": S.KEPT_SECONDS["analyze"], "build": S.KEPT_SECONDS["build"] + S.ONE_PART_SECONDS}, "    a tenth of the parts to compile: the translation takes its whole time, the build a part of it")
 for answer in ({"analyze": False}, {"analyze": False, "translate": False, "compile": 0, "parts": 0}, []):
     found = S.shorter_steps(S.Build("setup", sourceset, {"full": "f" * 64}, None, "", "", "", None, None, donor=third),
                             lambda *_a, **_k: (S.DATA / "made.log").write_text(json.dumps(answer)), S.DATA)
