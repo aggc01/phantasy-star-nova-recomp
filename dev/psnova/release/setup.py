@@ -443,7 +443,7 @@ def earlier_builds(b):
 # program's own sources to build. A whole build's are the window's own (setup_ui.STEPS).
 KEPT_SECONDS = {"analyze": 2, "recompile": 2, "build": 15}
 PARTS_SECONDS = 370           # what compiling every part of the game's code adds to "build"
-ONE_PART_SECONDS = 45         # and one alone: the slowest of them, which is also the one the compiler does not always write the same
+ONE_PART_SECONDS = 60         # and one alone: the slowest of them, which is also the one the compiler does not always write the same
 
 
 def shorter_steps(b, command, logs):
