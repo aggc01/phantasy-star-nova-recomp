@@ -570,7 +570,7 @@ def cmd_analyze(g):
         with open(os.path.join(A, "pack_seeds.txt"), "w") as f: f.write(pack_seeds(g))
     files = made_files(g)
     if files:
-        ready, copied = made.take(W, files, [b for b in ENV["RECOMP_EARLIER_BUILDS"].split("|") if b])
+        ready, copied = made.take(W, files, earlier_builds(g))
         say(f"Finished files of the game's code: {len(ready)} of {len(files)} are here, {copied} of them from an earlier build")
     for name, argv in analyze_commands(g):
         listed = files.get(f"analysis/{name}.data.json")
@@ -610,7 +610,11 @@ def cmd_recompile(g):
         # its compiled parts and its image are the finished ones already: they are all the program needs of it, not the C
         unit = made.of_unit(files, base, image)
         if unit and all(made.same(made.place(g.W, n), h) for n, h in unit.items()):
-            say(f"{image}: translated and compiled before"); continue
+            say(f"{image}: translated and compiled before")
+            if base == g.BASE and "RECOMP_EARLIER_BUILDS" not in ENV:   # (that older Setup looks for the last C file after this step)
+                last = max((os.path.basename(n)[:-2] for n in unit if n.endswith(".o")), key=natkey)
+                with open(os.path.join(g.OUT, last + ".c"), "w", newline="\n") as f: f.write(NO_CODE)
+            continue
         for argv, pattern in commands:
             if pattern: run_filtered(argv, pattern)
             else: run(argv)
@@ -673,17 +677,32 @@ def compile_inputs(g):
     return r.stdout.strip() if not r.returncode else ""
 
 
+NO_CODE = "#error This part was kept from an earlier build, already compiled (pipeline/made.py): recompile first\n"
+
+
+def earlier_builds(g):
+    """The title folders of the other builds on this PC, or None when this is not a build of Setup's. Setup names them in
+    RECOMP_EARLIER_BUILDS, with | between them. One from before the list of finished files does not, and only a new download
+    replaces Setup's own files, while this program comes with every update: so without the name they are looked for where
+    Setup has always kept them, <NovaData>/installs/<24 hex digits>/library"""
+    if "RECOMP_EARLIER_BUILDS" in ENV: return [b for b in ENV["RECOMP_EARLIER_BUILDS"].split("|") if b]
+    install, leaf = os.path.split(os.path.abspath(DUMP)); installs, own = os.path.split(install)
+    if leaf != "library" or os.path.basename(installs) != "installs" or not re.fullmatch("[0-9a-f]{24}", own): return None
+    builds = [os.path.join(installs, n, leaf, os.path.relpath(g.W, DUMP)) for n in sorted(os.listdir(installs)) if re.fullmatch("[0-9a-f]{24}", n) and n != own]
+    return [b for b in builds if os.path.isdir(b)]
+
+
 _made_files = None
 
 
 def made_files(g):
-    """{path below the title's folder: SHA-256} of the files this build may keep: the pack's list, when RECOMP_EARLIER_BUILDS
-    is set (Setup; the other builds' title folders with | between them, or empty) and the list is for exactly this
-    recompiler, these compiler settings and this game. {} otherwise: everything is made"""
+    """{path below the title's folder: SHA-256} of the files this build may keep: the pack's list, in a build of Setup's
+    (earlier_builds), when the list is for exactly this recompiler, these compiler settings and this game. {} otherwise:
+    everything is made"""
     global _made_files
     if _made_files is None:
         _made_files = {}
-        listed = made.load(os.path.join(PACKS, g.PACK)) if "RECOMP_EARLIER_BUILDS" in ENV and g.windows else None
+        listed = made.load(os.path.join(PACKS, g.PACK)) if g.windows and earlier_builds(g) is not None else None
         if listed:
             other = made_differs(g, listed)
             if other: say(f"The list of finished files is for another {' and '.join(other)}: everything is made here")
@@ -714,7 +733,7 @@ def cmd_made(g, what):
         say(f"{len(names)} files listed in {path}"); return 0
     if not listed: die(f"{g.T}: its pack has no list of finished files")
     if what == "look":
-        files = made_files(g); builds = [g.W] + [b for b in ENV.get("RECOMP_EARLIER_BUILDS", "").split("|") if b]
+        files = made_files(g); builds = [g.W] + (earlier_builds(g) or [])
         ready = {n for n, h in files.items() if any(made.same(made.place(b, n), h) for b in builds)}
         units = [made.of_unit(files, base, image) for base, image, _commands in recompile_commands(g)]
         left = [n for n in files if n not in ready]
@@ -841,7 +860,12 @@ def cmd_build(g, mode):
     argv, env = build_command(g, mode)
     # RECOMP_MADE: the pack's list of finished files, when this build may keep some (made_files)
     env.pop("RECOMP_MADE", None)
-    if not mode and made_files(g): env["RECOMP_MADE"] = os.path.join(PACKS, g.PACK, made.NAME)
+    if not mode and made_files(g):
+        env["RECOMP_MADE"] = os.path.join(PACKS, g.PACK, made.NAME)
+        for base, image, _commands in recompile_commands(g):   # (a kept part that was damaged since, with no C to compile it from)
+            unit = made.of_unit(made_files(g), base, image)
+            if unit and not os.path.isfile(os.path.join(g.OUT, base + ".c")) and not all(made.same(made.place(g.W, n), h) for n, h in unit.items()):
+                cmd_recompile(g); break
     run(argv, env=env)
     if mode not in ("verify", "profile") and not ENV.get("RECOMP_BIN"):   # (ready's: which tools built the play program)
         with open(os.path.join(g.OUT, ".built_version"), "w", newline="\n") as f: f.write(tools_version() + "\n")

@@ -2,7 +2,7 @@
 
 Checks how a build keeps an earlier one's finished files (pipeline/made.py, `vitarecomp analyze`, `recompile`, `build` and `made`,
 runtime/build.py): only a file that is the listed one byte for byte is kept, every other one is made; a list for another
-translator, compiler or game is not used; nothing is kept unless Setup asks. With a release's toolchain folder: also that
+translator, compiler or game is not used; nothing is kept but in a build of Setup's, which may be older than the list. With a release's toolchain folder: also that
 packs/PCSG00351/made.json is the list for these sources.
 
 No game data: the tools the pipeline runs are stand-ins that write small files. <work folder> is emptied first. Prints
@@ -186,6 +186,39 @@ def fresh():
     shutil.rmtree(library, ignore_errors=True)
     return title(library)
 
+
+# an older Setup, which does not say where the earlier builds are: they are found where Setup keeps them
+installs = work / "NovaData/installs"
+theirs_before, mine = installs / ("a" * 24) / "library", installs / ("b" * 24) / "library"
+shutil.copytree(work / "first", theirs_before)
+put(installs / "notes/library/x", b"not a build")
+folder = title(mine)
+go(mine, "analyze", "recompile")
+check(ran == [] and go(mine, "check") == 0, "under a Setup from before the list: the build beside this one is found")
+stub = folder / "recomp/game_part1.c"
+check(sorted(p.name for p in (folder / "recomp").glob("*.c")) == [stub.name] and stub.read_text().startswith("#error"), "    and the last C file it looks for is there, one that never compiles")
+V.DUMP, V._made_files = str(mine), None
+V.build_command = lambda g, mode="", _real=V.build_command: (["the build"], {})
+ran_build = []
+real_tool, V.run = V.run, lambda argv, *_, **k: ran_build.append(k["env"].get("RECOMP_MADE")) if argv == ["the build"] else tool(argv)
+V.tools_version = lambda: "1"
+ran.clear()
+V.cmd_build(V.Game(T, "build"), "")
+check(ran == [] and ran_build == [str(work / "packs" / T / made.NAME)], "    the build gets the list and translates nothing")
+put(folder / "recomp/obj_win/game_part0.o", obj(3, b"torn"))
+put(theirs_before / "decrypted" / T / "recomp/obj_win/game_part0.o", obj(3, b"torn"))
+V._made_files = None
+V.cmd_build(V.Game(T, "build"), "")
+check(ran == [("recomp.py", "game.c"), ("mkimage.py", "game.img")] and not stub.read_text().startswith("#error"), "    a part torn since: the game is translated before the build, and the stand-in file is replaced")
+V.run = real_tool
+shutil.rmtree(installs)
+title(mine)
+go(mine, "analyze", "recompile")
+check(ran == everything, "    no other build there: everything")
+shutil.copytree(work / "first", work / "NovaData/other" / ("a" * 24) / "library")
+folder = title(work / "NovaData/other" / ("b" * 24) / "library")
+go(work / "NovaData/other" / ("b" * 24) / "library", "analyze", "recompile")
+check(ran == everything, "    another folder than Setup's: nothing is looked for")
 
 fresh()
 compiler[0] = "clang two"

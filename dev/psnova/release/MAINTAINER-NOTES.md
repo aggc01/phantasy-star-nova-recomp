@@ -437,7 +437,7 @@ The release number must only ever go up. The output is `C:\feed\stable\manifest.
 
 **Rolling back.** **Go back to an earlier version** in the window, or `Setup Phantasy Star Nova.exe --rollback`, with the game closed, swaps `current.txt` and `previous.txt` (it refuses if the earlier build is gone or cannot start). Rolling back again goes forward. The saves and settings are never part of a build. Rolling back does not lower `highest_release`, so the feed's older payloads stay ineligible.
 
-**If an update fails.** Nothing changes until the switch: a failed or killed update leaves the active build and the player's files alone, and the half-built generation is reused by the retry (the stage journal skips finished stages). The support report of that machine names the failed attempt and the build still playable. A build made before records were kept has nothing to reuse: the message tells the player to install once more with the game files.
+**If an update fails.** Nothing changes until the switch: a failed or killed update leaves the active build and the player's files alone, and the half-built generation is reused by the retry (the stage journal skips finished stages, and the free space it asks for leaves out what is there already). The support report of that machine names the failed attempt and the build still playable. A build made before records were kept has nothing to reuse: the message tells the player to install once more with the game files.
 
 **Engine updates and the original packages.** A change to `engine\decrypt` does not re-decrypt the player's packages in an update (the prepared game is reused). Ship such a change as a new release download.
 
@@ -449,7 +449,8 @@ An update that changes the engine used to analyse, translate and compile the who
 - The list says what it is for: the recompiler's sources and the commands that run them with the pack's hooks (`translate`), `rt.h`, the forced include, LibAtrac9, the flags and the compiler (`compile`), and the game (`game`). **After a change to any of these the list is off, and every player gets the long build, until it is written again.** `dev\psnova\tests\made_files_test.py <work folder> <toolchain>` fails then.
 - To write it: a clean install of the new release (`NovaData\installs\<id>\logs\analyze.log` must not say that files were kept), then, from the checkout, with `ATIV_DUMP` = that build's `library`, `ATIV_WIN_TOOLCHAIN` = the release's `engine\toolchain`, `RECOMP_CPU=generic` and `TARGET=windows`: `python pipeline/vitarecomp.py made PCSG00351 write`. Commit it, and make the release folder from that commit.
 - Before a release: `made PCSG00351 check` on a clean install made by that release. It must say that all files are the listed ones. That is the proof that the short way gives what the long way gives.
-- Only the ZIP brings a new Setup. A player who takes the ZIP has the short build in that release already; a player who takes the automatic update has it from the next one on.
+- **Setups from before the list (0.2.0 to 0.3.8) do it too.** The automatic update does not replace Setup's own files, but the pipeline comes with the engine: when `RECOMP_EARLIER_BUILDS` is not set, it looks for the other builds itself, where Setup keeps them (`installs\<24 hex digits>\library`). Those Setups want `game_part99.c` after the recompile step, so a stand-in is written that holds only an `#error`. Their window still says "about 30 minutes", and they make the add-ons' English again.
+- If a kept part is damaged later and there is no C to compile it from, `vitarecomp build` translates the game first.
 
 ## How the release folder was built
 
