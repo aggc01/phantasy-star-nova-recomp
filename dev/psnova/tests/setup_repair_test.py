@@ -231,10 +231,13 @@ check(any(line.startswith("Finished files of the game's code: 3 of 4") for line 
 
 # an update whose code is in an earlier build
 keeps.update(analyze=False, translate=False, compile=0, parts=100)
+put(other / "fs/lang/en/addcont0/HANDPLACED000000/HANDPLACED000000.cpk", b"its english")
 fourth = build("d", donor=third, seeded={"reuse": {"native": False, "text": True, "movies": True}})
 other = S.DATA / "installs" / fourth / "library/decrypted" / S.TITLE / "recomp"
 check(ran == list(S.STAGES[3:7]) and not (other / "game_part99.c").exists() and (other / "game_host.exe").is_file(), "an update with the code in an earlier build: the same steps, no code translated")
-check(all(u == {"analyze": 5, "recompile": 3, "build": 75} for u in usual) and steps[0][0] == "copy", "    and the progress bar knows they are short")
+check((other / "fs/lang/en/addcont0/HANDPLACED000000/HANDPLACED000000.cpk").read_bytes() == b"its english", "    the add-ons' English comes along with the English text")
+check(S.skip_for_seed("data", {"native": False, "text": False, "movies": True})(f"decrypted/{S.TITLE}/recomp/fs/lang/en/addcont0/A/A.cpk"), "    but not when the text is another one")
+check(all(u == S.KEPT_SECONDS for u in usual) and steps[0][0] == "copy", "    and the progress bar knows they are short")
 build("d")
 check(ran == [], "    run again: nothing is done again")
 put(other / "game.img", b"torn")
@@ -242,7 +245,7 @@ build("d")
 check(ran == ["recompile", "build"], "    a damaged image: made again")
 keeps.update(translate=True, compile=10)
 build("e", donor=fourth, seeded={"reuse": {"native": False, "text": True, "movies": True}})
-check(usual[0] == {"analyze": 5, "build": 106}, "    a tenth of the parts to compile: the translation takes its whole time, the build a part of it")
+check(usual[0] == {"analyze": S.KEPT_SECONDS["analyze"], "build": S.KEPT_SECONDS["build"] + S.PARTS_SECONDS // 10}, "    a tenth of the parts to compile: the translation takes its whole time, the build a part of it")
 for answer in ({"analyze": False}, {"analyze": False, "translate": False, "compile": 0, "parts": 0}, []):
     found = S.shorter_steps(S.Build("setup", sourceset, {"full": "f" * 64}, None, "", "", "", None, None, donor=third),
                             lambda *_a, **_k: (S.DATA / "made.log").write_text(json.dumps(answer)), S.DATA)

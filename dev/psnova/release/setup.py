@@ -388,7 +388,8 @@ def skip_for_seed(level, reuse):
                                for p in (*data_prefixes, title + "license.rif", lang))
             if relative.startswith(lang):
                 name = relative[len(lang):]
-                return not (name == "language.txt" or (name == PATCH and reuse["text"]) or (name == MOVIE and reuse["movies"]))
+                return not (name == "language.txt" or (reuse["text"] and (name == PATCH or name.startswith("addcont0/")))   # (english_addons looks whether the add-ons' fits)
+                            or (name == MOVIE and reuse["movies"]))
             return not (relative.startswith(data_prefixes) or relative == title + "license.rif")
         recomp = title + "recomp/"
         if not relative.startswith(recomp):
@@ -440,8 +441,8 @@ def earlier_builds(b):
 
 # About how many seconds the steps on the game's code take when an earlier build has all of it: files to look through, and the
 # program's own sources to build. A whole build's are the window's own (setup_ui.STEPS).
-KEPT_SECONDS = {"analyze": 5, "recompile": 3, "build": 75}
-PARTS_SECONDS = 310           # what compiling every part of the game's code adds to "build"
+KEPT_SECONDS = {"analyze": 2, "recompile": 2, "build": 15}
+PARTS_SECONDS = 370           # what compiling every part of the game's code adds to "build"
 
 
 def shorter_steps(b, command, logs):
