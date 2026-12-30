@@ -25,7 +25,7 @@ from setup_sources import GameFiles
 ISSUES = "https://github.com/aggc01/phantasy-star-nova-recomp/issues"
 ARKS_LAYER = "https://arks-layer.com/nova.php"
 MARGIN, WIDE = 44, look_at.WINDOW[0] - 2 * 44
-REBUILD_TIME = {"none": "", "full": "5 to 40 minutes", "english-text": "a few minutes", "english-movies": "about 10 minutes",
+REBUILD_TIME = {"none": "", "full": "2 to 40 minutes", "english-text": "a few minutes", "english-movies": "about 10 minutes",
                 "english-text+english-movies": "about 15 minutes"}
 
 # The steps of a build: what the window calls them, and about how many seconds each took in two measured
