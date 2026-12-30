@@ -49,6 +49,10 @@ def translate(entry, code):
 HARNESS = r'''
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include "rt.h"
 #define JUMP(t) do { c->r[15] = (t); goto jump; } while (0)
 uint8_t *recomp_mem;
@@ -62,6 +66,9 @@ _Static_assert(sizeof(Cpu) == 352, "Cpu layout");
 %s
 static GuestFn fns[] = { %s };
 int main(void) {
+#ifdef _WIN32
+	_setmode(0, _O_BINARY); _setmode(1, _O_BINARY);
+#endif
 	recomp_mem = calloc(1, 1 << 16);
 	uint32_t idx; Cpu c; static uint8_t m[%d];
 	while (fread(&idx, 4, 1, stdin) == 1) {
@@ -107,6 +114,9 @@ def fzf(b):
     if (b & 0x7f800000) == 0x7f800000 and (b & 0x7fffff): return 0x7fc00000
     return b
 def f32(b): return struct.unpack("<f", struct.pack("<I", b))[0]
+def f32_bits(x):
+    try: return struct.unpack("<I", struct.pack("<f", x))[0]
+    except OverflowError: return 0x7f800000 if x > 0 else 0xff800000   # (a sum past the largest float: infinity)
 def fmax(a, b):
     a, b = fzf(a), fzf(b)
     if (a & 0x7fffffff) > 0x7f800000 or (b & 0x7fffffff) > 0x7f800000: return 0x7fc00000
@@ -121,7 +131,7 @@ def fmin(a, b):
     return a if x < y else b
 def fadd(a, b):
     a, b = fzf(a), fzf(b)
-    r = struct.unpack("<I", struct.pack("<f", f32(a) + f32(b)))[0] if not (f32(a) != f32(a) or f32(b) != f32(b)) else 0x7fc00000
+    r = f32_bits(f32(a) + f32(b)) if not (f32(a) != f32(a) or f32(b) != f32(b)) else 0x7fc00000
     return fzf(r)
 
 def sat(v, bits, signed):

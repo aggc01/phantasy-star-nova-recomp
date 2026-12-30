@@ -22,13 +22,14 @@ usage: analyze.py <elf> <out.data.json> [--base <load address>] [--link <elf>@<a
   --link: the other modules loaded with it (repeatable): references to their exported variables
           point at them; --var-base: where this module's unresolved variables' slots go
 """
-import bisect, json, os, struct, sys
-from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB, CS_MODE_ARM
+import bisect, gc, json, os, struct, sys
+from capstone import CS_MODE_THUMB, CS_MODE_ARM
 from capstone import arm_const as A
 from capstone.arm import ARM_OP_IMM, ARM_OP_REG, ARM_OP_MEM, ARM_REG_PC, ARM_CC_AL, ARM_CC_INVALID
 LDM = {getattr(A, n) for n in dir(A) if n.startswith("ARM_INS_LDM")} | {A.ARM_INS_POP}
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from imports import known_names
+from insn import Decoder
 
 VAR_BASE, VAR_SLOT, VAR_SIZE = 0xfff00000, 0x1000, 0x80000
 
@@ -281,15 +282,15 @@ class Analyser:
     def __init__(self, m, text_lo, text_hi):
         self.m, self.lo, self.hi = m, text_lo, text_hi
         self.code = m.mem[text_lo]
-        self.th = Cs(CS_ARCH_ARM, CS_MODE_THUMB); self.th.detail = True
-        self.arm = Cs(CS_ARCH_ARM, CS_MODE_ARM); self.arm.detail = True
+        self.th, self.arm = Decoder(CS_MODE_THUMB), Decoder(CS_MODE_ARM)
         self.cache = {}
         self.noreturn = set()   # import stubs that never return
 
-    # the decoded-instruction cache is emptied at this size: each entry is a capstone instruction with its details (a few
-    # hundred bytes and up), and an unbounded cache took a 49 MB program's analysis past 62 GB and crashed a 48 GB PC
-    # (2026-12-08). Emptying it changes nothing but speed: entries are decoded again from the same bytes
-    CACHE_MAX = 2_000_000
+    # the decoded-instruction cache is emptied at this size: an unbounded one, of capstone's own large objects, took a 49 MB
+    # program's analysis past 62 GB and crashed a 48 GB PC (2026-12-08). Emptying it changes nothing but speed: entries are
+    # decoded again from the same bytes. For Phantasy Star Nova 300,000 of insn.py's light ones make 1.8 GB in all; keeping
+    # every one takes 5 GB and is 5% faster
+    CACHE_MAX = 300_000
 
     def insn(self, a, arm):
         k = (a, arm)
@@ -300,8 +301,7 @@ class Analyser:
             if not (0 <= o < len(self.code) - 1):
                 self.cache[k] = None
             else:
-                got = next((arm and self.arm or self.th).disasm(bytes(self.code[o:o + 4]), a, 1), None)
-                self.cache[k] = got
+                self.cache[k] = (self.arm if arm else self.th).one(bytes(self.code[o:o + 4]), a)
         return self.cache[k]
 
     def word(self, a):
@@ -860,6 +860,7 @@ def report(m, entries, stubs, var_names, bodies, blocks, functions, out, compare
 
 
 if __name__ == "__main__":
+    gc.disable()   # (nothing the analysis makes is freed by it, and its searches took a quarter of the time)
     a = sys.argv[1:]
     if len(a) < 2:
         sys.exit(__doc__)

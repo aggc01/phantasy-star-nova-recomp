@@ -42,6 +42,7 @@ SUBDIRS = ("core", "gfx", "audio", "media", "input", "net", "ui", "platform", "d
 # third_party/<library>/...; the recompiler's folder for rt.h
 sys.path.insert(0, os.path.join(ROOT, "pipeline"))
 import made  # noqa: E402
+from machine import at_once, memory_gb  # noqa: E402
 INCLUDES = [f for d in SUBDIRS for f in ("-I", os.path.join(RT, d))] + ["-I", RECOMPILER, "-I", ROOT]
 
 
@@ -85,21 +86,6 @@ def resolved_cpu(cc, flag):
     except OSError: return "native"
     m = re.search(r'"-target-cpu" "([\w.-]+)"', err)
     return m[1] if m else "native"
-
-
-def memory_gb():
-    """the memory a build may take: what other residents leave on Linux (MemAvailable), RAM on macOS (it compresses), the
-    available physical memory on Windows"""
-    if DARWIN: return int(out_of(["sysctl", "-n", "hw.memsize"])[0]) >> 30
-    if HOSTED_WINDOWS:
-        import ctypes
-        class MS(ctypes.Structure):
-            _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in ("tot", "avail", "ptot", "pavail", "vtot", "vavail", "xavail")]
-        m = MS(); m.len = ctypes.sizeof(MS); ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
-        return m.avail >> 30
-    for l in open("/proc/meminfo"):
-        if l.startswith("MemAvailable"): return int(l.split()[1]) >> 20
-    return 2
 
 
 def part_inputs(cc, flags, folders):
@@ -195,12 +181,13 @@ def main(argv):
     srcs += sorted(glob.glob(os.path.join(ROOT, "third_party", "libatrac9", "*.c")))   # LibAtrac9 (MIT): the NGS ATRAC9 player's decoder
     # JOBS: compiles at once. A part file is ~10 MB of C: Uncharted's 40 parts all at once under GCC peaked
     # at 27 GB and systemd-oomd killed the build on a 30 GB Linux machine (one that also keeps a language
-    # model resident). Default: one per 2 GB (3 under GCC) -- of the memory available now on Linux
-    # (MemAvailable: what other residents leave), of RAM on macOS (it compresses) -- at most one per CPU
+    # model resident). Default: one per GB (3 GB under GCC) -- of the memory available now on Linux
+    # (MemAvailable: what other residents leave), of RAM on macOS (it compresses) -- at most one per CPU.
+    # (Clang takes 0.3 to 0.5 GB for a part of Phantasy Star Nova. At 2 GB each a 16 GB PC compiled five at once on 12 threads)
     jobs = int(ENV.get("JOBS") or 0)
     if not jobs:
-        per = 3 if "Free Software Foundation" in " ".join(out_of([CC, "--version"])) else 2
-        jobs = max(1, min(memory_gb() // per, os.cpu_count() or 1))
+        per = 3 if "Free Software Foundation" in " ".join(out_of([CC, "--version"])) else 1
+        jobs = at_once(per)
     # The generated code's objects are reused while the object is newer than its source and its header (recomp.py rewrites
     # only what changed) and everything else they're compiled from is the same: rt.h, the forced include, LibAtrac9's
     # headers, the flags and the compiler. That much is compared by content (OBJ/.part_inputs), not by date: a release ZIP
@@ -272,6 +259,8 @@ def main(argv):
         overlay_deps = (PROMPTS_H, UI_FONT_H, os.path.join(RT, "ui", "game_look.h"), os.path.join(RT, "ui", "ui_theme.h"), os.path.join(RT, "core", "ime.h"), os.path.join(RT, "ui", "nova_save_display.h"))
         if not os.path.isfile(o) or newer(s, o) or newer(__file__, o) or newer(os.path.join(RT, "ui", "overlay.h"), o) or (s.endswith("overlay.cpp") and any(newer(dep, o) for dep in overlay_deps)):
             work.append(([CXX, "-c"] + CXXFLAGS + [s, "-o", f"{o}.{os.getpid()}"], s, o, CXX, True))
+
+    work.sort(key=lambda w: -os.path.getsize(w[1]))   # (the largest first, so that no long one is left alone at the end)
 
     def compile_one(w):
         argv, s, o, cc, tmp = w

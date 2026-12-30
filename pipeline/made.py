@@ -97,7 +97,7 @@ def header_name(name):
 def compiled(title, made):
     """{a part: its SHA-256} for the parts `title` has that were compiled from the listed C by the listed compiler and still
     are another file than the listed one. The compiler does not always write the same code for a C file (game_part98 of
-    Phantasy Star Nova: eight compiles, six files), so a build notes those it made (note), and they count as finished"""
+    Phantasy Star Nova up to 0.3.8: eight compiles, six files), so a build notes those it made (note), and they count as finished"""
     try:
         with open(place(title, RECORD), encoding="utf-8") as f: record = json.load(f)
     except (OSError, ValueError): return {}

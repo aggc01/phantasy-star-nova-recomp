@@ -23,8 +23,13 @@ int recomp_phook_<name>(Cpu *c); with @TARGET, a non-zero return jumps to that i
 instead (a pack's PREHOOKS: a hook that skips a step of the game, as a patch of the generated code would).
 --unordered-loads: plain loads everywhere (A/B only). By default a function that uses exclusives or
 barriers (lock-free code) gets ordered loads (rt.h RD32A...); see SYNC_MN.
+RECOMP_JOBS=n in the environment: n processes decode and translate (vitarecomp sets it); the output is the same for any n.
 """
-import bisect, json, os, re, sys
+import bisect, gc, json, multiprocessing, os, pickle, re, subprocess, sys, threading
+from array import array
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from multiprocessing.shared_memory import SharedMemory
 from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB, CS_MODE_ARM
 from capstone.arm import (ARM_OP_REG, ARM_OP_IMM, ARM_OP_MEM, ARM_OP_FP, ARM_SFT_INVALID)
 
@@ -54,33 +59,74 @@ class Unsupported(Exception):
     pass
 
 
+CODE = []   # [(address, bytes)] of the program's initialised blocks
+
+
+def code(lo, hi):
+    for s, bb in CODE:
+        if s <= lo and hi <= s + len(bb):
+            return bb[lo - s:hi - s]
+    return None
+
+
+def decode(spans, arm_mode):
+    """linear decode of a function's spans; undecodable bytes (literal pools) are skipped"""
+    dis, step = (md_arm, 4) if arm_mode else (md, 2)
+    insns = []
+    for lo, hi in spans:
+        c = code(lo, hi + 1)
+        pos = 0
+        while c and pos < len(c):
+            got = list(dis.disasm(c[pos:], lo + pos))
+            insns += got
+            pos = (got[-1].address + got[-1].size - lo) if got else pos
+            if pos < len(c) and (not got or got[-1].address + got[-1].size - lo == pos):
+                pos += step
+    return insns
+
+
+def junk(insns):
+    for i in insns[:64]:
+        if i.mnemonic.split(".")[0] in ("stc", "ldc", "cdp", "mcrr", "mrrc", "stc2", "ldc2", "cdp2", "udf", "mcr", "mrc"):
+            cp = re.match(r"p(\d+)", i.op_str)
+            if cp and int(cp.group(1)) not in (10, 11, 14, 15):
+                return True
+    return False
+
+
+class Decoder:
+    """where a function's instructions are: its spans, its mode, and how many of them it takes (None: all). Called, it decodes
+    them, and nothing is kept: every function's decode at once (Capstone objects with their details, 7.7 million for Phantasy
+    Star Nova) took the recompile to 23 GB. It also travels to another process, which decoded instructions cannot"""
+    __slots__ = ("spans", "arm", "count")
+
+    def __init__(self, spans, arm, count=None):
+        self.spans, self.arm, self.count = [tuple(s) for s in spans], arm, count
+
+    def __call__(self):
+        return decode(self.spans, self.arm)[:self.count]
+
+
+def look(insns, arm):
+    """what is asked about a function before it is translated, from one decode: its instructions' addresses, whether it is
+    lock-free code, whether it reads like code of the other mode (junk), and the functions its direct calls name"""
+    call = "bl" if arm else "blx"
+    return (array("I", [i.address for i in insns]), ORDERED_LOADS[0] and any(i.mnemonic in SYNC_MN for i in insns), junk(insns),
+            [i.operands[0].imm & 0xffffffff for i in insns if i.mnemonic == call and i.operands and i.operands[0].type == ARM_OP_IMM])
+
+
 class Fn:
-    # insns: the decoded instructions, or a decoder (a callable that returns them). A decoder runs each time a pass needs
-    # the instructions, and nothing is kept. Holding every function's decode at once (Capstone objects with their details,
-    # 7.7 million for Phantasy Star Nova) took the recompile to 23 GB. build() keeps them only while it translates.
-    def __init__(self, entry, insns, entries, arm=False):
+    # src: the instructions, or a Decoder. A Decoder runs once for look() and once for build(); decoding took most of the
+    # recompile's time while every pass had its own. seen: look()'s answer, when another process gave it
+    def __init__(self, entry, src, entries, arm=False, seen=None):
         self.entry, self.entries, self.arm = entry, entries, arm
-        self.src = insns if callable(insns) else None
-        self._insns = None if self.src else insns
+        self.src = src if callable(src) else lambda: src
         self.pc_off = 8 if arm else 4     # a PC read sees the instruction's address + 8 (ARM) or + 4 (Thumb)
         self.tbit = 0 if arm else 1       # what a call's return address carries
-        ins = self.insns
-        self.addrs = {i.address for i in ins}
-        self.n_insns = len(ins)
-        self.lines, self.unimpl = [], []
-        self.ordered = ORDERED_LOADS[0] and any(i.mnemonic in SYNC_MN for i in ins)
-
-    @property
-    def insns(self):
-        return self._insns if self._insns is not None else self.src()
-
-    @insns.setter
-    def insns(self, v):
-        self._insns, self.src = v, None
-
-    def source(self):
-        """what another Fn entered inside this one decodes from: the same decoder, or the same list"""
-        return self.src or self._insns
+        self.addrs, self.ordered, self.junk, self.calls = seen or look(self.src(), arm)
+        self.n_insns = len(self.addrs)
+        self.insns = ()                   # (while build() runs)
+        self.lines, self.unimpl, self.tables = [], [], []
 
     def reg(self, rid):
         n = md.reg_name(rid)
@@ -474,6 +520,7 @@ class Fn:
             idx = self.r(m.index, i)
             tab = i.address + 4
             ld = f"RD8(0x{tab:x}u + {idx})" if mn == "tbb" else f"RD16(0x{tab:x}u + 2 * {idx})"
+            self.tables.append((tab, 1 if mn == "tbb" else 2))
             return [f"{{ uint32_t t = 0x{tab:x}u + 2 * {ld}; JUMP(t); }}"]
         raise Unsupported(mn)
 
@@ -1278,9 +1325,27 @@ class Fn:
         raise Unsupported(f"{mn}.{dt}")
 
     # ------------------------------------------------------------------ whole function
+    def landings(self, jumps):
+        """the instructions this function's `jumps` computed jumps can land on. When all of them are switches (tbb, tbh), what
+        their tables say: a table is in the code, before the first instruction it leads to, so reading up to there finds every
+        entry (and at most a few made-up ones after its end). Else, or when a table reads oddly, every instruction: with a
+        thousand ways into every loop the compiler took 80 seconds for one function, and Phantasy Star Nova has 1,300 switches"""
+        every = [i.address for i in self.insns]
+        if jumps != len(self.tables): return every
+        found = set()
+        for tab, size in self.tables:
+            at, first = tab, 1 << 32
+            while at < first:
+                entry = code(at, at + size)
+                t = tab + 2 * int.from_bytes(entry, "little") if entry else None
+                if t not in self.addrs: return every
+                found.add(t); at += size
+                if t > tab: first = min(first, t)
+        return sorted(found)
+
     def build(self):
-        if self._insns is None:   # (a decoder: decoded once for the whole translation, dropped by the caller after)
-            self._insns = self.src()
+        self.insns = self.src()
+        self.addrs = set(self.addrs)
         lines = [f"void fn_{self.entry:08x}(Cpu *c) {{"]
         lines.append(f"\tENTER(c, 0x{self.entry:x}u);")
         hook = HOOKS.get(self.entry)
@@ -1311,14 +1376,15 @@ class Fn:
                 reg = GPR.get(i.reg_name(ops[0].reg), -1) if ops and ops[0].type == ARM_OP_REG else -1
                 lines.append(f"\trecomp_ihook_{ih}(c, {reg});   /* --insn-hooks: after this instruction */")
         lines.append("\treturn;")
-        # computed jumps (tbb/tbh) land on any instruction of the function
+        landings = self.landings(sum(l.count("JUMP(") for l in lines))
         lines.append("jump:")
         lines.append("\tswitch (c->r[15]) {")
-        for i in self.insns:
-            lines.append(f"\tcase 0x{i.address:x}u: goto L_{i.address:08x};")
+        for a in landings:
+            lines.append(f"\tcase 0x{a:x}u: goto L_{a:08x};")
         lines.append("\tdefault: recomp_unimplemented(c, c->r[15]); return;")
         lines.append("\t}")
         lines.append("}")
+        self.insns = ()
         return lines
 
 
@@ -1331,6 +1397,55 @@ def write_if_changed(path, text):
     except OSError:
         pass
     with open(path, "w") as f: f.write(text)
+
+
+# ---- the processes that help (RECOMP_JOBS)
+
+def for_helpers():
+    """what every helper needs, in shared memory. (Sent as arguments, Python would write the 49 MB into a pipe, and wait for
+    ever when a helper dies before it has read them)"""
+    data = pickle.dumps((CODE, ORDERED_LOADS[0], HOOKS, IHOOKS, PREHOOKS))
+    memory = SharedMemory(create=True, size=len(data))
+    memory.buf[:len(data)] = data
+    return memory
+
+
+def helper_start(name):
+    memory = SharedMemory(name)
+    given, ORDERED_LOADS[0], *tables = pickle.loads(memory.buf)
+    memory.close()
+    CODE.extend(given)
+    for table, rows in zip((HOOKS, IHOOKS, PREHOOKS), tables): table.update(rows)
+    gc.disable()
+    # (a helper whose parent was ended from outside would wait for work for ever)
+    threading.Thread(target=lambda: (multiprocessing.parent_process().join(), os._exit(1)), daemon=True).start()
+
+
+def helper_look(sources):
+    return [look(s(), s.arm) for s in sources]
+
+
+def write_part(path, include, functions, entries, setjmp):
+    """one part file: its functions translated and written. Returns the instructions without a translation. (One part's lines
+    at a time: a game's 1 GB of C, as millions of small strings, took over 20 GB and ran players' PCs out of memory)"""
+    SETJMP_STUBS.update(setjmp)
+    lines, bad = [include], []
+    for entry, src, arm, seen in functions:
+        f = Fn(entry, src, entries, arm, seen)
+        lines += f.build()
+        bad += f.unimpl
+    write_if_changed(path, "\n".join(lines) + "\n")
+    return bad
+
+
+def pointer_words(blocks, lo, hi):
+    """(address, value) of the image's words whose value lies in [lo, hi): the only ones that can point at its code"""
+    for s0, bb in blocks.items():
+        first = (-s0) % 4
+        words = array("I", bb[first:first + (len(bb) - first) // 4 * 4])
+        if sys.byteorder == "big": words.byteswap()
+        for k, v in enumerate(words):
+            if lo <= v < hi: yield s0 + first + 4 * k, v
 
 
 def main():
@@ -1349,17 +1464,13 @@ def main():
             PREHOOKS[int(addr, 0)] = (name, int(target, 0) if target else None)
     d = json.load(open(sys.argv[1]))
     blocks = {b["start"]: bytes.fromhex(b["bytes"]) for b in d["blocks"] if b.get("init")}
-
-    def code(lo, hi):
-        for s, bb in blocks.items():
-            if s <= lo and hi <= s + len(bb):
-                return bb[lo - s:hi - s]
-        return None
+    CODE.extend(blocks.items())
+    gc.disable()   # (nothing made here is freed by it, and its searches took a part of the time)
     entries = sorted({v & ~1 for v in d["functions"].values()})
     # body ranges: [first, last byte] (Ghidra), or [first, last, owner entry] (analyze.py, which knows)
     bodies = sorted(tuple(b) for b in d["bodies"])
     out = ['#include "rt.h"', "#define JUMP(t) do { c->r[15] = (t); goto jump; } while (0)"]
-    fns, total, bad = [], 0, []
+    bad = []
     # a function can be several code chunks: each chunk belongs to its owner when the export says,
     # else (Ghidra's ranges) to itself if it's an entry, else the nearest entry before it
     # import stubs hold a placeholder until the loader patches them (SCE's linker leaves ARM-mode
@@ -1375,29 +1486,6 @@ def main():
     bodies = [b for b in bodies if b[0] not in stubs]
     SETJMP_STUBS.update(a for a in stubs if names[a] in ("setjmp", "_setjmp"))
     eset, chunks, fspans = set(entries), {}, {}
-
-    def decode(spans, arm_mode):
-        """linear decode of a function's spans; undecodable bytes (literal pools) are skipped"""
-        dis, step = (md_arm, 4) if arm_mode else (md, 2)
-        insns = []
-        for lo, hi in spans:
-            c = code(lo, hi + 1)
-            pos = 0
-            while c and pos < len(c):
-                got = list(dis.disasm(c[pos:], lo + pos))
-                insns += got
-                pos = (got[-1].address + got[-1].size - lo) if got else pos
-                if pos < len(c) and (not got or got[-1].address + got[-1].size - lo == pos):
-                    pos += step
-        return insns
-
-    def junk(insns):
-        for i in insns[:64]:
-            if i.mnemonic.split(".")[0] in ("stc", "ldc", "cdp", "mcrr", "mrrc", "stc2", "ldc2", "cdp2", "udf", "mcr", "mrc"):
-                cp = re.match(r"p(\d+)", i.op_str)
-                if cp and int(cp.group(1)) not in (10, 11, 14, 15):
-                    return True
-        return False
     sorted_entries = sorted(entries)
     for lo, hi, *own in bodies:
         if own:
@@ -1426,34 +1514,40 @@ def main():
                 spans.append([spans[-1][1] + 1, lo - 1])   # the hole
             spans.append([lo, hi])
         fspans[entry] = spans
-        fns.append(Fn(entry, (lambda sp=spans: decode(sp, False)), eset))
+    # a firmware module is done before the helpers have started
+    jobs = min(int(os.environ.get("RECOMP_JOBS") or 1), 61) if len(fspans) > 5000 else 1   # (61: Windows' limit)
+    shared = for_helpers() if jobs > 1 else None
+    pool = ProcessPoolExecutor(jobs, initializer=helper_start, initargs=(shared.name,)) if shared else None
+    sources = [Decoder(sp, False) for sp in fspans.values()]
+    if pool:
+        some = max(1, len(sources) // (jobs * 8))
+        seen = (x for got in pool.map(helper_look, [sources[k:k + some] for k in range(0, len(sources), some)]) for x in got)
+    else:
+        seen = (look(src(), False) for src in sources)
+    fns = [Fn(entry, src, eset, seen=x) for entry, src, x in zip(fspans, sources, seen)]
     # ARM-mode functions: a Thumb "blx #imm" always switches to ARM, so its targets are ARM; from
     # ARM code, "bl" stays ARM and "blx #imm" goes back to Thumb (propagated to a fixed point); a
     # function only reached through pointers is ARM when its Thumb decode holds instructions no Vita
     # code has (coprocessors other than VFP/NEON/system) and its ARM decode doesn't
     by_entry = {f.entry: f for f in fns}
     arm = set()
-    def calls(f, mnem):
-        for i in f.insns:
-            if i.mnemonic == mnem and i.operands and i.operands[0].type == ARM_OP_IMM:
-                yield i.operands[0].imm & 0xffffffff
     # (blx targets from the Thumb decode of functions that are Thumb: an ARM function's bytes read as Thumb hold made-up
     # "blx" -- Phantasy Star Nova's ARM fn_81ad94c8, read as Thumb, had "blx #0x8213e768" in the middle of a vorr, and
     # made the Thumb function at 0x8213e768 ARM: its first instruction became UNIMPL, 2026-11-19 evening,
     # docs/psnova/external-fix-list-check.md)
     # (nor from functions the junk test below makes ARM: their Thumb decode is just as made up)
     arm_an = set(d.get("arm", []))
-    todo = [t for f in fns if f.entry not in arm_an and not junk(f.insns) for t in calls(f, "blx") if t in by_entry]
+    todo = [t for f in fns if f.entry not in arm_an and not f.junk for t in f.calls if t in by_entry]
     todo += [a for a in d.get("arm", []) if a in by_entry]   # the analysis decoded these as ARM (its exports and calls say so)
     for f in fns:
-        if junk(f.insns) and not junk(decode(fspans[f.entry], True)):
+        if f.junk and not junk(decode(fspans[f.entry], True)):
             todo.append(f.entry)
     kept_thumb = []
     while todo:
         e = todo.pop()
         if e in arm or e not in by_entry:
             continue
-        f = Fn(e, (lambda sp=fspans[e]: decode(sp, True)), eset, arm=True)
+        f = Fn(e, Decoder(fspans[e], True), eset, arm=True)
         # an ARM decode with no instruction at the entry itself can't be the function's: Thumb bytes read as ARM
         # (Phantasy Star Nova: entries that share a Thumb switch's tail, whose spans start below the entry with a
         # literal pool the junk test above takes for coprocessor code) -- keep it Thumb, which has the entry
@@ -1462,7 +1556,7 @@ def main():
             continue
         arm.add(e)
         by_entry[e] = f
-        todo += [t for t in calls(f, "bl") if t in by_entry]
+        todo += [t for t in f.calls if t in by_entry]
     fns = [by_entry[f.entry] for f in fns]
     if arm:
         print(f"{len(arm)} ARM-mode functions")
@@ -1479,7 +1573,7 @@ def main():
             if sp is None:
                 continue
             nsp = [(f.entry, sp[1])] + [(lo, hi) for lo, hi in fspans[f.entry] if lo > sp[1]]
-            nf = Fn(f.entry, (lambda nsp=nsp, am=f.arm: decode(nsp, am)), eset, arm=f.arm)
+            nf = Fn(f.entry, Decoder(nsp, f.arm), eset, arm=f.arm)
             if f.entry in nf.addrs:
                 fns[k] = by_entry[f.entry] = nf
                 redecoded.append(f.entry)
@@ -1495,17 +1589,16 @@ def main():
     # "bhi" encodes as 0x8Axxxxxx, which inside a module loaded at 0x8A000000 reads as a code pointer
     # into its first pages (libgxm's division helper grew phantom Thumb entries that way)
     def is_insn(w): return w in arm_starts
-    for s0, bb in blocks.items():
-        for o in range((-s0) % 4, len(bb) - 3, 4):
-            if is_insn(s0 + o):
-                continue
-            v = int.from_bytes(bb[o:o + 4], "little")
-            a = v & ~1
-            if ((v & 1) or v in arm_starts) and a in starts and a not in eset and a not in stubs:
-                alt.add(a)
+    reach = (min(s0 for s0, _bb in blocks.items()), max(s0 + len(bb) for s0, bb in blocks.items())) if blocks else (0, 0)
+    pointers = list(pointer_words(blocks, *reach))
+    for at, v in pointers:
+        a = v & ~1
+        if ((v & 1) or v in arm_starts) and a in starts and a not in eset and a not in stubs and not is_insn(at):
+            alt.add(a)
     for a in sorted(alt):
         eset.add(a)
-        fns.append(Fn(a, starts[a].source(), eset, arm=starts[a].arm))
+        f = starts[a]
+        fns.append(Fn(a, f.src, eset, arm=f.arm, seen=(f.addrs, f.ordered, f.junk, f.calls)))
     # small functions only reached through a pointer (a virtual method in a .rodata vtable) can sit
     # in a gap no Ghidra body covers: a Thumb pointer into such a gap gets a function decoded from
     # there to the next body, when that decodes cleanly to a return
@@ -1516,24 +1609,21 @@ def main():
         i = bisect.bisect_right(los, a) - 1
         return (i < 0 or covered[i][1] < a) and any(lo <= a < hi for lo, hi in text)
     gap = set()
-    for s0, bb in blocks.items():
-        for o in range((-s0) % 4, len(bb) - 3, 4):
-            if is_insn(s0 + o):
-                continue
-            v = int.from_bytes(bb[o:o + 4], "little")
-            a = v & ~1
-            if (v & 1) and a not in starts and a not in eset and in_gap(a):
-                gap.add(a)
+    for at, v in pointers:
+        a = v & ~1
+        if (v & 1) and a not in starts and a not in eset and in_gap(a) and not is_insn(at):
+            gap.add(a)
     ngap = 0
     for a in sorted(gap):
         nxt = los[bisect.bisect_right(los, a)] if bisect.bisect_right(los, a) < len(los) else a + 0x40
-        insns = decode([(a, min(nxt, a + 0x400) - 1)], False)
+        span = [(a, min(nxt, a + 0x400) - 1)]
+        insns = decode(span, False)
         end = next((k for k, i in enumerate(insns) if (i.mnemonic == "bx" and i.op_str == "lr")
                     or (i.mnemonic in ("pop", "pop.w") and "pc" in i.op_str) or i.mnemonic in ("b", "b.w")), None)
         if not insns or insns[0].address != a or end is None or junk(insns[:end + 1]):
             continue
         eset.add(a); ngap += 1
-        fns.append(Fn(a, insns[:end + 1], eset))
+        fns.append(Fn(a, Decoder(span, False, end + 1), eset))
     if ngap:
         print(f"{ngap} functions in gaps between Ghidra's bodies (reached through pointers)")
     for a in sorted(set(HOOKS) - {f.entry for f in fns}):   # a typo, or an address that moved: say so now, not after a run shows nothing changed
@@ -1545,7 +1635,7 @@ def main():
     for a in sorted(set(PREHOOKS) - insn_addrs):
         print(f"warning: --pre-hooks {a:#x}:{PREHOOKS[a][0]} is not an instruction of any function; that hook will never run")
     for a, (n, t) in sorted(PREHOOKS.items()):
-        if t is not None and not any(a in f.addrs and t in f.addrs for f in fns):
+        if t is not None and not any(f.n_insns and f.addrs[0] <= a <= f.addrs[-1] and a in f.addrs and t in f.addrs for f in fns):
             print(f"warning: --pre-hooks {a:#x}:{n}: its target {t:#x} is not in the same function; it will not jump")
     decls += [f"extern void recomp_ihook_{n}(Cpu *c, int reg);" for n in sorted(set(IHOOKS.values()))]
     decls += [f"extern int recomp_phook_{n}(Cpu *c);" for n in sorted({n for n, _ in PREHOOKS.values()})]
@@ -1560,31 +1650,25 @@ def main():
     else:
         out += decls
     per = (sum(f.n_insns for f in fns) // max(nsplit, 1)) + 1
-    # Each part file is written as soon as it is full, so only one part's lines are held at a time. Holding all of them
-    # (about 1 GB of C for a game, as millions of small strings) took over 20 GB and ran players' PCs out of memory.
-    def write_part(n, lines):
-        write_if_changed(f"{base}_part{n}.c", "\n".join([f'#include "{os.path.basename(base)}.h"'] + lines) + "\n")
-    part, k, acc = [], 0, 0
-    for f in fns:
-        body = f.build()
-        n_insns = f.n_insns
-        f.insns = ()   # this function's decode is not needed once built
-        f.addrs = None
-        total += n_insns
-        bad += f.unimpl
-        if nsplit:
-            part += body
-            acc += n_insns
-            if acc >= per and k < nsplit - 1:
-                write_part(k, part)
-                part, k, acc = [], k + 1, 0
-        else:
-            out += body
     if nsplit:
-        write_part(k, part)
-        for n in range(k + 1, nsplit):   # parts the functions ran out before (written as before: only the include)
-            write_part(n, [])
-    del part
+        parts, acc = [[]], 0
+        for f in fns:
+            parts[-1].append((f.entry, f.src, f.arm, (f.addrs, f.ordered, f.junk, f.calls)))
+            acc += f.n_insns
+            if acc >= per and len(parts) < nsplit:
+                parts.append([]); acc = 0
+        parts += [[]] * (nsplit - len(parts))   # parts the functions ran out before: only the include
+        work = [(f"{base}_part{k}.c", out[0], part, eset, SETJMP_STUBS) for k, part in enumerate(parts)]
+        for unsupported in [got.result() for got in [pool.submit(write_part, *w) for w in work]] if pool else (write_part(*w) for w in work):
+            bad += unsupported
+    else:
+        for f in fns:
+            out += f.build()
+            bad += f.unimpl
+    total = sum(f.n_insns for f in fns)
+    if pool:
+        pool.shutdown()
+        shared.close(); shared.unlink()
     # --module NAME: a module loaded with the main program (a .suprx): its tables are suffixed and
     # register themselves with the host (main.c's module registry) before main() runs
     mod = sys.argv[sys.argv.index("--module") + 1] if "--module" in sys.argv else None
@@ -1596,10 +1680,22 @@ def main():
     out += [f"\tcase 0x{f.entry:x}u:" for f in fns if f.arm]
     out.append("\t\treturn 1;" if any(f.arm for f in fns) else "")
     out.append("\tdefault: return 0;\n\t}\n}")
-    out.append(f"GuestFn recomp_lookup{sfx}(uint32_t a) {{")
-    out.append("\tswitch (a) {")
-    out += [f"\tcase 0x{f.entry:x}u: return fn_{f.entry:08x};" for f in fns]
-    out.append("\tdefault: return 0;\n\t}\n}")
+    # recomp_lookup: the functions in the order of their addresses, and for every 64 bytes of code the first one from there on,
+    # at most a few steps before the one asked for. (As a switch, Phantasy Star Nova's 41,058 cases took the compiler two
+    # minutes, and a call 14 times as long)
+    pairs = sorted((f.entry, f"fn_{f.entry:08x}") for f in fns)
+    lo, first, k = pairs[0][0] & ~63 if pairs else 0, [], 0
+    for n in range(((pairs[-1][0] - lo) >> 6) + 2 if pairs else 1):
+        while k < len(pairs) and pairs[k][0] < lo + (n << 6): k += 1
+        first.append(k)
+    rows = lambda words, n: ["\t" + " ".join(f"{w}," for w in words[k:k + n]) for k in range(0, len(words), n)]  # noqa: E731
+    out += ["static const uint32_t fn_at[] = {"] + rows([f"0x{a:x}u" for a, _ in pairs] + ["0xffffffffu"], 8) + ["};"]
+    out += ["static const GuestFn fn_of[] = {"] + rows([n for _, n in pairs] + ["0"], 8) + ["};"]
+    out += [f"static const uint{16 if len(pairs) < 65536 else 32}_t fn_first[] = {{"] + rows(first, 16) + ["};"]
+    out += [f"GuestFn recomp_lookup{sfx}(uint32_t a) {{", f"\tuint32_t k, at = a - 0x{lo:x}u;",
+            f"\tif (at >= 0x{(len(first) - 1) << 6:x}u) return 0;",
+            "\tfor (k = fn_first[at >> 6]; fn_at[k] < a; k++) ;",
+            "\treturn fn_at[k] == a ? fn_of[k] : 0;", "}"]
     if mod:
         out.append("void recomp_register_module(const char *name, GuestFn (*lookup)(uint32_t), const char *(*import_name)(uint32_t), int (*is_arm)(uint32_t));")
         out.append(f'__attribute__((constructor)) static void register_{mod}(void) {{ recomp_register_module("{mod}", recomp_lookup{sfx}, recomp_import_name{sfx}, recomp_is_arm{sfx}); }}')
@@ -1611,4 +1707,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (BrokenProcessPool, MemoryError) as error:   # a helper was ended from outside, or the memory ran out
+        if os.environ.get("RECOMP_JOBS") == "1": raise
+        print(f"The processes that helped are gone ({error!r}); once more with one", flush=True)
+        sys.exit(subprocess.run([sys.executable, *sys.orig_argv[1:]], env={**os.environ, "RECOMP_JOBS": "1"}).returncode)

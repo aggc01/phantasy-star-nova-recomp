@@ -106,6 +106,7 @@ RECOMPILER, RUNTIME, PACKS, DECRYPT, DEV = (os.path.join(ROOT, d) for d in ("rec
 sys.path.insert(0, R)
 import made  # noqa: E402
 import packconf  # noqa: E402
+from machine import at_once  # noqa: E402
 from datadir import library_dir  # noqa: E402
 from winfs import remove_file, remove_tree  # noqa: E402
 
@@ -612,6 +613,7 @@ def analyze_commands(g):
 
 def cmd_recompile(g):
     os.makedirs(g.OUT, exist_ok=True)
+    ENV.setdefault("RECOMP_JOBS", str(at_once(0.25, kept=1)))   # (recomp.py's helpers: about 0.2 GB each, and 1 for itself)
     listed = made_list(g)
     for base, image, commands in recompile_commands(g):
         # its image and its compiled parts are the finished ones already (or the C of the part is here): the program needs no more of it
