@@ -100,7 +100,8 @@ def fake_run(argv, cwd=None, env=None, stdout=None, stderr=None, creationflags=0
             for path in parts:
                 put(path, b"part")
         elif not all(path.is_file() for path in parts):
-            put(recomp / "game_part99.c", b"code")
+            for n in ("game", "game_part99"):
+                put(recomp / f"{n}.c", b"code")
     elif step == "build":
         if not (recomp / "game_part99.c").is_file() and not (recomp / "obj_win/game_part99.o").is_file():
             stdout.write("no code to build\n")
