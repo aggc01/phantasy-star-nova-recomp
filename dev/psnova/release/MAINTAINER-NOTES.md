@@ -1,6 +1,46 @@
-# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.3.8 Beta
+# Maintainer notes: Phantasy Star Nova Recomp, Windows release 0.3.9 Beta
 
 These notes are for whoever builds and shares the release. They are not for players. The player-facing instructions are in [README.md](README.md). Delete this file from the download if you do not want to share it.
+
+## 0.3.9 Beta (31 December 2026)
+
+Feed release 12, version `0.3.9-beta`, built from 9f7a6e2. Not published yet.
+
+### What changed since 0.3.8 Beta
+
+**The engine, the recompiler, the English build scripts and Setup itself.** The first automatic update to it makes the game, the text and the movies once; the ones after it are short. A new ZIP is needed for what belongs to Setup: installs in a long folder path or on a Russian, Greek or Thai Windows, the steps side by side, new players' first settings, and the icon on `Phantasy Star Nova.exe`.
+
+- **Shorter updates** (cf47ace; `pipeline\made.py`, `packs\PCSG00351\made.json`): the finished parts of the game's code are kept when they are what a clean build gives. See "The list of finished files".
+- **Shorter first installs** (issue 46; b111915): a faster analysis and translation, movies encoded once, the English beside the game's code. See "How long it takes" below.
+- **Long folder paths** (issue 46; b111915; `FIRMWARE_FOLDERS`): only the two firmware folders a game can load modules from are unpacked.
+- **Windows in another language** (issue 48; b71297c; `ISOLATED` in `setup.py`): every Python Setup starts runs in UTF-8 mode.
+- **The F1 panel** (issue 43; b6fc6ec; `runtime\platform\load_win32.c`, `metrics.c`, `overlay.cpp`): frame rate, graph, and the load of the PC, arranged as in TOTK-recomp (MIT, `third_party\f1-panel`). The 1% low is the rate that 99 of 100 frames of the last ten seconds reach; it used to show the longest frame.
+- **Start and exit** (a7a29c1; `packs\PCSG00351\title.c`, `window.c`, `buttons.c`): keyboard and mouse lead until a controller is used, button pictures by family, QUIT GAME, the mouse on the title, Alt+Enter, the window's size and place, a pause when the controller goes away.
+- **Messages** (fa19d5d; `overlay_toast`, `overlay_busy`, `overlay_band`, `ask_window`): a line, a band or a window in the game's own forms; F10, Display, Messages.
+- **The game's icon** (f22a9e5; `game_icon` in `runtime\build.py`, `setup_icon.py`): made on the player's PC from the player's own copy. No picture of SEGA's is in the repository or in the download.
+
+### How it was built (31 December 2026)
+
+- From 9f7a6e2 and the 0.3.8 release folder: 429 text files come from the commit (only `release.json` differs, with this release's number), 14 of them new and 40 changed. `engine\python`, `engine\toolchain` and FFmpeg are the 0.3.8 files, compared by SHA-256 (9273 files). Both launchers were compiled again with their `.rc` files.
+- `release.json` release 12, version `0.3.9-beta`; `version.txt` `0.3.9-beta`; `source_version.txt` `9f7a6e2 2026-12-31`. Folder: 9713 files, 808 MB.
+- ZIP `Phantasy-Star-Nova-Recomp-0.3.9-beta-windows.zip`: 9712 files, 263,473,023 bytes, SHA-256 `b263a0b46d421e311cc0169d4dc14b4a2f75bf97f76bc534309436a811533bbf`. It leaves out NovaData, this file and `Phantasy Star Nova.exe`.
+
+### Feed release 12
+
+Verified with the main public key: `engine-6b651d931558e0ac.zip` (3,743,690 bytes), `text-bb64fadb6c5c55c9.zip` (1,075,048 bytes), `movies-2de951b8e68c4fbb.zip` (79,409 bytes) and `news-e36138cae2b41e9d.zip` (792,916 bytes) are all new.
+
+### Tests (31 December 2026)
+
+Setup's own tests pass, 20 runs with 673 checks, among them the new `made_files_test.py`, `setup_lanes_test.py`, `setup_long_path_test.py`, `setup_windows_language_test.py`, `setup_first_settings_test.py`, `setup_icon_test.py` and `f1_panel_test.py`; `overlay_mesh_test.py` with 0.3.8's code beside it.
+
+Times on an 8-core PC (Ryzen 7 5700X), nothing else running, one run each:
+
+| | 0.3.8 | 0.3.9 |
+|---|---|---|
+| clean install | 32 min 49 s | 8 min 25 s |
+
+- **Clean install, passed.** From the release folder into a folder with `é`: exit 0 after 505 s, 12.3 GB memory peak for the whole job, 28 of 28 add-ons in English. The files 39 s, the analysis 138, the translation 67, the compile 238, beside them the text 65 and the movies, and 23 at the end. No finished file was taken from another build. base-walk 59.13, 60.0 and 60.06 fps.
+- Still to come: the automatic update from 0.3.8, an ordinary update after 0.3.9, the ZIP over 0.3.8, co-op with 0.3.8, three players.
 
 ## 0.3.8 Beta (29 December 2026)
 
@@ -397,7 +437,7 @@ On first setup, `NovaData\Player\settings.ini` is created once with `input_mode 
    - **Each step uses several cores where it can.** The analysis is one thread; `recompiler\insn.py` reads Capstone's instructions as light objects, which made it twice as fast. The recompiler divides the functions over processes (`helper_start`, `helper_look` and `write_part` in `recomp.py`), the English text its messages and pictures (`build_text.py`), and the movies are made several at a time (`build_movies.py`). The files do not depend on how many processes there are. Run without `RECOMP_JOBS`, as Setups up to 0.3.8 do, each decides for itself by the free memory and the processor (`helpers.count`, `machine.at_once`). Were a helper process ended from outside or out of memory, the step goes on with one.
    - **The movies are encoded once.** Erasing the Japanese line and drawing the English one used to be two encodes, the second made from the first; now both happen on the same frame. The picture is closer to the original: 36.8 to 39.1 dB instead of 33.4 to 35.0. A fan-translated copy's movies still take two. The archive is not the same on every PC: the encoder's output depends a little on how many processors it sees, although it gets the same frames.
    - **The movies' part of an update has no fonts.** It is `build_movies.py` and `movies\` alone, so the boot notice's font is looked for beside the font Setup passes, which lies in the release's own `fonts` folder. (Before, an update that changed the movies would have drawn the notice in the narrow font. None did since the notice got its own font in 0.2.0.)
-   - **How long it takes.** On an 8-core PC (Ryzen 7 5700X) a clean install took 466 s: the files 28, the analysis 118, the translation 67, the compile 193, beside them the text 59 and the movies 357, and 20 at the end. One step after another it is about 546 s. Up to 0.3.8 it was 31 minutes.
+   - **How long it takes.** On an 8-core PC (Ryzen 7 5700X) a clean install took 466 s: the files 28, the analysis 118, the translation 67, the compile 193, beside them the text 59 and the movies 357, and 20 at the end. (0.3.9's own release test: 505 s.) One step after another it is about 546 s. Up to 0.3.8 it was 31 minutes.
    - **The firmware, and long folder paths.** `vitarecomp firmware` writes only the two folders the pipeline looks for modules in (`FIRMWARE_FOLDERS`: `os0\us` and `vs0\sys\external`, 293 files, 34 MB). Until 0.3.8 it wrote the whole system: 2167 files, 251 MB, some with names 195 characters below the release folder. Windows refuses paths of 260 characters or more unless `LongPathsEnabled` is set in the registry (it is off by default), so an install in a folder of more than 63 characters stopped at the first step; Windows' own "Extract All" in Downloads makes one of about 95. `--all` still writes everything. The longest names left are the add-ons' English text and an update's engine while it is unpacked, under 140. The compiler and the game never accept long paths, whatever the registry says, so `folder_problem` refuses a first install in a folder of more than `LONGEST_FOLDER` (113) characters, in the window and on the command line. `setup_long_path_test.py` measures the names that ship. A PC with `LongPathsEnabled` hides this kind of fault: test with a copy of `engine\python\python.exe` whose manifest says `longPathAware` false.
    - **Windows in another language.** Every Python that Setup starts runs in UTF-8 mode. `stage_environment` sets `PYTHONUTF8`, but a step started with `-I` (the English text, the add-ons' text, the label check) ignores all `PYTHON` variables, so those get `-X utf8` on the command line (`ISOLATED`). Until 0.3.8 they did not: they wrote their log in Windows' own encoding, the Russian, Greek and Thai ones have no "×", and the install stopped at the one label that has it. The text scripts also set their own output to UTF-8 (`helpers.utf8_output`), so new text files work under an older Setup. `setup_windows_language_test.py` runs them with a Python that takes Windows for a Russian, a Greek and a Thai one.
    - **Base and update stages with packages.** Each starts by deleting the scratch an earlier, interrupted import can leave (`NovaData\scratch` and every `.add*` folder in the build's library). A ZIP member is then streamed to `NovaData\scratch\imports\base.pkg` (or `update.pkg`), hashed while it is written and compared with the hash taken for the build ID (a ZIP that changed in between is refused), imported with `vitarecomp add <file> --license <license> --no-build`, and deleted. A PKG chosen directly is read where it is. The same SHA-256 checks as for folders (`BASE_FILES`, `PATCH_FILES`) run on the result before the next stage, with wording that blames the package. A failed import shows its last log line first and says when the license did not decrypt the package.
