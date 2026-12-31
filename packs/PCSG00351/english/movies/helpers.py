@@ -5,6 +5,7 @@ from concurrent.futures.process import BrokenProcessPool
 import ctypes
 import multiprocessing
 import os
+import sys
 import threading
 
 LOST = (BrokenProcessPool, MemoryError)   # a helper was ended or ran out of memory: the caller does the work alone instead
@@ -27,6 +28,15 @@ def count(gb_each, threads_each=1):
     processor threads, fewer when less memory is free (gb_each, and 1 GB for everything else), and at least one"""
     given = int(os.environ.get('RECOMP_JOBS') or 0)
     return min(given or max(1, min(int((free_gb() - 1) / gb_each), (os.cpu_count() or 1) // threads_each)), 61)   # (61: Windows' limit)
+
+
+def utf8_output():
+    """what this program prints goes out as UTF-8 whatever Windows' language is. Setup asks for that itself, but the one of
+    0.3.8 and before lost it on the way: a Russian Windows has no "×" in its encoding, and the first label with one stopped
+    the build"""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='backslashreplace')
 
 
 def start():
