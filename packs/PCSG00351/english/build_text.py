@@ -258,6 +258,7 @@ def build(base, patch, output, font, allow_missing=False):
 
 
 def main():
+    helpers.utf8_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('base', type=Path, help='original NOVA_FileList_Vita.cpk from the base game')
     parser.add_argument('update', type=Path, help='original NOVA_FileList_Vita_patch.cpk from the 1.05 update')

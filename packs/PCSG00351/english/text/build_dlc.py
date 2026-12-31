@@ -25,6 +25,7 @@ sys.path[:0] = [str(RECIPES), str(RECIPES.parent)]
 
 import cpk_build
 import font_fit
+import helpers
 from cpk import Cpk, read_entry
 from encode_text import Encoder
 from build_text import Archive, original_font_data, recipe
@@ -107,6 +108,7 @@ def build(base, patch, addons, output, font):
 
 
 def main():
+    helpers.utf8_output()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ('base', 'update', 'addons', 'output'):
         parser.add_argument(name, type=Path)

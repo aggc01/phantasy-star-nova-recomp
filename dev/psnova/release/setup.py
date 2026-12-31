@@ -33,6 +33,10 @@ PLAYER = DATA / "Player"
 ADDONS = DATA / "Addons"   # the add-ons (DLC) setup installed: outside the builds, so a rebuild or an update keeps them
 LANGUAGES = DATA / "Languages"   # the translations you added, kept the same way (setup_languages.py)
 PYTHON = ENGINE / "python/python.exe"
+# A step that runs by itself: -I keeps your own Python modules out, and ignores every PYTHON... variable, stage_environment's
+# PYTHONUTF8 too. Without -X utf8 the step wrote its log in Windows' own encoding, and on a Russian, Greek or Thai Windows,
+# whose encoding has no "×", the English text stopped there and the whole install with it.
+ISOLATED = ("-I", "-X", "utf8")
 LOCALIZATION = ROOT / "localization"
 BRIDGE = ENGINE / "release/Play Nova.exe"
 GAME_EXE = ROOT / "Phantasy Star Nova.exe"
@@ -821,7 +825,7 @@ def run_build(b):
 
     def recompile():
         pipeline("recompile", "recompile", TITLE)
-        command("labels", [PYTHON, "-I", "-B", engine_root / "dev/psnova/check_labels.py", recomp, "game"])
+        command("labels", [PYTHON, *ISOLATED, "-B", engine_root / "dev/psnova/check_labels.py", recomp, "game"])
         for name in ("game", "game_part99"):       # (kept from an earlier build: then the compiled part is here, not its code)
             check_paths([recomp / f"{name}.c" if (recomp / f"{name}.c").is_file() else recomp / f"obj_win/{name}.o"])
 
@@ -836,7 +840,7 @@ def run_build(b):
         command(name, argv, cwd=ENGINE, extra_env={**share, **(extra_env or {})}, beside=beside if shares else None)
 
     def english_text():
-        english_step("english-text", [PYTHON, "-I", "-B", "-u", text_root / "build_text.py", game_data / BASE, game_data / PATCH,
+        english_step("english-text", [PYTHON, *ISOLATED, "-B", "-u", text_root / "build_text.py", game_data / BASE, game_data / PATCH,
                                       english / PATCH, "--font", b.font])
 
     def english_movies():
@@ -1094,7 +1098,7 @@ def english_addons(fs, text_root, basis, font, command, report):
         report(f"Building English text for the add-ons ({len(archives)})")
         if new.exists():
             G.remove_tree(new)
-        command("english-addons", [PYTHON, "-I", "-B", "-u", script, fs / "app0" / BASE, fs / "app0" / PATCH, addons, new,
+        command("english-addons", [PYTHON, *ISOLATED, "-B", "-u", script, fs / "app0" / BASE, fs / "app0" / PATCH, addons, new,
                                    "--font", font])
         new.mkdir(parents=True, exist_ok=True)
         sizes = {p.relative_to(new).as_posix(): p.stat().st_size for p in sorted(new.glob("*/*.cpk"))}
