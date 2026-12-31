@@ -75,10 +75,10 @@ about two for Shovel Knight, and longer for the bigger games, Killzone the longe
 After you update Nova Recomp, the next Play brings that game's build up to date before it starts. That's usually under a
 minute; when an update changes how games are translated, it's as long as the first build.
 
-The first time you start a game, Nova Recomp may pause it on a "Preparing shaders" card while it builds the game's shaders
-for your GPU. Killzone takes a few minutes; the other games take seconds and usually don't show the card. You can skip
-it and play at once: the shaders keep building while you play, with short pauses until they're done. Later starts are
-quick. The card comes back only when there's something new to build, such as after an update.
+The first time you start a game, Nova Recomp may pause it with a "Building shaders for this PC" window while it builds the
+game's shaders for your GPU. Killzone takes a few minutes; the other games take seconds and usually don't show it. Choose
+**Start now** to play at once: the shaders keep building while you play, with short pauses until they're done. Later
+starts are quick. The window comes back only when there's something new to build, such as after an update.
 
 ## Controls
 
@@ -137,7 +137,10 @@ These do nothing until you turn on F10 > Help > **Test keys**:
 - **F12**: capture a frame's graphics, for graphics bugs.
 
 Closing the game's window (Cmd+W or Cmd+Q on a Mac, Alt+F4 elsewhere, or its close button) asks first, so a stray
-shortcut doesn't lose your progress: **Keep playing** or **Quit**, and closing it again quits.
+shortcut doesn't lose your progress: **Keep playing** or **Quit to desktop**, and closing it again quits.
+
+Small notices show as one line at the left edge of the picture. F10 > Display > **Messages** keeps each up longer or turns
+them off; what needs you, such as a controller that went away, always shows.
 
 ## Settings
 

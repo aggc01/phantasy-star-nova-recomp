@@ -16,6 +16,7 @@ W const char *settings_str(const char *k, const char *d, char *buf, int n) { (vo
 W void settings_set_own(const char *k, const char *v) { (void)k; (void)v; }
 W void settings_save(void) {}
 W void overlay_toast_titled(const char *t, const char *b, double s) { (void)t; (void)b; (void)s; }
+W void overlay_band(const char *m, double s) { (void)m; (void)s; }
 W void np_online_id(char out[17]) { snprintf(out, 17, "nva_fuzz"); }
 W uint64_t np_account_id(void) { return 0x1234; }
 W void net_host_ipv4(char *ip, size_t n) { snprintf(ip, n, "10.0.0.2"); }

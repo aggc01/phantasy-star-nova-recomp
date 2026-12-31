@@ -91,7 +91,9 @@ To leave, choose **QUIT GAME** on the title screen, or **End Game** in the main 
 
 In menus the mouse points and clicks, the right button goes back, and the wheel scrolls. **Classic** in F10 → Controls is the layout of the earlier betas. Every key is in `docs\psnova\controls.md` in the source, or on the project page.
 
-**Controller**: plug in an Xbox, PlayStation or Nintendo pad at any time. The default **Auto** input mode follows the device you used last, and so do the button pictures, so you can swap between controller and keyboard and mouse without changing a setting. If the controller disconnects, the game pauses. In the **Recommended** layout, hold **LB** for the item palette and **RB** for the weapon wheel. **A / Cross** confirms and **B / Circle** goes back. If you installed the game before this release, yours stays as it was, the other way round, as in the original Japanese game (F10 → Controls → Confirm button swaps them).
+**Controller**: plug in an Xbox, PlayStation or Nintendo pad at any time. The default **Auto** input mode follows the device you used last, and so do the button pictures, so you can swap between controller and keyboard and mouse without changing a setting. If the controller disconnects, the game pauses. Plug it back in, or press any key to go on with the keyboard. In the **Recommended** layout, hold **LB** for the item palette and **RB** for the weapon wheel. **A / Cross** confirms and **B / Circle** goes back. If you installed the game before this release, yours stays as it was, the other way round, as in the original Japanese game (F10 → Controls → Confirm button swaps them).
+
+**Messages** from the recomp are one short line at the left edge of the picture. **F10 → Display → Messages** keeps them up longer or turns them off.
 
 **Character names** can be typed on the keyboard, or entered with the controller on the on-screen grid.
 

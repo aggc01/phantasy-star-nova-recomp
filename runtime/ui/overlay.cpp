@@ -22,19 +22,19 @@
  *     the bar teaches the keys. Pointer-only by design (no keyboard/gamepad navigation while
  *     closed: a game's keys and pad are never ImGui's then); window.c asks overlay_mouse_captured()
  *     before it turns a mouse event into a touch, so a click or drag on the bar never reaches the
- *     game. Also here: a one-time hint toast (settings key menu_hint_shown), Game > Pause without
+ *     game. Also here: the messages over the game (build_line, build_band), Game > Pause without
  *     the menu, and the OS cursor hidden after a few seconds still over the picture.
- *   - the shader prep card (build_prep): a start whose shader warm-up would take more than a few seconds (gfx_gpu.c's
+ *   - the shader prep window (build_prep): a start whose shader warm-up would take more than a few seconds (gfx_gpu.c's
  *     shader prep: a first start, an update's new recipes, a cleared OS cache) pauses the game under it with the
- *     progress and Skip; it closes by itself when the builds are done. Skipped (or closed any way: Escape, F10, the
- *     quit card's Keep playing), the builds go on behind the game with a line in the corner until they're done.
+ *     progress and Start now; it closes by itself when the builds are done. Skipped (or closed any way: Escape, F10, the
+ *     quit window's Keep playing), the builds go on behind the game with a line at the left edge until they're done.
  *   - the touch card (build_intro): the first game a player starts shows it over the game, paused as Game > Pause
  *     pauses it, so input keeps its in-game path (the hidden, captured mouse, Alt's touch pointer, a bumper's
  *     crosshair, the touchpad's marks): how to touch the Vita's screen with a keyboard and mouse, a controller or a
  *     touch screen, the device in use highlighted; done by a real touch on either panel (window_touch_contacts), or
  *     skipped with Escape or F10. Once per player: shared settings key touch_intro_shown.
- *   - the quit card (build_quit): a request to close the game window (Cmd+W, Cmd+Q, the close button, Alt+F4) opens it
- *     first, the game paused: Keep playing, or Quit; a second request while it's up quits (window.c).
+ *   - the quit window (build_quit): a request to close the game window (Cmd+W, Cmd+Q, the close button, Alt+F4) opens it
+ *     first, the game paused: Keep playing, or Quit to desktop; a second request while it's up quits (window.c).
  *   - headless, one-shot (overlay_render_forced, RECOMP_OVERLAY_DUMP: window.c's own comment) --
  *     never touches overlay_is_open()/open/close, so it can never leave the real pause/input/audio
  *     state the rest of the host keys off that open flag for stuck on. No platform backend (no
@@ -196,7 +196,7 @@ static std::atomic<bool> g_intro;                 /* the touch card is up (the g
 static void intro_end(void); static void build_intro(void);
 static std::atomic<bool> g_prep_card;             /* the shader prep card is up (in the menu's open state: the game paused, input to the card) */
 static int g_prep_demo[3] = {-1, 0, 0};           /* RECOMP_OVERLAY_DUMP_UI=prep: the card with these numbers (done, total, seconds left) */
-static void build_prep(void); static void build_prep_corner(float w, float hgt, int done, int total);
+static void build_prep(void);
 static std::atomic<bool> g_quit_card;             /* the quit card is (overlay_quit_confirm) */
 static std::atomic<int> g_layout_ask, g_layout_answer;   /* the layout card: asked, and its answer (1 touch, 2 PS TV) */
 static bool g_layout_card, g_layout_remember;
@@ -312,7 +312,7 @@ extern "C" { int window_test_keys(void); }   /* window.c: the keys for looking i
 /* a controller went away in the middle of the game (window.c): held, with a banner that says so, until a key or a button */
 void overlay_pad_lost(int on) {
 	if (!g_ctx || !g_has_window || g_pad_lost == (on != 0)) return;
-	if (on && together_now()) { overlay_toast_titled("Controller disconnected", "The game goes on in co-op: the keyboard and mouse play now", 6.0); return; }
+	if (on && together_now()) { overlay_toast("Controller disconnected. Keyboard and mouse are on.", 7.0); return; }
 	g_pad_lost = on != 0; if (!g_open) g_paused = g_pad_lost; apply_pause();
 }
 int overlay_pad_is_lost(void) { return g_ctx && g_pad_lost && !g_open; }
@@ -457,6 +457,7 @@ static void slider_row(const char *id, float *v, float lo, float hi, const char 
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	ImGui::SliderFloat(id, v, lo, hi, fmt, fl);
 }
+static int msg_mode(void);   /* (the messages, below) */
 static void page_display(void) {
 	if (!gl::rows_begin("display")) return;
 	gl::row("Window mode", window_fullscreen_plain()
@@ -507,6 +508,8 @@ static void page_display(void) {
 		const float k = (float)settings_float("menu_size", 1.0); int v = k < 0.95f ? 0 : k > 1.05f ? 2 : 1;
 		if (gl::choice(names, 3, &v)) { settings_set_float("menu_size", ks[v]); settings_save(); }
 	}
+	gl::row("Messages", "The short lines at the left edge while you play. Longer keeps each up three times as long. What needs you, like a controller that went away, always shows.");
+	{ static const char *const names[3] = {"Normal##msg", "Longer##msg", "Off##msg"}; int v = msg_mode(); if (gl::choice(names, 3, &v)) { settings_set_int("messages", v); settings_save(); } }
 	gl::row("When the window loses focus", "Keep running, or pause until you come back to the game's window. Co-op never pauses.");
 	{ static const char *const names[2] = {"Keep running##fp", "Pause##fp"}; int v = settings_int("focus_pause", 0) != 0; if (gl::choice(names, 2, &v)) { settings_set_int("focus_pause", v); settings_save(); } }
 	gl::rows_end();
@@ -1382,10 +1385,6 @@ static double g_bar_active_t = -1e9;    /* the last moment the pointer was over 
 static double g_bar_pin_until = -1e9;   /* the pull tab was tapped: the bar stays at least until then */
 static float g_tab_a;                   /* the pull tab's alpha */
 static double g_toast_until = -1e9; static bool g_toast_checked;   /* the first-launch menu hint's end (the pull tab shows with it) */
-/* the toasts: badges at the top right, newest on top (overlay_toast_titled: posted by any thread, taken in by the next frame) */
-struct Toast { char title[48]; char body[224]; double start, until; };
-static Toast g_toasts[3]; static int g_ntoasts;
-static Toast g_toast_q[8]; static int g_toast_qn; static std::mutex g_toast_mx;
 static double g_idle_since; static ImVec2 g_last_mouse(-1, -1);
 static bool g_dismiss_req;              /* overlay_bar_dismiss (Escape in window.c): close the menus, hide the bar */
 static bool g_mouse_captured;           /* io.WantCaptureMouse as of this thread's last ImGui frame (overlay_mouse_captured) */
@@ -1394,7 +1393,12 @@ static bool g_touch_cursor;             /* overlay_touch_cursor: the pointer is 
 static bool g_skip_draw;                /* overlay_render_forced's warm-up frames: built (ImGui sizes its windows) but not drawn */
 static float g_bar_h;                   /* the bar's height this frame, in points (0: none drawn) -- the HUD moves down by it */
 
-void overlay_bar_dismiss(void) { if (!g_ctx) return; if (g_intro) intro_end(); else g_dismiss_req = true; }   /* (Escape: the touch card skipped, else the bar away) */
+int overlay_bar_dismiss(void) {   /* (Escape: the touch card skipped, else the bar away, else the bar's pause over) */
+	if (!g_ctx) return 0;
+	if (g_intro) { intro_end(); return 0; }
+	if (g_paused && !g_open && !g_pad_lost && !g_bar_want && g_bar_vis <= 0.01f) { overlay_set_paused(0); return 1; }
+	g_dismiss_req = true; return 0;
+}
 int overlay_mouse_captured(void) { return g_ctx && g_has_window && g_mouse_captured; }
 
 static void menu_game(void) {
@@ -1534,54 +1538,163 @@ static void build_tab(float w, double t) {
 	ImGui::PopStyleVar(3);
 }
 extern "C" void overlay_touch_cursor(int on) { g_touch_cursor = on != 0; }
+/* ---- the messages over the game (game_look.h's Msg: Phantasy Star Nova's own forms). A line at the left edge says a small
+ * thing and goes; a band across the middle says what holds the game or needs you; a window asks (ask_window). One line at a time:
+ * the newest takes the place of the one before, which gets a moment to be read first. "[F10]" in a text is a key's picture, and a
+ * controller's buttons while you play with one; "\n" breaks a line. Any thread may post; the window's thread draws */
+struct Line { char text[256]; double start, until; };
+static std::mutex g_msg_mx;
+static Line g_line, g_line_q[8], g_note, g_note_q[4]; static int g_line_qn, g_note_qn; static bool g_line_on, g_note_on;
+static char g_busy[64]; static bool g_busy_on;   /* something that goes on (overlay_busy): the line's place while no line is up */
+static const double LINE_MIN_S = 1.5, NOTE_MIN_S = 1.5;
+static const char *g_force_msg;   /* RECOMP_OVERLAY_DUMP_UI=line|band|paused|unplugged */
+static int msg_mode(void) { return settings_int("messages", 0); }   /* settings "messages": 0 the usual time, 1 three times as long, 2 no lines (the band and the windows always show) */
+static void line_post(Line *q, int *n, int max, const char *msg, double seconds) {
+	std::lock_guard<std::mutex> l(g_msg_mx);
+	if (*n == max) { std::memmove(q, q + 1, sizeof *q * (size_t)(max - 1)); --*n; }   /* (a burst: the oldest unseen goes) */
+	Line &e = q[(*n)++]; std::snprintf(e.text, sizeof e.text, "%s", msg ? msg : ""); e.start = 0; e.until = seconds;   /* (a duration until taken in) */
+}
+extern "C" void overlay_toast(const char *msg, double seconds) { line_post(g_line_q, &g_line_qn, 8, msg, seconds); }
 extern "C" void overlay_toast_titled(const char *title, const char *body, double seconds) {
-	std::lock_guard<std::mutex> l(g_toast_mx);
-	if (g_toast_qn == 8) { std::memmove(g_toast_q, g_toast_q + 1, sizeof g_toast_q[0] * 7); g_toast_qn--; }   /* (a burst: the oldest unseen goes) */
-	Toast &q = g_toast_q[g_toast_qn++];
-	std::snprintf(q.title, sizeof q.title, "%s", title ? title : ""); std::snprintf(q.body, sizeof q.body, "%s", body ? body : "");
-	q.start = 0; q.until = seconds;   /* (a duration until taken in) */
+	if (!title || !*title) { overlay_toast(body, seconds); return; }
+	char b[256]; std::snprintf(b, sizeof b, "%s: %s", title, body ? body : ""); overlay_toast(b, seconds);
 }
-extern "C" void overlay_toast(const char *msg, double seconds) { overlay_toast_titled(nullptr, msg, seconds); }
-/* the posted toasts into the stack: one already showing (same title and text) runs on instead of stacking twice;
- * three at most, the oldest dropped; each gone when its time is up */
-static void toasts_take(double t) {
-	{
-		std::lock_guard<std::mutex> l(g_toast_mx);
-		for (int i = 0; i < g_toast_qn; i++) {
-			Toast q = g_toast_q[i]; double dur = q.until;
-			int k = 0; while (k < g_ntoasts && (std::strcmp(g_toasts[k].title, q.title) || std::strcmp(g_toasts[k].body, q.body))) k++;
-			if (k < g_ntoasts) { g_toasts[k].until = t + dur; continue; }
-			if (g_ntoasts == 3) g_ntoasts--;
-			std::memmove(g_toasts + 1, g_toasts, sizeof g_toasts[0] * g_ntoasts); g_ntoasts++;
-			q.start = t; q.until = t + dur; g_toasts[0] = q;
-		}
-		g_toast_qn = 0;
+extern "C" void overlay_band(const char *msg, double seconds) { line_post(g_note_q, &g_note_qn, 4, msg, seconds); }
+extern "C" int overlay_band_up(void) {   /* a posted band is up, for long enough to have been read: a press closes it (window.c) */
+	std::lock_guard<std::mutex> l(g_msg_mx); return g_ctx && g_note_on && !g_open && ImGui::GetTime() - g_note.start >= NOTE_MIN_S;
+}
+extern "C" void overlay_band_close(void) { std::lock_guard<std::mutex> l(g_msg_mx); g_note_on = false; }
+extern "C" void overlay_busy(const char *msg) {
+	std::lock_guard<std::mutex> l(g_msg_mx);
+	g_busy_on = msg != nullptr; if (msg) std::snprintf(g_busy, sizeof g_busy, "%s", msg);
+}
+static bool same_topic(const char *a, const char *b) {   /* "Mouse aim: direct" and "Mouse aim: stick" */
+	const char *c = std::strstr(a, ": "); return c && !std::strncmp(a, b, (size_t)(c - a) + 2);
+}
+static void msgs_take(double t) {
+	std::lock_guard<std::mutex> l(g_msg_mx);
+	const int mode = msg_mode();
+	if (mode == 2) { g_line_qn = 0; g_line_on = false; g_busy_on = false; }
+	while (g_line_qn) {
+		Line q = g_line_q[0]; const double dur = q.until * (mode == 1 ? 3 : 1);
+		const bool same = g_line_on && !std::strcmp(q.text, g_line.text), topic = g_line_on && same_topic(q.text, g_line.text);
+		if (g_line_on && !same && !topic && t - g_line.start < LINE_MIN_S) break;
+		if (same || topic) q.start = fmin(g_line.start, t - 0.15); else q.start = t;   /* (the same thing again, or its new state: no new fade) */
+		q.until = t + dur; g_line = q; g_line_on = true;
+		std::memmove(g_line_q, g_line_q + 1, sizeof g_line_q[0] * (size_t)--g_line_qn);
 	}
-	int n = 0; for (int i = 0; i < g_ntoasts; i++) if (t < g_toasts[i].until) g_toasts[n++] = g_toasts[i];
-	g_ntoasts = n;
+	if (g_line_on && t >= g_line.until) g_line_on = false;
+	if (g_note_on && g_note.until > 0 && t >= g_note.until) g_note_on = false;
+	if (!g_note_on && g_note_qn) {
+		g_note = g_note_q[0]; g_note.start = t; if (g_note.until > 0) g_note.until += t; g_note_on = true;   /* (0 seconds: until a press) */
+		std::memmove(g_note_q, g_note_q + 1, sizeof g_note_q[0] * (size_t)--g_note_qn);
+	}
 }
-/* A toast as a badge at the top right (below the menu bar when it's down): a dark card with an amber edge, the
- * title in amber, the text under it, wrapped to a third of the window; "[F10]" in the text draws as a key cap.
- * It slides in, and fades over its last 0.4 s. */
-struct ToastTok { const char *s; int n; bool key, brk; float w; };
-static int toast_tokens(const char *body, ImFont *font, float fs, float cap_pad, ToastTok *out, int max) {
-	int n = 0;
-	for (const char *p = body; *p && n < max; ) {
-		if (*p == '\n') { out[n++] = {p, 0, false, true, 0}; p++; continue; }
+/* the game's picture in the window, in points, and its own unit (1/960 of its width at its own shape) */
+struct Pic { float x0, y0, x1, y1, k; };
+static Pic pic_rect(void) {
+	const ImVec2 ds = ImGui::GetIO().DisplaySize; Pic p = {0, 0, ds.x, ds.y, 1};
+	if (g_has_window) { window_touch_to_point(0, 0, &p.x0, &p.y0); window_touch_to_point(1920, 1088, &p.x1, &p.y1); }
+	p.k = fminf((p.x1 - p.x0) / 960.0f, (p.y1 - p.y0) / 544.0f); if (!(p.k > 0.2f)) p.k = 0.2f;
+	return p;
+}
+/* the F10 menu's keys as this player has them: F10, or the first controller's two buttons by their own names */
+static const char *menu_keys(void) {
+	if (!g_has_window || window_kbm_active()) return "[F10]";
+	int n = 0; SDL_JoystickID *ids = SDL_GetGamepads(&n); const SDL_GamepadType t = ids && n > 0 ? SDL_GetGamepadTypeForID(ids[0]) : SDL_GAMEPAD_TYPE_UNKNOWN; SDL_free(ids);
+	switch (t) {
+	case SDL_GAMEPAD_TYPE_XBOXONE: return "[View] [Menu]";
+	case SDL_GAMEPAD_TYPE_PS3: return "[Select] [Start]";
+	case SDL_GAMEPAD_TYPE_PS4: return "[Share] [Options]";
+	case SDL_GAMEPAD_TYPE_PS5: return "[Create] [Options]";
+	case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return "[-] [+]";
+	default: return "[Back] [Start]";
+	}
+}
+static void msg_keys(const char *in, char *out, size_t n) {
+	const char *f = std::strstr(in, "[F10]");
+	if (f) std::snprintf(out, n, "%.*s%s%s", (int)(f - in), in, menu_keys(), f + 5); else std::snprintf(out, n, "%s", in);
+}
+/* a text laid out in lines: words and key pictures left to right, a new line at "\n" or where the next would pass maxw */
+struct MsgTok { const char *s; int n; bool key; float x, w; int line; };
+struct MsgText { char text[320]; MsgTok tok[64]; int n, lines; float lw[8], widest, size, k; };
+static ImFont *msg_font(void) { return g_menu_font ? g_menu_font : ImGui::GetFont(); }
+static ImFont *key_font(void) { return g_bold_font ? g_bold_font : msg_font(); }
+static void msg_layout(MsgText &m, const char *s, float k, float maxw, float px = 18.4f) {   /* px: the game's letters are 18.4 units, counted as ImGui does (a line's height) */
+	msg_keys(s, m.text, sizeof m.text); m.n = 0; m.lines = 1; m.k = k; m.size = px * k; m.widest = 0; m.lw[0] = 0;
+	const float sp = msg_font()->CalcTextSizeA(m.size, FLT_MAX, 0.0f, " ").x;
+	const auto nl = [&]() { if (m.lines < 8) { m.lw[m.lines] = 0; m.lines++; return true; } return false; };
+	for (const char *p = m.text; *p && m.n < 64; ) {
+		if (*p == '\n') { if (!nl()) break; p++; continue; }
 		if (*p == ' ') { p++; continue; }
-		const char *e = p; bool key = *p == '[' && std::strchr(p, ']');
-		if (key) { e = std::strchr(p, ']') + 1; out[n] = {p + 1, (int)(e - p - 2), true, false, 0}; }
-		else { while (*e && *e != ' ' && *e != '\n' && !(*e == '[' && e > p)) e++; out[n] = {p, (int)(e - p), false, false, 0}; }
-		out[n].w = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, out[n].s, out[n].s + out[n].n).x + (key ? 2 * cap_pad : 0);
-		n++; p = e;
+		const char *e = *p == '[' ? std::strchr(p, ']') : nullptr; const bool key = e && e - p > 1 && e - p <= 9;   /* (a longer one is a name in brackets, not a key) */
+		MsgTok &t = m.tok[m.n]; t.key = key;
+		if (key) { t.s = p + 1; t.n = (int)(e - p - 1); t.w = fmaxf(17 * k, key_font()->CalcTextSizeA(14 * k, FLT_MAX, 0.0f, t.s, t.s + t.n).x + 9 * k); p = e + 1; }
+		else { e = p + 1; while (*e && *e != ' ' && *e != '\n') e++; t.s = p; t.n = (int)(e - p); t.w = msg_font()->CalcTextSizeA(m.size, FLT_MAX, 0.0f, t.s, t.s + t.n).x; p = e; }
+		float gap = m.lw[m.lines - 1] > 0 ? sp + (key || m.tok[m.n - 1].key ? k : 0) : 0;
+		if (gap > 0 && key && m.tok[m.n - 1].key) gap = 3 * k;   /* (two buttons pressed together) */
+		if (gap > 0 && m.lw[m.lines - 1] + gap + t.w > maxw) { if (!nl()) break; gap = 0; }
+		t.line = m.lines - 1; t.x = m.lw[t.line] + gap; m.lw[t.line] = t.x + t.w; m.widest = fmaxf(m.widest, m.lw[t.line]); m.n++;
 	}
-	return n;
+}
+static void msg_draw(ImDrawList *dl, const MsgText &m, float x, float cy, float lh, bool centre, const ImVec4 &c, float a) {   /* cy: the first line's middle; x: the left edge, or the middle */
+	for (int i = 0; i < m.n; i++) {
+		const MsgTok &t = m.tok[i]; const float tx = floorf((centre ? x - m.lw[t.line] * 0.5f : x) + t.x + 0.5f), ty = cy + t.line * lh;
+		if (t.key) gl::key_cap(dl, key_font(), 14 * m.k, ImVec2(tx, roundf(ty - 8.5f * m.k)), ImVec2(tx + t.w, roundf(ty + 8.5f * m.k)), t.s, t.s + t.n, m.k, a);
+		else gl::text_edge(dl, msg_font(), m.size, ImVec2(tx, roundf(ty - m.size * 0.5f)), t.s, t.s + t.n, gl::M().text.x == c.x ? gl::M().text : c, m.k, a);
+	}
+}
+/* the line: one row above the place where Phantasy Star Nova names what you picked up (its pickups start 123 units down), under
+ * the enemy's panel, away from the map, the palettes and the HP; below the F1 panel when that is there */
+static float g_panel_end;   /* the F1 panel's lower edge this frame, in points; 0 none */
+static void build_line(double t) {
+	static float busy_a; static char busy[64];
+	char text[256]; float a;
+	{
+		std::lock_guard<std::mutex> l(g_msg_mx);
+		const float dt = ImGui::GetIO().DeltaTime, step = dt > 0.1f ? 1.0f : dt / 0.15f; const bool on = g_busy_on && !g_line_on;
+		if (on) std::snprintf(busy, sizeof busy, "%s", g_busy);
+		busy_a += on ? fminf(step, 1 - busy_a) : -fminf(step, busy_a);
+		if (g_line_on) { std::snprintf(text, sizeof text, "%s", g_line.text); a = (float)fmin(g_has_window ? fmin(1.0, (t - g_line.start) / 0.15) : 1.0, (g_line.until - t) / 0.4); busy_a = 0; }
+		else if (busy_a > 0) { std::snprintf(text, sizeof text, "%s", busy); a = busy_a; }
+		else return;
+	}
+	if (a <= 0) return;
+	const Pic p = pic_rect(); const float k = p.k * menu_k();
+	float x = fmaxf(p.x0, 0) + 8 * p.k, y = fmaxf(p.y0, 0) + 103 * p.k;
+	if (g_has_window) { float hx, hy; window_hud_to_point(16, 206, &hx, &hy); if (hx >= 0 && hx < p.x1 && hy >= 0 && hy < p.y1) { x = fmaxf(hx, 8 * p.k); y = hy; } }   /* (a wide picture: with the HUD's own left edge) */
+	static MsgText m; msg_layout(m, text, k, (p.x1 - p.x0) * 0.6f);
+	if (g_panel_end > 0) y = fmaxf(y, g_panel_end + 17 * k);
+	ImDrawList *dl = ImGui::GetForegroundDrawList(); const float lh = 21 * k;
+	gl::line_shade(dl, x - 8 * k, x + m.widest, x + m.widest + 75 * k, y + (m.lines - 1) * lh * 0.5f, 15 * k + (m.lines - 1) * lh * 0.5f, a * 0.63f);
+	msg_draw(dl, m, x, y, lh, false, gl::M().text, a);
+}
+/* the band: what holds the game now (a controller gone, a pause of yours), else what was posted. It opens from a thin line and
+ * closes into one, as the game's own does */
+static const char PAD_LOST[] = "Controller disconnected.\nPlug it back in, or press any key to play with the keyboard.";
+static void build_band(float w) {
+	static char shown[320]; static float open;
+	char want[320] = "";
+	if (g_force_msg) std::snprintf(want, sizeof want, "%s", g_force_msg);
+	else if (g_paused && g_held && !g_intro) {
+		if (g_pad_lost) std::snprintf(want, sizeof want, "%s", PAD_LOST);
+		else std::snprintf(want, sizeof want, "Paused\n[Esc] to continue");   /* (overlay_bar_dismiss) */
+	} else { std::lock_guard<std::mutex> l(g_msg_mx); if (g_note_on) std::snprintf(want, sizeof want, "%s", g_note.text); }
+	const float dt = ImGui::GetIO().DeltaTime, step = !g_has_window || dt > 0.1f ? 1.0f : dt / 0.16f;
+	if (want[0]) { std::memcpy(shown, want, sizeof shown); open = fminf(1, open + step); } else open = fmaxf(0, open - step);
+	if (open <= 0) return;
+	const Pic p = pic_rect(); const float k = p.k * menu_k(), lh = 22 * k, cy = (fmaxf(p.y0, 0) + fminf(p.y1, ImGui::GetIO().DisplaySize.y)) * 0.5f;
+	static MsgText m; msg_layout(m, shown, k, w * 0.86f);
+	const float half = fmaxf(45 * k, m.lines * lh * 0.5f + 23 * k);
+	ImDrawList *dl = ImGui::GetBackgroundDrawList();   /* (under the bar's menus and the save list, like the HUD) */
+	gl::band(dl, 0, w, cy, fmaxf(k, half * open), k);
+	if (open > 0.6f) msg_draw(dl, m, w * 0.5f, cy - (m.lines - 1) * lh * 0.5f, lh, true, gl::M().text, (open - 0.6f) / 0.4f);
 }
 /* the item slot keys' names over a game's slots (window_slot_label: the keyboard in use, the game in play), a small key cap at
  * each slot's top left corner, sized to the picture (Phantasy Star Nova's Subpalette: its slots are 46 points of 544 high) */
 extern "C" int window_slot_label(int slot, float *x, float *y, const char **name);
 static void build_slot_labels(float hgt) {
-	ImDrawList *dl = ImGui::GetForegroundDrawList(); ImFont *font = ImGui::GetFont();
+	ImDrawList *dl = ImGui::GetBackgroundDrawList(); ImFont *font = ImGui::GetFont();
 	for (int i = 0; i < 10; i++) {
 		float x, y; const char *name;
 		if (!window_slot_label(i, &x, &y, &name)) continue;
@@ -1625,46 +1738,6 @@ static void build_wheel(float w, float hgt) {
 		dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f, c.y + outer + 10.0f * k), IM_COL32(239, 248, 255, 255), ww.name[ww.selected]);
 	}
 	dl->AddCircleFilled(ImVec2(c.x + ww.x * 104.0f * k, c.y + ww.y * 104.0f * k), fmaxf(2.0f, 3.0f * k), IM_COL32(241, 253, 255, 255), 14);
-}
-static void build_toasts(float w, float hgt, double t) {
-	(void)hgt;
-	ImFont *font = g_menu_font ? g_menu_font : ImGui::GetFont(); const float fs = ImGui::GetFontSize() * (w >= 1000 ? 2.0f : 1.0f) * (g_menu_font ? 1.15f : 1.0f) * menu_k();   /* (the game's font; the bitmap one at integer multiples stays crisp) */
-	const float pad = fs * 0.75f, edge = fs * 0.3f, cap_pad = fs * 0.3f, space = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, " ").x, lh = fs * 1.35f;
-	const float maxw = fmaxf(w / 3.0f, fs * 18.0f);
-	float y = fs * 0.75f + g_bar_h * g_bar_vis;
-	ImDrawList *dl = ImGui::GetForegroundDrawList();
-	for (int i = 0; i < g_ntoasts; i++) {
-		const Toast &q = g_toasts[i];
-		const float in = g_has_window ? (float)fmin(1.0, (t - q.start) / 0.15) : 1.0f, a = (float)fmin(1.0, (q.until - t) / 0.4) * in;   /* (a headless dump: as it settles) */
-		ToastTok tok[64]; const int nt = toast_tokens(q.body, font, fs, cap_pad, tok, 64);
-		/* the lines: tokens laid left to right, a new line at a "\n" or where the next would pass maxw */
-		float lx = 0, widest = q.title[0] ? font->CalcTextSizeA(fs, FLT_MAX, 0.0f, q.title).x : 0; int lines = nt ? 1 : 0;
-		float tx[64], ty_line[64];
-		for (int k = 0; k < nt; k++) {
-			if (tok[k].brk) { lines++; lx = 0; tx[k] = 0; ty_line[k] = (float)(lines - 1); continue; }
-			if (lx > 0 && lx + space + tok[k].w > maxw) { lines++; lx = 0; }
-			if (lx > 0) lx += space;
-			tx[k] = lx; ty_line[k] = (float)(lines - 1); lx += tok[k].w; if (lx > widest) widest = lx;
-		}
-		const float cw = widest + 2 * pad + edge, ch = (q.title[0] ? lh : 0) + lines * lh + 2 * pad - (lh - fs);
-		const float x0 = w - fs * 0.75f - cw + (1 - in) * fs * 1.5f;
-		const ImVec2 p0(x0, y), p1(x0 + cw, y + ch);
-		gl::card(dl, p0, p1, a);   /* (the game's frame: game_look.h) */
-		dl->AddRectFilled(p0, ImVec2(p0.x + edge, p1.y), gl::col(gl::L().title, a));
-		dl->AddLine(ImVec2(p0.x, p0.y + 1), ImVec2(p1.x, p0.y + 1), gl::col(gl::L().rim_hi, a), 2.0f);
-		float cy = y + pad, cx = x0 + edge + pad;
-		if (q.title[0]) { dl->AddText(font, fs, ImVec2(cx, cy), gl::col(gl::L().title, a), q.title); cy += lh; }
-		for (int k = 0; k < nt; k++) {
-			if (tok[k].brk) continue;
-			const ImVec2 at(cx + tx[k], cy + ty_line[k] * lh);
-			if (tok[k].key) {   /* a key cap */
-				dl->AddRectFilled(ImVec2(at.x, at.y - fs * 0.12f), ImVec2(at.x + tok[k].w, at.y + fs * 1.12f), gl::col(gl::L().btn, a), fs * 0.2f);
-				dl->AddRect(ImVec2(at.x, at.y - fs * 0.12f), ImVec2(at.x + tok[k].w, at.y + fs * 1.12f), gl::col(gl::L().rim_lit, a), fs * 0.2f);
-				dl->AddText(font, fs, ImVec2(at.x + cap_pad, at.y), gl::col(gl::L().btn_ink, a), tok[k].s, tok[k].s + tok[k].n);
-			} else dl->AddText(font, fs, at, gl::col(gl::L().text, a), tok[k].s, tok[k].s + tok[k].n);
-		}
-		y = p1.y + fs * 0.5f;
-	}
 }
 /* ---- a game's title screen on a PC (game_title.h): the rows the game has no pictures for, in the look of its own (Phantasy
  * Star Nova: wide square letters with cut corners, white over a dark shadow, on a circuit-board bar, blue or gold). Measured
@@ -1741,12 +1814,17 @@ static void title_bar(ImDrawList *dl, ImVec2 c, float k, bool lit, float a) {   
 		}
 	}
 }
-static bool g_hint_due;   /* a new player's first start: one line about the menu, once the title is there */
+/* the title screen's key legend, as the game's menus have theirs: how to reach the settings, for as long as the title is up */
+static void title_legend(ImDrawList *dl) {
+	static float a; const bool on = window_title_live && window_title_live() == 2; const float dt = ImGui::GetIO().DeltaTime, step = dt > 0.1f ? 1.0f : dt / 0.25f;
+	a = on ? fminf(1, a + step) : fmaxf(0, a - step);
+	if (a <= 0) return;
+	const Pic p = pic_rect(); const float k = p.k * menu_k();
+	static MsgText m; msg_layout(m, "[F10] Settings", k, p.x1 - p.x0);
+	msg_draw(dl, m, fmaxf(p.x0, 0) + 17 * p.k, fminf(p.y1, ImGui::GetIO().DisplaySize.y) - 15 * k, 0, false, gl::M().text, a);
+}
 static void build_title(ImDrawList *dl) {
-	if (g_hint_due && window_title_live && window_title_live() == 2) {
-		g_hint_due = false; settings_set_int("menu_hint_shown", 1); settings_set_int("touch_intro_shown", 1); settings_save();
-		overlay_toast_titled("Settings", window_kbm_active() ? "[F10] picture, sound and controls\n[Esc] the game's own menu, while you play" : "Back and Start together, or the Guide button", 9.0);
-	}
+	title_legend(dl);
 	WindowTitleRow r[2]; const int n = window_title_get ? window_title_get(r, 2) : 0;
 	for (int i = 0; i < n; i++) {
 		float x0, y0, x1, y1; window_touch_to_point(0, 0, &x0, &y0); window_touch_to_point(1920, 1088, &x1, &y1);
@@ -1758,20 +1836,6 @@ static void build_title(ImDrawList *dl) {
 		title_words(dl, r[i].words, ImVec2(at.x + 1.7f * k, at.y + 1.6f * k), k, 2.7f, r[i].lit ? IM_COL32(60, 58, 20, (int)(185 * r[i].alpha)) : IM_COL32(4, 34, 66, (int)(205 * r[i].alpha)), true);
 		title_words(dl, r[i].words, at, k, 2.4f, IM_COL32(243, 245, 248, (int)(255 * r[i].alpha)), true);
 	}
-}
-/* Game > Pause (not the menu): the picture stays, with this over it */
-static void build_pause_banner(float w, float hgt) {
-	ImFont *font = g_menu_font ? g_menu_font : ImGui::GetFont(); const float fs = ImGui::GetFontSize() * 2.0f;
-	const char *l1 = g_pad_lost ? "CONTROLLER DISCONNECTED" : "PAUSED",
-	           *l2 = g_pad_lost ? "Connect it again and press a button, or press a key to go on with the keyboard" : "Game > Resume in the menu bar (mouse to the top), or F10";
-	const ImVec2 s1 = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, l1), s2 = font->CalcTextSizeA(fs * 0.5f, FLT_MAX, 0.0f, l2);
-	const float pad = 12, bw = fmaxf(s1.x, s2.x) + 2 * pad, bh = s1.y + s2.y + 3 * pad;
-	const ImVec2 p0(w * 0.5f - bw * 0.5f, hgt * 0.5f - bh * 0.5f), p1(p0.x + bw, p0.y + bh);
-	ImDrawList *dl = ImGui::GetBackgroundDrawList();   /* (under the bar's menus, like the HUD) */
-	gl::card(dl, p0, p1, 0.94f);
-	dl->AddLine(ImVec2(p0.x, p0.y + 1), ImVec2(p1.x, p0.y + 1), gl::col(gl::L().rim_hi), 2.0f);
-	dl->AddText(font, fs, ImVec2(w * 0.5f - s1.x * 0.5f, p0.y + pad), gl::col(gl::L().title), l1);
-	dl->AddText(font, fs * 0.5f, ImVec2(w * 0.5f - s2.x * 0.5f, p0.y + 2 * pad + s1.y), gl::col(gl::L().muted), l2);
 }
 /* the HUD while the menu is closed: the touch markers (window.c's gamepad touch) and the performance overlay
  * (metrics.c's numbers, F1) -- no window, no input, the foreground draw list only */
@@ -1851,6 +1915,7 @@ static void build_panel(ImDrawList *dl) {
 		const float t = ms[i], bx = R - (n - i) * step; const ImU32 c = t < target * 1.25f ? PANEL_GOOD : t < slow ? PANEL_MID : PANEL_BAD;
 		dl->AddRectFilled(ImVec2(bx, gy - fmaxf(1.0f, floorf(fminf(t, top) / top * gh))), ImVec2(bx + step - gap, gy), c);
 	}
+	g_panel_end = y + h;
 	if (!full) return;
 	if (limited) {
 		const float ty = gy - floorf(target / top * gh), dash = S(5), pitch = S(9), lw = fmaxf(1.0f, S(1));
@@ -1903,11 +1968,13 @@ static void build_panel(ImDrawList *dl) {
 }
 static void build_marks(void) {
 	ImDrawList *dl = g_intro ? ImGui::GetForegroundDrawList() : ImGui::GetBackgroundDrawList();   /* over the game's frame (LOAD), under the bar and its menus; over the touch card */
+	g_panel_end = 0;
 	if (g_panel) build_panel(dl);
 	if (g_nosd) {   /* RECOMP_OSD=3, the technical lines: plain text on a dark panel in the same corner */
 		ImFont *font = ImGui::GetFont(); const float k = fmaxf(0.7f, ImGui::GetIO().DisplaySize.y / 1080.0f), fs = floorf(20 * k), pad = floorf(8 * k), lh = floorf(24 * k), x = floorf(12 * k), y = x + g_bar_h * g_bar_vis; float wmax = 0;
 		for (int i = 0; i < g_nosd; i++) { ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, g_osd[i]); if (sz.x > wmax) wmax = sz.x; }
-		dl->AddRectFilled(ImVec2(x, y), ImVec2(x + wmax + 2 * pad, y + g_nosd * lh + 2 * pad), IM_COL32(13, 16, 21, 189));
+		g_panel_end = y + g_nosd * lh + 2 * pad;
+		dl->AddRectFilled(ImVec2(x, y), ImVec2(x + wmax + 2 * pad, g_panel_end), IM_COL32(13, 16, 21, 189));
 		for (int i = 0; i < g_nosd; i++) dl->AddText(font, fs, ImVec2(x + pad, y + pad + i * lh), IM_COL32(255, 255, 255, 255), g_osd[i]);
 	}
 	if (g_rear[2] > 0) dl->AddRect(ImVec2(g_rear[0], g_rear[1]), ImVec2(g_rear[0] + g_rear[2], g_rear[1] + g_rear[3]), IM_COL32(255, 170, 60, 140), 0.0f, 2.0f);   /* (rounding 0, thickness 2: ImGui 1.92.8+ argument order -- the old (0, 0, 2.0f) put 2 in `flags`, an ImGui user-error assert) */
@@ -1944,6 +2011,64 @@ static const ImGuiKey K_BACK[] = {ImGuiKey_Escape, ImGuiKey_Backspace, ImGuiKey_
 static const ImGuiKey K_DELETE[] = {ImGuiKey_Delete, ImGuiKey_GamepadFaceLeft};
 template <size_t N> static bool keys_pressed(const ImGuiKey (&k)[N], bool repeat = true) { for (ImGuiKey x : k) if (ImGui::IsKeyPressed(x, repeat)) return true; return false; }
 template <size_t N> static bool keys_down(const ImGuiKey (&k)[N]) { for (ImGuiKey x : k) if (ImGui::IsKeyDown(x)) return true; return false; }
+
+/* the window that asks: a sentence, a softer one under it, maybe a gauge, and the choices one under another. *sel is the choice you
+ * are on: Up and Down, the D-pad, the left stick or the mouse. A key or button still down from before it opened answers nothing.
+ * On a controller the button that confirms is the game's own (settings "confirm_button"). Returns the choice picked, or: */
+enum { ASK_NONE = -1, ASK_BACK = -2 };
+static int ask_window(const char *text, const char *soft, const char *const *rows, int n, int *sel, float gauge = -1, const char *under = nullptr) {
+	const Pic p = pic_rect(); float k = p.k * menu_k();
+	static MsgText m, s, u; float h, wide, ty, sy = 0, gy = 0, uy = 0, ry;
+	for (int pass = 0; ; pass++) {   /* (its height is known once its words are laid out; too big for the window: smaller) */
+		wide = 280 * k; msg_layout(m, text, k, wide - 40 * k); ty = 28 * k; float y = ty + (m.lines - 1) * 21 * k;
+		if (soft) { msg_layout(s, soft, k, wide - 36 * k, 17); sy = y + 20 * k; y = sy + (s.lines - 1) * 19 * k; }
+		if (gauge >= 0) { gy = y + 21 * k; y = gy; }
+		if (under) { msg_layout(u, under, k, wide - 36 * k, 17); uy = y + 18 * k; y = uy + (u.lines - 1) * 19 * k; }
+		ry = y + 24 * k; h = ry + n * 31.5f * k - 5.5f * k + 27 * k;
+		const float fit = fminf((ImGui::GetIO().DisplaySize.y - 16) / h, (ImGui::GetIO().DisplaySize.x - 16) / wide);
+		if (fit >= 1 || pass) break;
+		k *= fit;
+	}
+	const float cx = roundf((fmaxf(p.x0, 0) + fminf(p.x1, ImGui::GetIO().DisplaySize.x)) * 0.5f), cy = (fmaxf(p.y0, 0) + fminf(p.y1, ImGui::GetIO().DisplaySize.y)) * 0.5f, edge = 6 * k;
+	const ImVec2 a(roundf(cx - wide * 0.5f), roundf(cy - h * 0.5f)), b(roundf(cx + wide * 0.5f), roundf(cy + h * 0.5f));
+	ImGui::SetNextWindowPos(ImVec2(a.x - edge, a.y - edge), ImGuiCond_Always); ImGui::SetNextWindowSize(ImVec2(b.x - a.x + 2 * edge, b.y - a.y + 2 * edge), ImGuiCond_Always);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0); ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
+	ImGui::Begin("##ask", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBackground);
+	char cb[16]; const bool circle = nova_title() && std::strcmp(settings_str("confirm_button", "circle", cb, sizeof cb), "cross") != 0;
+	const ImGuiKey OK[] = {ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_Space, circle ? ImGuiKey_GamepadFaceRight : ImGuiKey_GamepadFaceDown};
+	const ImGuiKey BACK[] = {ImGuiKey_Escape, ImGuiKey_Backspace, circle ? ImGuiKey_GamepadFaceDown : ImGuiKey_GamepadFaceRight};
+	static bool armed; static const char *last; if (ImGui::IsWindowAppearing() || last != text) { *sel = 0; armed = false; last = text; }   /* (one window right after another counts as a new one) */
+	if (!armed && !keys_down(OK) && !keys_down(BACK)) armed = true;
+	int picked = ASK_NONE;
+	if (keys_pressed(K_UP)) *sel = (*sel + n - 1) % n;
+	if (keys_pressed(K_DOWN)) *sel = (*sel + 1) % n;
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	gl::ask_frame(dl, a, b, k);
+	msg_draw(dl, m, cx, a.y + ty, 21 * k, true, gl::M().text, 1);
+	if (soft) msg_draw(dl, s, cx, a.y + sy, 19 * k, true, gl::M().soft, 1);
+	if (gauge >= 0) {
+		const float gx = 86 * k, gh = fmaxf(2.0f, 2.5f * k), y = roundf(a.y + gy);
+		dl->AddRectFilled(ImVec2(cx - gx, y - gh), ImVec2(cx + gx, y + gh), gl::col(gl::L().gauge_bg)); dl->AddRect(ImVec2(cx - gx, y - gh), ImVec2(cx + gx, y + gh), gl::col(gl::M().row));
+		dl->AddRectFilled(ImVec2(cx - gx, y - gh), ImVec2(cx - gx + 2 * gx * fminf(1, gauge), y + gh), gl::col(gl::L().gauge));
+	}
+	if (under) msg_draw(dl, u, cx, a.y + uy, 19 * k, true, gl::M().soft, 1);
+	const bool moved = ImGui::GetIO().MouseDelta.x || ImGui::GetIO().MouseDelta.y;
+	for (int i = 0; i < n; i++) {
+		const ImVec2 r0(roundf(cx - 86 * k), roundf(a.y + ry + i * 31.5f * k)), r1(roundf(cx + 86 * k), roundf(a.y + ry + i * 31.5f * k + 26 * k));
+		ImGui::SetCursorScreenPos(r0); ImGui::PushID(i);
+		if (ImGui::InvisibleButton("##row", ImVec2(r1.x - r0.x, r1.y - r0.y))) { *sel = i; picked = i; }
+		if (ImGui::IsItemHovered() && moved) *sel = i;
+		ImGui::PopID();
+	}
+	for (int i = 0; i < n; i++) {   /* (after the mouse has moved the choice: only one is lit) */
+		const ImVec2 r0(roundf(cx - 86 * k), roundf(a.y + ry + i * 31.5f * k)), r1(roundf(cx + 86 * k), roundf(a.y + ry + i * 31.5f * k + 26 * k));
+		gl::ask_row(dl, r0, r1, i == *sel, k);
+		static MsgText r; msg_layout(r, rows[i], k, 160 * k); msg_draw(dl, r, cx, (r0.y + r1.y) * 0.5f, 0, true, gl::M().text, 1);
+	}
+	if (picked == ASK_NONE && armed) { if (keys_pressed(OK, false)) picked = *sel; else if (keys_pressed(BACK, false)) picked = ASK_BACK; }
+	ImGui::End(); ImGui::PopStyleVar(3);
+	return picked;
+}
 
 /* The game keeps polling SceIme while this independent editor
  * holds input. The window only submits an answer to the current guest request. */
@@ -2319,7 +2444,10 @@ static void build_save_dialog(float w, float hgt) {
 	if (delete_id >= 0) {
 		char message[256];
 		const int result = savedlg_delete_nova_slot(seq, (uint32_t)delete_id, message, sizeof message);
-		overlay_toast_titled(result == 0 ? "Save deleted" : "Delete failed", message, 5.0);
+		if (result) {   /* (deleted: it is gone from the list, no more to say) */
+			std::fprintf(stderr, "    saves: slot %d not deleted: %s\n", delete_id, message);
+			overlay_toast(std::strstr(message, "The save file is in") ? message : "The save couldn't be deleted.", 7.0);
+		}
 		return;
 	}
 	if (ask_delete >= 0 && !(answered && answer == SAVEDLG_CANCEL)) {
@@ -2345,11 +2473,10 @@ static void build_closed(void) {
 	if (g_has_window) {
 		if (!g_toast_checked) {   /* the hint, once per game, on this overlay's first windowed frame */
 			g_toast_checked = true;
-			if (nova_title()) {   /* (Phantasy Star Nova is played without the touch screen: no card about it. One line, at the title: build_title) */
-				if (!settings_has("menu_hint_shown")) g_hint_due = true;
+			if (nova_title()) {   /* (Phantasy Star Nova is played without the touch screen: no card about it, and its title screen names the settings' key: title_legend) */
 			} else if (!settings_has("touch_intro_shown")) {   /* the player's first game: the touch card first (it says where the menu is too) */
 				g_intro = true; settings_set_int("menu_hint_shown", 1); settings_save(); g_paused = true; apply_pause();
-			} else if (!settings_has("menu_hint_shown")) { g_toast_until = t + TOAST_S; overlay_toast_titled("Menu", "Move the mouse to the top, or press [F10] or the PS button", TOAST_S); settings_set_int("menu_hint_shown", 1); settings_save(); }
+			} else if (!settings_has("menu_hint_shown")) { g_toast_until = t + TOAST_S; overlay_toast("Menu: move the mouse to the top, or press [F10]", TOAST_S); settings_set_int("menu_hint_shown", 1); settings_save(); }
 		}
 		const ImVec2 m = io.MousePos;
 		const bool inside = ImGui::IsMousePosValid(&m) && m.x >= 0 && m.x < w && m.y >= 0 && m.y < hgt;   /* (focused but outside the window, e.g. on the title bar: the backend reports a position there too) */
@@ -2373,34 +2500,35 @@ static void build_closed(void) {
 		if (g_touch_cursor && g_bar_vis <= 0 && !popup_open && !io.WantCaptureMouse) ImGui::SetMouseCursor(ImGuiMouseCursor_None);   /* (the touch mark stands in for it) */
 	} else {   /* headless (the dump): no pointer; RECOMP_OVERLAY_DUMP_UI says what to show */
 		if (g_force_bar) { g_bar_vis = 1; g_bar_want = true; }
-		if (g_force_toast) { g_toast_until = t + TOAST_S; g_tab_a = 1; g_force_toast = false; overlay_toast_titled("Menu", "Move the mouse to the top, or press [F10] or the PS button", TOAST_S); overlay_toast_titled("Balance", "[A] [D] tilt left / right", TOAST_S); }
+		if (g_force_toast) { g_toast_until = t + TOAST_S; g_tab_a = 1; g_force_toast = false; overlay_toast("Menu: move the mouse to the top, or press [F10]", TOAST_S); }
 	}
 	{	/* the slide, at a fixed rate either way */
 		const float target = g_bar_want ? 1.0f : 0.0f, step = dt > 0.1f ? 1.0f : dt / SLIDE_S;
 		g_bar_vis += target > g_bar_vis ? fminf(step, target - g_bar_vis) : -fminf(step, g_bar_vis - target);
 	}
-	if (g_has_window) {   /* the shader prep (gfx_gpu.c): the card when it asks (after the touch card), the corner line while skipped, a toast when done */
+	if (g_has_window) {   /* the shader prep (gfx_gpu.c): the card when it asks (after the touch card), how far it is while skipped */
 		int done, total; double eta; const int ps = gfx_gpu_shader_prep(&done, &total, &eta);
 		if (g_layout_ask && !g_layout_card && !g_intro && !g_open) { g_layout_card = true; g_open = true; apply_pause(); }   /* (the game waits for it: before the prep card) */
 		else if (ps == 1 && g_together) gfx_gpu_shader_prep_skip();   /* (in co-op the shaders build behind the game: the card would only cover it) */
 		else if (ps == 1 && !g_intro && !g_open && !g_layout_card) { g_prep_card = true; g_open = true; apply_pause(); }
-		else if (ps == 2 && total > 0) build_prep_corner(w, hgt, done, total);
-		else if (ps == 3) overlay_toast_titled("Shaders ready", "Built for this computer: no more pauses to build them.", 4.0);
+		static bool behind; const bool now = ps == 2 && total > 0;   /* (the builds go on behind the game: the line says how far) */
+		if (now) { char b[48]; std::snprintf(b, sizeof b, "Building shaders %d%%", (int)(100.0 * done / total)); overlay_busy(b); } else if (behind) overlay_busy(nullptr);
+		behind = now;
 	}
 	if (g_bar_vis > 0) build_bar(w);
 	if (g_tab_a > 0) build_tab(w, t);
-	if (g_intro) build_intro();   /* (the touch card in place of the pause banner; the markers drawn over it) */
+	if (g_intro) build_intro();   /* (the touch card in place of the pause band; the markers drawn over it) */
 	build_marks();
 	if (g_has_window) {
 		build_save_dialog(w, hgt);
 		build_name_editor(w, hgt);
 	}
-	if (g_paused && g_held && !g_intro) build_pause_banner(w, hgt);
-	toasts_take(t);
-	if (g_ntoasts) build_toasts(w, hgt, t);
 	build_slot_labels(hgt);
 	build_wheel(w, hgt);
 	build_title(ImGui::GetBackgroundDrawList());
+	msgs_take(t);   /* (last: a message lies over the keys' names on the HUD) */
+	build_band(w);
+	build_line(t);
 }
 
 /* shared by overlay_frame, overlay_marks and overlay_render_forced: builds one ImGui frame and renders
@@ -2637,62 +2765,22 @@ static void build_intro(void) {
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
-/* ---- the shader prep card and its corner line (this file's header) */
-static void fmt_count(char *out, size_t n, int v) {   /* 5837 -> "5,837" */
-	char d[16]; snprintf(d, sizeof d, "%d", v); const int len = (int)strlen(d); size_t o = 0;
-	for (int i = 0; i < len && o + 1 < n; i++) { if (i && (len - i) % 3 == 0 && o + 1 < n) out[o++] = ','; out[o++] = d[i]; }
-	out[o] = 0;
-}
-static void build_prep_corner(float w, float hgt, int done, int total) {
-	char line[64]; snprintf(line, sizeof line, "Building shaders %d%%", total ? (int)(100.0 * done / total) : 0);
-	ImFont *font = ImGui::GetFont(); const float fs = ImGui::GetFontSize(), pad = fs * 0.5f;
-	const ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, line);
-	const ImVec2 p0(w - sz.x - 3 * pad, hgt - sz.y - 3 * pad), p1(w - pad, hgt - pad);
-	ImDrawList *dl = ImGui::GetBackgroundDrawList();   /* (under the bar and its menus, like the HUD) */
-	gl::card(dl, p0, p1, 0.92f);
-	dl->AddText(font, fs, ImVec2(p0.x + pad, p0.y + pad * 0.6f), gl::col(gl::L().text), line);
-	const float bx0 = p0.x + pad, bx1 = p1.x - pad, by = p1.y - pad * 0.7f;
-	dl->AddLine(ImVec2(bx0, by), ImVec2(bx1, by), gl::col(gl::L().gauge_bg), 2.0f);
-	if (total) dl->AddLine(ImVec2(bx0, by), ImVec2(bx0 + (bx1 - bx0) * done / total, by), gl::col(gl::L().gauge), 2.0f);
-}
+/* ---- the shader prep window (this file's header) */
 static void build_prep(void) {
 	int done, total; double eta; int ps = 1;
 	if (g_prep_demo[0] >= 0) { done = g_prep_demo[0]; total = g_prep_demo[1]; eta = g_prep_demo[2]; }
 	else ps = gfx_gpu_shader_prep(&done, &total, &eta);
-	if (ps != 1) {   /* the builds are done (or the card was never meant): back to the game */
+	if (ps != 1) {   /* the builds are done (or the window was never meant): back to the game */
 		g_prep_card = false; g_open = false; g_paused = false; apply_pause();
-		if (ps == 3) overlay_toast_titled("Shaders ready", "Built for this computer: no more pauses to build them.", 4.0);
 		return;
 	}
-	const gl::Scope gs(g_menu_font, menu_k() * ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
-	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();
-	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), gl::col(gl::L().dim));   /* (the paused game, dimmed behind it) */
-	const float cw = fminf(vp->Size.x - 2 * em, 30 * em);
-	ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSizeConstraints(ImVec2(cw, 0), ImVec2(cw, vp->Size.y - 2 * em));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em * 1.4f, em * 1.2f));
-	ImGui::Begin("##prepcard", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
-	gl::card_title("Preparing shaders", em * 1.35f);
-	const char *game = std::getenv("RECOMP_GAME_NAME"); char body[256];
-	snprintf(body, sizeof body, "Building %s's shaders for this computer, so it plays without pauses. This happens once: later starts are quick.", game && *game ? game : "the game");
-	ImGui::TextWrapped("%s", body);
-	ImGui::Dummy(ImVec2(0, em * 0.3f));
-	char a[16], b[16], over[48]; fmt_count(a, sizeof a, done); fmt_count(b, sizeof b, total); snprintf(over, sizeof over, "%s of %s", a, b);
-	ImGui::PushStyleColor(ImGuiCol_PlotHistogram, gl::L().gauge);
-	ImGui::ProgressBar(total ? (float)done / (float)total : 0.0f, ImVec2(-1, em * 1.4f), over);
-	ImGui::PopStyleColor();
-	char left[64];
-	if (eta < 0) snprintf(left, sizeof left, "Working out the time left");
-	else if (eta < 60) snprintf(left, sizeof left, "Less than a minute left");
-	else snprintf(left, sizeof left, "About %d minute%s left", (int)ceil(eta / 60), eta > 60 ? "s" : "");
-	gl::muted_wrapped(left);
-	ImGui::Dummy(ImVec2(0, em * 0.4f));
-	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-	if (ImGui::Button("Skip")) overlay_close();   /* (closing is Skip: overlay_close) */
-	ImGui::Dummy(ImVec2(0, em * 0.2f));
-	gl::muted_wrapped("Skipping starts the game now. You may see short pauses until the shaders are built: they keep building while you play.");
-	ImGui::End();
-	ImGui::PopStyleVar();
+	const int pct = total ? (int)(100.0 * done / total) : 0, min = (int)ceil(eta / 60); char left[96];
+	if (eta < 0) snprintf(left, sizeof left, "%d%%", pct);
+	else if (eta < 60) snprintf(left, sizeof left, "%d%%, less than a minute left", pct);
+	else snprintf(left, sizeof left, "%d%%, about %d minute%s left", pct, min, min > 1 ? "s" : "");
+	char under[200]; snprintf(under, sizeof under, "%s\nStarting now can bring short pauses while you play.", left);
+	static const char *const rows[1] = {"Start now"}; static int sel;
+	if (ask_window("Building shaders for this PC", "Only the first start takes this long.", rows, 1, &sel, total ? (float)done / (float)total : 0.0f, under) != ASK_NONE) overlay_close();   /* (closing is Skip: overlay_close) */
 }
 /* ---- the layout card (overlay_layout_ask): Killzone 1.12 decides at boot whether it plays as a PS TV (every touch action on
  * buttons and sticks, a controller only) or a handheld (touch, with keyboard, mouse or a controller's touch cursor), and
@@ -2743,29 +2831,14 @@ extern "C" int overlay_layout_ask(void) {   /* (the game's thread) */
 }
 /* ---- the quit card (this file's header) */
 static void build_quit(void) {
-	const gl::Scope gs(g_menu_font, menu_k() * ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
-	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();
-	if (g_has_window) build_title(ImGui::GetBackgroundDrawList());   /* (behind the card, as the game's own rows are) */
-	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), gl::col(gl::L().dim));
-	const char *game = std::getenv("RECOMP_GAME_NAME"); char title[160];
+	if (g_has_window) build_title(ImGui::GetBackgroundDrawList());   /* (behind the window, as the game's own rows are) */
 	const bool end = g_quit_kind == QUIT_END, at_title = window_title_live && window_title_live();
-	if (end) snprintf(title, sizeof title, "Leave the game?"); else snprintf(title, sizeof title, "Quit %s?", game && *game ? game : "the game");
-	ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSizeConstraints(ImVec2(fminf(vp->Size.x - 2 * em, 24 * em), 0), ImVec2(fminf(vp->Size.x - 2 * em, 24 * em), vp->Size.y));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em * 1.4f, em * 1.2f));
-	ImGui::Begin("##quitcard", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
-	gl::card_title(title, em * 1.35f);
-	if (!at_title) gl::muted_wrapped("Progress since your last save will be lost.");
-	ImGui::Dummy(ImVec2(0, em * 0.3f));
-	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-	if (gl::primary_button("Keep playing") || (window_gamepad_connected() && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) overlay_close();   /* (B, as in the menu) */
-	ImGui::SameLine();
-	if (end) { if (ImGui::Button("Title screen")) { g_quit_answer = QUIT_TITLE; overlay_close(); } ImGui::SameLine(); }
-	ImGui::PushStyleColor(ImGuiCol_Text, gl::L().red);
-	if (ImGui::Button(end && !std::getenv("ATIV_LAUNCHER") ? "Quit to desktop" : quit_label())) g_want_quit = true;
-	ImGui::PopStyleColor();
-	ImGui::End();
-	ImGui::PopStyleVar();
+	const char *rows[3]; int n = 0; static int sel;
+	rows[n++] = "Keep playing"; if (end) rows[n++] = "Title screen"; rows[n++] = std::getenv("ATIV_LAUNCHER") ? "Back to the library" : "Quit to desktop";
+	const int p = ask_window("Quit the game?", at_title ? nullptr : "Anything after your last save will be lost.", rows, n, &sel);
+	if (p == ASK_NONE) return;
+	if (p == n - 1) g_want_quit = true;
+	else { if (p == 1) g_quit_answer = QUIT_TITLE; overlay_close(); }
 }
 void overlay_frame(SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, uint32_t w, uint32_t h, double dt_s) {
 	if (!overlay_is_open()) return;
@@ -2786,7 +2859,7 @@ void overlay_marks(SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, uint32_t w
  * thing that makes the rest of the host think the menu is open (display.c's pause gate, window.c's
  * input routing and audio mute all key off that flag, not off anything here). `ui` (overlay.h): NULL
  * or "menu" the full menu; "bar" the menu bar down; "Game"/"View"/"Controls"/"Help" the bar with that
- * menu open; "toast" the first-launch hint and the pull tab; "hud" only what play shows (the F1 panel). */
+ * menu open; "toast" the first-launch hint and the pull tab; "line", "band", "paused", "unplugged" the messages; "hud" only what play shows (the F1 panel). */
 /* one headless frame of `build`, on a command buffer of its own when drawn (the SDLGPU3 backend keeps one
  * vertex/index buffer set and one texture-upload path per frame: one drawn frame per command buffer, as
  * the interactive present loop does, keeps a later frame's uploads out of an earlier frame's draws) */
@@ -2824,6 +2897,10 @@ void overlay_render_forced(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32
 		return;
 	}
 	if (!strcmp(ui, "toast")) g_force_toast = true;
+	else if (!strcmp(ui, "line")) overlay_toast("Graphics set to High for this PC. [F10] to change", 7.0);
+	else if (!strcmp(ui, "band")) g_force_msg = "Another player is called Nova too.\nYou will be Nova37 after a restart; until then you can host but not join.";
+	else if (!strcmp(ui, "paused")) g_force_msg = "Paused\n[Esc] to continue";
+	else if (!strcmp(ui, "unplugged")) g_force_msg = PAD_LOST;
 	else if (strcmp(ui, "hud")) { g_force_bar = true; if (strcmp(ui, "bar")) g_force_menu = ui; }
 	hud_read();   /* the HUD too (RECOMP_OSD), in the same frame as the bar so it layers as it does live: under it */
 	/* three frames: the bar's first, its menu popup's auto-fit on the second, and only the settled third
@@ -2832,6 +2909,7 @@ void overlay_render_forced(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32
 	g_nosd = g_panel = 0;
 	/* then put the closed state back the way a run finds it, inside one more (undrawn) frame so an open
 	 * menu popup is closed through ImGui itself, not left in its popup stack */
+	g_force_msg = nullptr; { std::lock_guard<std::mutex> l(g_msg_mx); g_line_on = false; }
 	g_force_bar = false; g_force_menu = nullptr; g_bar_vis = 0; g_bar_want = false; g_toast_until = -1e9; g_tab_a = 0; g_dismiss_req = true;
 	forced_frame(device, target, w, h, false, build_closed);
 }

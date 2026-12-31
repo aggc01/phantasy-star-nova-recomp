@@ -24,7 +24,7 @@
  *       RECOMP_OVERLAY_DUMP=f.ppm  headless: renders the in-game menu once, open, over the next
  *                           presented frame, into an offscreen texture, and writes it to f -- so the
  *                           menu can be looked at without a screen (see overlay_dump_maybe below)
- *       RECOMP_OVERLAY_DUMP_UI=menu|menu:<tab>|bar|Game|View|Controls|Help|toast|hud|intro[:pad|:touch][@<s>]|quit|layout[,...]  what that dump
+ *       RECOMP_OVERLAY_DUMP_UI=menu|menu:<tab>|bar|Game|View|Controls|Help|toast|line|band|paused|unplugged|hud|intro[:pad|:touch][@<s>]|quit|layout[,...]  what that dump
  *                           shows (overlay.h: overlay_render_forced); several, comma-separated, write
  *                           one file each, f_<name>.ppm. RECOMP_OVERLAY_DUMP_SIZE=WxH: as a window that size shows it
  */
@@ -527,7 +527,7 @@ int window_raw_look(void) {
 void window_set_raw_look(int on) { raw_look = on != 0; settings_set_int("raw_look", raw_look); settings_save(); }
 static void raw_look_toggle(void) {
 	window_set_raw_look(!window_raw_look());
-	overlay_toast_titled("Mouse aim", raw_look ? "Direct: the game turns as far as the mouse moves [F8]" : "Stick: the mouse drives the right stick [F8]", 3.0);
+	overlay_toast(raw_look ? "Mouse aim: direct" : "Mouse aim: stick", 4.0);
 }
 static int kb_find(SDL_Keycode k) { for (int i = 0; i < KB_N; i++) if (kb_binds[i].kc == k && k != SDLK_UNKNOWN) return i; return -1; }
 
@@ -758,6 +758,7 @@ static void slot_to_point(int tx, int ty, float *x, float *y) {   /* a slot's pl
 	float xw, yw; if (!pic_flat && gfx_gpu_hud_moves() && gfx_gpu_hud_touch_unmap(tx / 960.f - 1.f, 1.f - ty / 544.f, &xw, &yw)) { tx = (int)lroundf((xw + 1.f) * 960.f); ty = (int)lroundf((1.f - yw) * 544.f); }
 	touch_to_point(tx, ty, x, y);
 }
+void window_hud_to_point(int tx, int ty, float *x, float *y) { slot_to_point(tx, ty, x, y); }   /* (overlay.cpp: its line sits with the game's HUD) */
 int window_slot_label(int slot, float *x, float *y, const char **name) {
 	int tx, ty;
 	if (window_slot_pos && layer_on && !kbm_on && slot >= 0 && slot < KB_SLOTS && window_pad_recommended()) {   /* the controller's layer: its buttons */
@@ -1654,15 +1655,14 @@ void window_run(void *(*fn)(void *), void *arg) {
 	if (settings_int("fullscreen", 0)) apply_mode(settings_int("window_mode", 1) == 2 ? 2 : 1);   /* (window_mode 2: exclusive; else the borderless "fullscreen" it always was) */
 	if (gpu) overlay_init(gpu, win, SDL_GetGPUSwapchainTextureFormat(gpu, win));
 	if (mode_fell_back) {
-		char b[160]; snprintf(b, sizeof b, "%s didn't finish opening last time, so the game is in a window.\nF10 > Display changes it.", mode_name(mode_fell_back));
-		overlay_toast_titled("Back in a window", b, 12.0);
+		char b[160]; snprintf(b, sizeof b, "%s didn't open, so the game is in a window. [F10] to change", mode_name(mode_fell_back));
+		overlay_toast(b, 9.0);
 	}
 	{ const char *ps = getenv("RECOMP_PAD_SCRIPT"); if (ps && !strncmp(ps, "0:plug", 6)) pad_script(); }
 	SDL_Gamepad *pad = pad_open(0);
 	/* no controller: a PC's keyboard and mouse, so the game shows their keys from its first screen, not a PlayStation's buttons.
 	 * A controller that is there leads until you use the others */
-	int from_start = 0;
-	if (!pad) { kbm_auto = from_start = 1; snprintf(kbm_why, sizeof kbm_why, "no controller"); }
+	if (!pad) { kbm_auto = 1; snprintf(kbm_why, sizeof kbm_why, "no controller"); }
 	int pad_back = 0, pad_start = 0, pad_combo_latch = 0;
 	uint64_t last_overlay_t = 0;
 	if (self_paced) frame_ready = SDL_CreateSemaphore(0);
@@ -1727,8 +1727,10 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F10) { overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } continue; }   /* (neither the menu's nor the game's: a key being rebound took it) */
 			/* the controller went away and the game waits: any key, click or button goes on, and is not the game's */
 			if (overlay_pad_is_lost() && ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)) { overlay_pad_lost(0); continue; }
+			/* a message that waits for you (overlay_band): the same */
+			if (((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) && overlay_band_up()) { overlay_band_close(); continue; }
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE && wheel_busy() && !overlay_is_open()) { window_wheel_close(0); continue; }   /* (the weapon wheel: closed, no change) */
-			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE) { if (overlay_is_open()) { overlay_close(); continue; } overlay_bar_dismiss(); }   /* (closed: Escape hides the menu bar and its menus) */
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE) { if (overlay_is_open()) { overlay_close(); continue; } if (overlay_bar_dismiss()) continue; }   /* (closed: Escape hides the menu bar and its menus, or ends a pause) */
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) { overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } }
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) pad_back = 1;
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) { pad_back = 0; pad_combo_latch = 0; }
@@ -1793,7 +1795,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 				static int n; n++; extern uint64_t display_frames(void);
 				fprintf(stderr, "user mark %d at frame %llu\n", n, (unsigned long long)display_frames());
 				{ extern void gfx_gpu_history_save(int mark); gfx_gpu_history_save(n); }   /* and the frames before it (gfx_gpu.c: F5's frame history) */
-				char b[48]; snprintf(b, sizeof b, "Mark %d at frame %llu", n, (unsigned long long)display_frames()); overlay_toast_titled("Marked in the log", b, 2.0);
+				char b[48]; snprintf(b, sizeof b, "Mark %d in the log, frame %llu", n, (unsigned long long)display_frames()); overlay_toast(b, 2.0);
 			}
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F6 && window_test_keys()) {   /* a VERIFY build's 60/30 A/B capture (verify.c sets window_f6) */
 				if (window_f6) window_f6(); else fprintf(stderr, "F6: the A/B capture needs the verify build (vitarecomp build <title> verify)\n");
@@ -1975,10 +1977,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			int on = !strcmp(mode, "kbm") ? 1 : !strcmp(mode, "pad") ? 0 : kbm_auto;
 			const int pstv = display_pstv_active();   /* the PS TV layout is a controller's only: no keyboard-and-mouse scheme, no capture */
 			if (on && pstv) { kbm_used(); on = 0; }
-			static int said, hint_at_capture;
 			if (on != kbm_on) { extern uint64_t display_frames(void); fprintf(stderr, "    input: %s (%s%s, frame %llu)\n", on ? "keyboard and mouse" : "the controller", strcmp(mode, "auto") ? "Play with: " : "", strcmp(mode, "auto") ? mode : kbm_why[0] ? kbm_why : "start", (unsigned long long)display_frames()); }
-			if (on && !kbm_on && !said && from_start) { from_start = 0; hint_at_capture = !settings_has("look_hint_shown"); }   /* (nothing to aim yet: said once, the first time the mouse is the camera, below) */
-			else if (on && !kbm_on && !said) { said = 1; overlay_toast_titled("Keyboard & mouse", "The mouse looks and aims -- hold [Alt] for the cursor\nControls: [F10]", 6.0); }
 			kbm_on = on;
 			/* Sample all four axes when the controller owns the
 			 * sticks. A held axis may not produce a new SDL event on a switch. */
@@ -2029,9 +2028,9 @@ void window_run(void *(*fn)(void *), void *arg) {
 				rel_since_us = now_us();   /* SDL may warp the pointer on capture or release. */
 				if (!want) { if (gesture_drag) { gesture_drag = 0; touch_down = 0; } if (twist_drag) { twist_drag = 0; twist_down = twist_pad; } if (kbm_lmb) buttons &= ~RTRIG; if (kbm_rmb) buttons &= ~LTRIG; kbm_lmb = kbm_rmb = 0; for (int i = 0; i < 16; i++) if (pc_held[i].k > PC_MOUSE && pc_held[i].k <= PC_MOUSE + 5 && pc_held[i].weapon != -2) pc_release(pc_held[i].k); /* (their release won't come here: an attack stayed held) */ __atomic_store_n(&mouse_dx_q8, 0, __ATOMIC_RELAXED); __atomic_store_n(&mouse_dy_q8, 0, __ATOMIC_RELAXED); }
 				rel_on = want;
-				if (want && hint_at_capture && !said) {
-					said = 1; hint_at_capture = 0; settings_set_int("look_hint_shown", 1); settings_save();
-					overlay_toast_titled("Keyboard & mouse", "The mouse looks and aims -- hold [Alt] for the cursor\nControls: [F10]", 6.0);
+				if (want && !settings_has("look_hint_shown")) {   /* once: the first time the mouse is the camera */
+					settings_set_int("look_hint_shown", 1); settings_save();
+					overlay_toast("Hold [Alt] to use the cursor", 7.0);
 				}
 			}
 			tilt_section_update();
@@ -2122,16 +2121,18 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (!w && was) fprintf(stderr, "    touch twist: the game stopped asking for it\n");
 			was = w;
 		}
-		{	/* "Compiling shaders": the game waiting on shader or pipeline builds -- one wait past 300 ms, or over 150 ms of the
-			 * last half second in waits (a level's first load: hundreds of ~50 ms ones) -- or a big batch building in the
-			 * background for over a second: a badge instead of an unexplained freeze or pop-in */
+		{	/* "Building shaders": the game itself waiting on shader or pipeline builds -- one long wait, or over 150 ms of each half
+			 * second in waits (a level's first load: hundreds of ~50 ms ones). Said once that has gone on for a second, until it
+			 * ends: shorter ones pass before the words are read. Not for what builds behind the game (every start does) */
 			extern void gfx_gpu_build_status(double *wait_ms, double *total_ms, int *inflight);
 			double wait_ms, total_ms; int inflight; gfx_gpu_build_status(&wait_ms, &total_ms, &inflight);
-			static uint64_t busy_since, win_t; static double win_total; const uint64_t t = now_us();
-			if (inflight < 16) busy_since = 0; else if (!busy_since) busy_since = t;
+			static uint64_t win_t, wait_since, wait_last; static double win_total; const uint64_t t = now_us();
 			static int burst; if (t - win_t >= 500000) { burst = total_ms - win_total > 150; win_t = t; win_total = total_ms; }
-			if (wait_ms > 300 || burst || (busy_since && t - busy_since > 1000000))
-				overlay_toast_titled("Compiling shaders", "Building this area's graphics for the first time", 0.6);
+			if (wait_ms > 300 || burst) { if (!wait_since) wait_since = t - 300000; wait_last = t; }
+			else if (t - wait_last > 600000) wait_since = 0;
+			static int said; const int say = wait_since && t - wait_since > 1000000;
+			if (say || said) overlay_busy(say ? "Building shaders" : NULL);
+			said = say;
 		}
 		{	/* the bumper cursor: either stick moves it (both add up), full deflection crossing the panel's
 			 * width in about 1.3 s times the "touch_cursor_speed" setting; a small deadzone each keeps it still at rest */

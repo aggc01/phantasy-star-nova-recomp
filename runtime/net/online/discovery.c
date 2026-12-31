@@ -44,9 +44,9 @@ void plat_sleep_ns(uint64_t ns);
 void np_online_id(char out[17]);
 uint64_t np_account_id(void);
 static void name_clash(const uint8_t their[16], uint64_t their_account);   /* (below) */
-void overlay_toast_titled(const char *title, const char *body, double seconds);
 void settings_set_own(const char *key, const char *v);
 void settings_save(void);
+void overlay_band(const char *msg, double seconds);   /* (../../ui/overlay.h: the overlay.h here is the network's) */
 const char *settings_str(const char *key, const char *def, char *buf, int bufsize);   /* (../settings.h) */
 
 #define GROUP "239.255.86.80"
@@ -174,8 +174,8 @@ static void name_clash(const uint8_t their[16], uint64_t their_account) {
 	settings_set_own("online_suffix", sfx); settings_save();
 	char next[24]; snprintf(next, sizeof next, "%.14s%s", player, sfx);
 	fprintf(stderr, "    m2: another player here is %s too, and had it first: this copy joins no rooms now, and plays as %s from its next session\n", player, next);
-	char body[256]; snprintf(body, sizeof body, "Another player in this game is also %s. You'll be %s from the next time you start it; until then you can host a match but not join one.", player, next);
-	overlay_toast_titled("Online name taken", body, 12.0);
+	char say[200]; snprintf(say, sizeof say, "Another player is called %s too.\nYou will be %s after a restart; until then you can host but not join.", player, next);
+	overlay_band(say, 0);
 }
 int disc_rooms(RemoteRoom *out, int max) {
 	if (started_ms && now_ms() - started_ms < 1500) plat_sleep_ns((1500 - (now_ms() - started_ms)) * 1000000ull);   /* (just started: the answers to our query) */

@@ -1,7 +1,7 @@
 /*
- * The overlay's own look (overlay.cpp: the F10 menu, and through Scope / card_title the save dialog, name entry, cards, toasts,
- * pause banner and menu bar; the launcher keeps ui_theme.h's): the game's frames instead of a generic app panel. Flat fills with a one-pixel rim lit on the left and
- * bottom, clipped corners, a title tab with the section under it in small capitals, a numbered pill over each list, a
+ * The overlay's own look (overlay.cpp: the F10 menu, and through Scope / card_title the save dialog, name entry, cards
+ * and menu bar; its messages over the game: Msg, below; the launcher keeps ui_theme.h's): the game's frames instead of a
+ * generic app panel. Flat fills with a one-pixel rim lit on the left and bottom, clipped corners, a title tab with the section under it in small capitals, a numbered pill over each list, a
  * yellow frame on the focused row, a description box beside the list, a button strip at the bottom. Values change in
  * place, console style: "< value >" with Left / Right (keys, D-pad, left stick) or a click.
  *
@@ -293,11 +293,74 @@ inline void card_title(const char *title, float size) {
 	ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, b.y + pad * 0.8f));
 }
 inline void muted_wrapped(const char *s) { ImGui::PushStyleColor(ImGuiCol_Text, L().muted); ImGui::TextWrapped("%s", s); ImGui::PopStyleColor(); }
-/* a card drawn on a draw list (toasts, the pause banner, the shader corner): fill, rim, the lit left edge */
-inline void card(ImDrawList *dl, ImVec2 a, ImVec2 b, float alpha_ = 1.0f) {
-	dl->AddRectFilled(a, b, col(L().box, alpha_));
-	dl->AddRect(a, b, col(L().rim, alpha_));
-	dl->AddLine(ImVec2(a.x + 0.5f, a.y), ImVec2(a.x + 0.5f, b.y), col(L().rim_lit, alpha_));
+/* ---- the messages over the game: a line at the left edge, a band across the middle and a window that asks (overlay.cpp).
+ * Phantasy Star Nova's are its own forms, measured in its pictures: the band of "The following quest has begun", the window of
+ * "Start the current quest?" with its choices one under another, the dark key pictures of its menus' legend. Sizes are in the
+ * game's own units (960 x 544), k points each */
+struct Msg { ImVec4 fill, glow, line, line_out, rim, rim_out, inner, corner, corner_out, sel, sel_hi, row, row_hi, text, soft, edge, key, key_rim; };
+inline const Msg &M() {
+	static const Msg nova = {hex(0x1a2532), hex(0x35506d), hex(0x7096a8), hex(0x1e3644), hex(0x8db6d4), hex(0x183e64), hex(0x3e7ab0), hex(0xdeeefa), hex(0x3e76a8),
+		hex(0xb0a848), hex(0xeee8b2), hex(0x4a5e69), hex(0x6e8a96), hex(0xf0f2f2), hex(0xc4d0d6), hex(0x0c1016), hex(0x24222a), hex(0xb0b4bc)};
+	static const Msg neutral = {hex(0x1a1d24), hex(0x2c313b), hex(0x5a6270), hex(0x121419), hex(0x90979f), hex(0x121419), hex(0x3d4452), hex(0xe9e6df), hex(0x3d4452),
+		hex(0xf0b44c), hex(0xf5c56c), hex(0x3d4452), hex(0x90979f), hex(0xe9e6df), hex(0xb4b8bd), hex(0x0c0e12), hex(0x24262c), hex(0x90979f)};
+	return cur_look() == &nova_look() ? nova : neutral;
+}
+inline ImVec4 mix(const ImVec4 &a, const ImVec4 &b, float t) { return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t); }
+inline void text_edge(ImDrawList *dl, ImFont *f, float size, ImVec2 p, const char *s, const char *e, const ImVec4 &c, float k, float a) {   /* the game's letters: a thin dark edge around them */
+	const float r = fmaxf(1.0f, 0.8f * k), d = r * 0.71f; const ImU32 ink = col(M().edge, a * 0.85f);
+	const ImVec2 o[8] = {{-r, 0}, {r, 0}, {0, -r}, {0, r}, {-d, -d}, {d, -d}, {-d, d}, {d, d}};
+	for (const ImVec2 &q : o) dl->AddText(f, size, ImVec2(p.x + q.x, p.y + q.y), ink, s, e);
+	dl->AddText(f, size, p, col(c, a), s, e);
+}
+inline void key_cap(ImDrawList *dl, ImFont *f, float size, ImVec2 a, ImVec2 b, const char *s, const char *e, float k, float al) {
+	dl->AddRectFilled(a, b, col(M().key, al), 3 * k); dl->AddRect(a, b, col(M().key_rim, al), 3 * k, 0, fmaxf(1.0f, 0.8f * k));
+	const ImVec2 t = f->CalcTextSizeA(size, FLT_MAX, 0.0f, s, e);
+	dl->AddText(f, size, ImVec2((a.x + b.x - t.x) * 0.5f, (a.y + b.y - t.y) * 0.5f), IM_COL32(255, 255, 255, (int)(255 * al)), s, e);
+}
+inline void line_shade(ImDrawList *dl, float x0, float x1, float xe, float cy, float half, float a) {   /* a soft dark ground behind a line, gone by xe and at its top and bottom */
+	const ImVec4 c = hex(0x080e16);
+	const float ys[5] = {-1.0f, -0.62f, 0, 0.62f, 1.0f}, as[5] = {0, 0.78f, 1, 0.78f, 0};
+	for (int i = 0; i < 4; i++) {
+		const float ya = cy + ys[i] * half, yb = cy + ys[i + 1] * half; const ImU32 ca = col(c, as[i] * a), cb = col(c, as[i + 1] * a), z = col(c, 0);
+		dl->AddRectFilledMultiColor(ImVec2(x0, ya), ImVec2(x1, yb), ca, ca, cb, cb);
+		dl->AddRectFilledMultiColor(ImVec2(x1, ya), ImVec2(xe, yb), ca, z, z, cb);
+	}
+}
+inline void band(ImDrawList *dl, float x0, float x1, float cy, float half, float k) {   /* across the whole window, a light line at its top and bottom, blue fading inwards from them */
+	const float y0 = floorf(cy - half), y1 = ceilf(cy + half), px = fmaxf(1.0f, roundf(k)), depth = fminf(13 * k, (y1 - y0) * 0.5f);
+	dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), col(M().fill, 0.965f));
+	const int n = 6;
+	for (int i = 0; i < n; i++) {
+		const ImU32 ca = col(M().glow, powf(1 - (float)i / n, 1.7f)), cb = col(M().glow, powf(1 - (float)(i + 1) / n, 1.7f)); const float a = depth * i / n, b = depth * (i + 1) / n;
+		dl->AddRectFilledMultiColor(ImVec2(x0, y0 + a), ImVec2(x1, y0 + b), ca, ca, cb, cb);
+		dl->AddRectFilledMultiColor(ImVec2(x0, y1 - b), ImVec2(x1, y1 - a), cb, cb, ca, ca);
+	}
+	const float o = fmaxf(1.0f, roundf(px * 0.5f));
+	dl->AddRectFilled(ImVec2(x0, y0 - o), ImVec2(x1, y0 + px + o), col(M().line_out)); dl->AddRectFilled(ImVec2(x0, y1 - px - o), ImVec2(x1, y1 + o), col(M().line_out));
+	dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + px), col(M().line)); dl->AddRectFilled(ImVec2(x0, y1 - px), ImVec2(x1, y1), col(M().line));
+}
+inline void corner_piece(ImDrawList *dl, ImVec2 c, float sx, float sy, const float (*q)[2], int n, float k, ImU32 colr) {   /* a shape given for the top left corner, mirrored into any (the points stay clockwise: the soft edge goes outwards) */
+	ImVec2 p[8]; const bool flip = sx * sy < 0;
+	for (int i = 0; i < n; i++) p[flip ? n - 1 - i : i] = ImVec2(c.x + sx * q[i][0] * k, c.y + sy * q[i][1] * k);
+	dl->AddConcavePolyFilled(p, n, colr);
+}
+inline void ask_frame(ImDrawList *dl, ImVec2 a, ImVec2 b, float k) {   /* the window: a light rim, blue fading inwards, a pale piece on each corner */
+	const auto box = [&](float in, const ImVec4 &c) { dl->AddRectFilled(ImVec2(a.x + in * k, a.y + in * k), ImVec2(b.x - in * k, b.y - in * k), col(c), fmaxf(0.0f, 4.5f - in * 0.3f) * k); };
+	box(0, M().rim_out); box(1, M().rim); box(2, mix(M().inner, M().rim, 0.15f));
+	for (int i = 0; i <= 20; i++) box(2.5f + i * 0.65f, mix(M().fill, M().inner, powf(1 - i / 20.0f, 1.25f)));
+	static const float under[8][2] = {{-2, 3}, {3, -2}, {34, -2}, {31, 3}, {5, 3}, {3, 5}, {3, 24}, {-2, 27}}, piece[8][2] = {{-1, 3.5f}, {3.5f, -1}, {32, -1}, {30, 2}, {4.5f, 2}, {2, 4.5f}, {2, 23}, {-1, 25}};
+	for (int i = 0; i < 4; i++) {
+		const float sx = i & 1 ? -1.0f : 1.0f, sy = i & 2 ? -1.0f : 1.0f; const ImVec2 c(i & 1 ? b.x : a.x, i & 2 ? b.y : a.y);
+		corner_piece(dl, c, sx, sy, under, 8, k, col(M().corner_out)); corner_piece(dl, c, sx, sy, piece, 8, k, col(M().corner));
+	}
+}
+inline void ask_row(ImDrawList *dl, ImVec2 a, ImVec2 b, bool on, float k) {   /* a choice; the one you are on with a yellow edge */
+	if (on) for (int i = 0; i < 5; i++) { const float g = (2.5f - i * 0.5f) * k; dl->AddRectFilled(ImVec2(a.x - g, a.y - g), ImVec2(b.x + g, b.y + g), col(mix(M().fill, M().sel, 0.09f * (i + 1))), 4 * k); }
+	dl->AddRectFilled(a, b, col(on ? mix(M().fill, M().sel, 0.14f) : M().fill), 2.5f * k);
+	if (on) dl->AddRectFilled(ImVec2(a.x + 4.5f * k, a.y + 4.5f * k), ImVec2(b.x - 4.5f * k, b.y - 4.5f * k), col(mix(M().fill, M().sel, 0.04f)), 1.5f * k);
+	dl->AddRect(a, b, col(on ? M().sel : M().row), 2.5f * k, 0, (on ? 1.6f : 1.1f) * k);
+	static const float end[8][2] = {{0, 7}, {0, 1.5f}, {1.5f, 0}, {13, 0}, {10, 2}, {3, 2}, {2, 3}, {2, 6}};
+	corner_piece(dl, a, 1, 1, end, 8, k, col(on ? M().sel_hi : M().row_hi)); corner_piece(dl, b, -1, -1, end, 8, k, col(on ? M().sel_hi : M().row_hi));
 }
 }   /* namespace gl */
 #endif

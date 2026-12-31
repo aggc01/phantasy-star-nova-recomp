@@ -15,7 +15,7 @@
 #include "hle.h"
 #include "ime.h"
 #include "net.h"
-#include "overlay.h"   /* (overlay_toast_titled: the network check's notice) */
+#include "overlay.h"   /* (the network check's and the saves' messages) */
 #include "platform.h"
 #include "player_paths.h"
 #include "savedlg.h"
@@ -50,8 +50,7 @@ static void h_net_dlg_result(Cpu *c) {
 	if (A0) { WR32(A0, 0); WR32(A0 + 4, net_online() ? 1 : 0); }
 	if (!net_online() && net_online_needs()) {   /* the game went for its online modes on a version they aren't for: say why it can't (net.h) */
 		static double told; const double now = (double)time(0);
-		if (now - told > 20) { told = now; char b[200]; snprintf(b, sizeof b, "This copy of the game isn't the version online play is for. Add update %s in the launcher, then play again.", net_online_needs());
-			char t[64]; snprintf(t, sizeof t, "Online play needs update %s", net_online_needs()); overlay_toast_titled(t, b, 10); }
+		if (now - told > 20) { told = now; char b[120]; snprintf(b, sizeof b, "Online play needs update %s.\nAdd it in the launcher.", net_online_needs()); overlay_band(b, 0); }
 	}
 	RET(0);
 }
@@ -598,7 +597,7 @@ static void sd_step(uint32_t prm, int init) {
 	sd.status = sd.sub = ST_RUNNING; sd.result = 0; sd.button = 0;
 	sd.kind = SAVEDLG_NONE; sd.percent = -1; sd.title[0] = sd.msg[0] = 0; sd.seq++;
 	uint32_t target = 0; int buttons = -1;   /* a card's slot; its buttons (0 none, 1 OK, 2 yes/no) */
-	double toast_s = 3.0;   /* (an OK card's toast: how long it stays) */
+	int fault = 0, quiet = 0;   /* an OK card: something went wrong (a band, until a press); nothing you'd miss (not shown) */
 	static const char *const sysmsg[] = {0, "There is no saved data.", 0, "Do you want to overwrite this saved data?", 0, 0, 0, 0, "The saved data is corrupted.", "There is not enough free space to save.", 0, 0, "There is no saved data that can be used with this application."};
 	switch (mode) {
 	case 1: target = RD32(prm + 0x58); sd.sub = ST_FINISHED; break;   /* FIXED (targetSlot +0): nothing to browse, done at once */
@@ -631,10 +630,10 @@ static void sd_step(uint32_t prm, int init) {
 		case 2: snprintf(sd.msg, sizeof sd.msg, "%s", sd_verb("Do you want to save?", "Do you want to load this saved data?", "Do you want to delete this saved data?")); buttons = 2; break;   /* CONFIRM */
 		case 3: buttons = 2; break;   /* OVERWRITE */
 		case 5: snprintf(sd.msg, sizeof sd.msg, "%s", sd_verb("Saving... Do not power off the system.", "Loading...", "Please wait...")); buttons = 0; break;   /* PROGRESS */
-		case 6: snprintf(sd.msg, sizeof sd.msg, "%s", sd_verb("Saving complete.", "Loading complete.", "Deletion complete.")); buttons = 1; break;   /* FINISHED */
+		case 6: snprintf(sd.msg, sizeof sd.msg, "%s", sd_verb("Saving complete.", "Loading complete.", "Deletion complete.")); buttons = 1; quiet = sd.disp != 1; break;   /* FINISHED (a load or a deletion shows by itself) */
 		case 7: snprintf(sd.msg, sizeof sd.msg, "%s", sd_verb("Do you want to cancel saving?", "Do you want to cancel loading?", "Do you want to cancel deleting?")); buttons = 2; break;   /* CONFIRM_CANCEL */
 		case 4: buttons = 0; break;   /* NOSPACE: an information card */
-		default: buttons = 1; break;  /* NODATA, FILE_CORRUPTED, NOSPACE_CONTINUABLE, NODATA_IMPORT */
+		default: buttons = 1; fault = 1; break;  /* NODATA, FILE_CORRUPTED, NOSPACE_CONTINUABLE, NODATA_IMPORT */
 		}
 		if (!sd.msg[0] && type < sizeof sysmsg / sizeof *sysmsg && sysmsg[type]) snprintf(sd.msg, sizeof sd.msg, "%s", sysmsg[type]);
 		break;
@@ -642,9 +641,9 @@ static void sd_step(uint32_t prm, int init) {
 	case 5: {   /* ERROR_CODE: errorCode +0, targetSlot +4 */
 		uint32_t ep = RD32(prm + 0x68); if (!ep) break;
 		uint32_t code = RD32(ep);
-		if (save_fail_msg[0] && code == save_fail_code) { snprintf(sd.msg, sizeof sd.msg, "%s (%08X)", save_fail_msg, code); toast_s = 10.0; }   /* (ours: what failed, in words) */
+		if (save_fail_msg[0] && code == save_fail_code) { snprintf(sd.msg, sizeof sd.msg, "%s (%08X)", save_fail_msg, code); }   /* (ours: what failed, in words) */
 		else snprintf(sd.msg, sizeof sd.msg, "An error occurred. (%08X)", code);
-		target = ep + 4; buttons = 1;
+		target = ep + 4; buttons = 1; fault = 1;
 		break;
 	}
 	case 6: {   /* PROGRESS_BAR: msg +0x3c, targetSlot +0x40 */
@@ -658,10 +657,9 @@ static void sd_step(uint32_t prm, int init) {
 	if (target) sd.slot = RD32(target);
 	if (buttons == 2) sd.kind = SAVEDLG_YESNO;
 	else if (buttons == 0) sd.kind = SAVEDLG_WAIT;
-	else if (buttons == 1) {   /* OK alone: answered at once, the message as a toast */
-		extern void overlay_toast_titled(const char *title, const char *body, double seconds);
+	else if (buttons == 1) {   /* OK alone: answered at once, the message as a line, or a band when something went wrong */
 		sd.button = 1; sd.sub = ST_FINISHED;
-		if (sd.msg[0]) overlay_toast_titled("Saves", sd.msg, toast_s);
+		if (sd.msg[0] && fault) overlay_band(sd.msg, 0); else if (sd.msg[0] && !quiet) overlay_toast(sd.msg, 4.0);
 	}
 	fprintf(stderr, "    save dialog: %s mode %d (%s), slot %d%s%s%s\n", init ? "init" : "continue", mode, sd_verb("save", "load", "delete"), (int)sd.slot,
 		sd.kind == SAVEDLG_LIST ? ", a list" : "", sd.msg[0] ? ": " : "", sd.msg);

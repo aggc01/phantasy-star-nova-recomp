@@ -195,12 +195,10 @@ static void ap_pick(double busy) {   /* (ap_mx held) */
 	settings_set_own("graphics_autopick_pick", P[pick].key);   /* (the menu's Restore defaults) */
 	if (pick != gfx_preset_current()) write_preset(pick, 1, 1);
 	ap_done();
-	char title[64], body[224];
-	snprintf(title, sizeof title, "Graphics: %s", gfx_preset_name(pick));
-	if (cost[GFX_PRESET_LOW] > 0.85 * budget && fr == 60)
-		snprintf(body, sizeof body, "This PC's GPU is busy %.0f ms of every 16.7 ms frame even at Low. A Frame rate of 30 (F10 > Display) gives it twice the time.", cost[GFX_PRESET_LOW]);
-	else snprintf(body, sizeof body, "Picked for this PC from its first minutes of play (GPU about %.1f ms a frame). Change it in F10 > Graphics.", cost[pick]);
-	overlay_toast_titled(title, body, 9.0);
+	char say[96];
+	if (cost[GFX_PRESET_LOW] > 0.85 * budget && fr == 60) snprintf(say, sizeof say, "This PC runs better at 30 fps. [F10] to change");   /* (busy most of every 16.7 ms even at Low) */
+	else snprintf(say, sizeof say, "Graphics set to %s for this PC. [F10] to change", gfx_preset_name(pick));
+	overlay_toast(say, 7.0);
 }
 void gfx_preset_frame(int draws) {
 	pthread_mutex_lock(&ap_mx);

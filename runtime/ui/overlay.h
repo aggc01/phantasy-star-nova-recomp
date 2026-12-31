@@ -18,10 +18,20 @@
 extern "C" {
 #endif
 
-/* a badge at the top right for `seconds` (any thread): a title (or none) over the text; "[F10]" in the text draws
- * as a key cap, "\n" breaks the line. Up to three stack, newest on top; the same one again runs on instead */
+/* the messages over the game, from any thread. "[F10]" in a text draws as the key (a controller's buttons while you play with
+ * one), "\n" breaks the line.
+ * overlay_toast: a line at the left edge for `seconds`, one at a time, the newest in the last one's place. Settings "messages":
+ * 0 as asked, 1 three times as long, 2 none. Short: 4 seconds, 7 with a key to read; only what you'd want to know
+ * overlay_toast_titled: the same with "title: " before it
+ * overlay_busy: a line for as long as something goes on, NULL when it is over; behind any other line
+ * overlay_band: a band across the middle, whatever the setting, for what you must know: `seconds`, or 0 until a press, which
+ * only closes it (window.c asks overlay_band_up, once it has been up long enough to read) */
+void overlay_toast(const char *msg, double seconds);
 void overlay_toast_titled(const char *title, const char *body, double seconds);
-void overlay_toast(const char *msg, double seconds);   /* (no title) */
+void overlay_busy(const char *msg);
+void overlay_band(const char *msg, double seconds);
+int overlay_band_up(void);
+void overlay_band_close(void);
 /* Save and name-entry prompts own input while the guest polls.
  * The window forwards events to the overlay, releases mouse capture and neutralizes gameplay input. */
 int overlay_dialog_active(void);
@@ -49,7 +59,7 @@ int overlay_layout_ask(void);
 void overlay_open(void);
 void overlay_close(void);
 void overlay_toggle(void);
-/* Game > Pause in the menu bar: the game held without the menu (a banner says so). overlay_game_paused
+/* Game > Pause in the menu bar: the game held without the menu (a band says so). overlay_game_paused
  * is the one flag display.c and window.c's audio poll: the full menu open OR this pause. Closing the
  * full menu (Resume, Escape, F10) clears this pause too.
  * Never while you play together (this copy is in its game's ad hoc group, or the game says it is in a party): a copy that
@@ -67,9 +77,9 @@ int overlay_has_input(void);
  * ImGui wants the pointer (over the bar, one of its menus, or the pull tab) as of the last frame drawn --
  * window.c checks it before a mouse button or motion becomes a touch, so clicks and drags on the bar
  * never reach the game. overlay_bar_dismiss (Escape while the full menu is closed): closes any open bar
- * menu and hides the bar. */
+ * menu and hides the bar; with neither there, ends the bar's own Game > Pause (1: that is all the key did). */
 int overlay_mouse_captured(void);
-void overlay_bar_dismiss(void);
+int overlay_bar_dismiss(void);
 
 /* one-shot flags the Quit and Capture frame buttons set; window.c polls and clears them once a loop
  * iteration, the same way it reacts to SDL_EVENT_QUIT and F12 */
@@ -81,7 +91,7 @@ enum { QUIT_GAME, QUIT_END };
 enum { QUIT_STAY = 1, QUIT_TITLE };
 int overlay_quit_card(int kind);
 int overlay_quit_answer(void);
-/* the controller in use was unplugged: the game is held under a banner that says so (1), until window.c lets it go on (0) */
+/* the controller in use was unplugged: the game is held under a band that says so (1), until window.c lets it go on (0) */
 void overlay_pad_lost(int on);
 int overlay_pad_is_lost(void);
 int overlay_wants_capture(void);
@@ -126,7 +136,7 @@ int overlay_draws_hud(void);
  * entry of RECOMP_OVERLAY_DUMP_UI (window.c): NULL or "menu" the full menu (the default), "menu:<tab>"
  * the full menu on that page (Display, Performance, Game, Controls, Help); "bar" the menu bar slid
  * down; "Game", "View", "Controls" or "Help" the bar with that menu open; "toast" the first-launch
- * hint with the pull tab; "hud" only what is up during play (the F1 panel: RECOMP_OSD); "intro", "intro:pad" or "intro:touch" the touch card with that device
+ * hint with the pull tab; "line", "band", "paused" and "unplugged" the messages over the game; "hud" only what is up during play (the F1 panel: RECOMP_OSD); "intro", "intro:pad" or "intro:touch" the touch card with that device
  * highlighted, and after it "@<seconds>" that moment of its demonstration's loop; "quit" the quit card; "layout" the layout card. */
 void overlay_render_forced(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32_t w, uint32_t h, const char *ui);
 
