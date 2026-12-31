@@ -3,39 +3,39 @@
   "channel": "stable",
   "components": {
     "engine": {
-      "content_sha256": "d879d0cd1cf4d8ae74432b80eaa14511dba486d25968ed43f98bc8b58226c671",
-      "files": 325,
-      "payload": "engine-d879d0cd1cf4d8ae.zip",
+      "content_sha256": "6b651d931558e0acc21c65d9fbfcbc205db64c20c479fae37b96457d89f99191",
+      "files": 334,
+      "payload": "engine-6b651d931558e0ac.zip",
       "rebuild": "full",
-      "sha256": "915560532b3d80c47202221a402a0f3364fe33468679d8a14185ba1aad92b522",
-      "size": 3686646
+      "sha256": "2ea6315a55d088c3fad8e8d50db9eb27965bc971a0a807516c7b4bbe59000bd5",
+      "size": 3743690
     },
     "movies": {
-      "content_sha256": "676a6b9348dc86b6880f8889fb6b95aa6ff0c1b5af12f3d375ce894ff70ce45c",
-      "files": 8,
-      "payload": "movies-676a6b9348dc86b6.zip",
+      "content_sha256": "2de951b8e68c4fbbe3923123a853df11dc9daccea7bd1fb629028edf0ff26eb8",
+      "files": 9,
+      "payload": "movies-2de951b8e68c4fbb.zip",
       "rebuild": "english-movies",
-      "sha256": "a0cf645ba2eae114f5265ba62f2cf32f43e43612b4ad8859a5224ccb1594a1d5",
-      "size": 77400
+      "sha256": "ffcfdb6deeaade7c1adc7d1f952294a89c97a01a8d9d12e45886236e56d71391",
+      "size": 79409
     },
     "text": {
-      "content_sha256": "86613ab925e2359dec8e0df2c878b2e9236fc61e9738e8909a1963ddc1ac0ee6",
-      "files": 24,
-      "payload": "text-86613ab925e2359d.zip",
+      "content_sha256": "bb64fadb6c5c55c9a1ac1439a778537b90a6ff8932d25824f8c8495ab019c503",
+      "files": 25,
+      "payload": "text-bb64fadb6c5c55c9.zip",
       "rebuild": "english-text",
-      "sha256": "3e3e3d86e89e92dcedc21039c9de0abde5ebb7c518151281d4d1074c51043fd6",
-      "size": 1073068
+      "sha256": "e92ffda944382c73016e1ea37571dbf009d3c36f367eaa0b0d06b5dd541bf5fb",
+      "size": 1075048
     }
   },
   "min_updater": 1,
   "news": {
-    "payload": "news-c375d10a18e88241.zip",
-    "sha256": "c375d10a18e8824177d6f9786bd5d730d7be0e2a3d762c0c28718ff63eff835f",
-    "size": 233740
+    "payload": "news-e36138cae2b41e9d.zip",
+    "sha256": "e36138cae2b41e9df5d7e7bf178a30524ed775736e766ec24ceb47aee1175441",
+    "size": 792916
   },
-  "notes": "0.3.8 Beta: in co-op, a third player no longer drops out when two of you can't reach each other, and F10 no longer takes you out of your party (all of you need this version). On AMD cards with a 4K screen, Fullscreen opens the same way as Borderless, so it should no longer freeze.",
-  "published": "2026-12-29T03:55:25Z",
-  "release": 11,
+  "notes": "0.3.9 Beta: much faster installs and updates (this first update still builds everything once; the ones after it are short), a title screen with your own keys or your controller's buttons and QUIT GAME, a new F1 panel, quieter messages over the game, and the game's own icon.",
+  "published": "2026-12-31T13:21:17Z",
+  "release": 12,
   "schema": 1,
-  "version": "0.3.8-beta"
+  "version": "0.3.9-beta"
 }
