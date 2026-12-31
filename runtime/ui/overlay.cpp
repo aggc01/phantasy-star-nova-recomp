@@ -51,6 +51,7 @@
 #include "ime.h"
 #include "nova_save_display.h"
 #include "game_wheel.h"   /* a game's weapon wheel (build_wheel) */
+#include "game_title.h"   /* a game's title screen on a PC (build_title) */
 #include "save_backups.h"   /* the Saves page's file work (save_backups.c) */
 #include "save_import.h"    /* and its Vita save import (save_import.c) */
 #include "ui_theme.h"
@@ -280,6 +281,8 @@ extern "C" void overlay_focus_changed(int focused) { g_focus_paused = !focused &
 static int g_rebind = -1;   /* the Controls page's Rebind: the next key pressed goes to this action */
 static int g_pc_rebind = -1, g_pc_mouse_up;   /* the PC keys' Change: action x 2 + slot; the next key or mouse button (after the click that asked) goes there */
 void overlay_open(void) { if (g_ctx) { g_rebind = g_pc_rebind = -1; intro_end(); g_open = true; apply_pause(); } }   /* (F10 over the touch card: it's skipped) */
+static int g_quit_kind; static std::atomic<int> g_quit_answer;   /* the quit card's (overlay.h) */
+static bool g_pad_lost;   /* paused because the controller went away */
 static void intro_end(void) {   /* the touch card, done or skipped: never again */
 	if (!g_intro) return;
 	g_intro = false; settings_set_int("touch_intro_shown", 1); settings_save();
@@ -289,8 +292,9 @@ void overlay_close(void) {   /* closing the menu resumes: a Game > Pause doesn't
 	if (g_layout_card) { g_layout_card = false; g_layout_ask = 0; g_layout_answer = 1; }   /* (Escape on the layout card: touch, the default) */
 	intro_end();
 	if (g_prep_card) { g_prep_card = false; gfx_gpu_shader_prep_skip(); }   /* (the card closed before the builds were done: Skip) */
+	if (g_quit_card && !g_quit_answer) g_quit_answer = QUIT_STAY;
 	g_quit_card = false;
-	g_open = false; g_paused = false; apply_pause();
+	g_open = false; g_paused = false; g_pad_lost = false; apply_pause();
 }
 void overlay_toggle(void) { if (g_open) overlay_close(); else overlay_open(); }
 void overlay_set_paused(int on) { if (g_ctx) { g_paused = on != 0; apply_pause(); } }
@@ -298,10 +302,20 @@ int overlay_game_paused(void) { return g_ctx && g_held; }
 int overlay_has_input(void) { return g_ctx && (g_open || g_held); }
 extern "C" int overlay_wheel_pause(int on) { if (!g_ctx) return 0; g_wheel_paused = on != 0; apply_pause(); return on != 0; }
 int overlay_wants_quit(void) { return g_want_quit.exchange(false); }
-int overlay_quit_confirm(void) {   /* (window.c, on a request to close the window) 1: the card is up now; 0: it already was, or can't be: quit */
+int overlay_quit_card(int kind) {   /* 1: the card is up now; 0: it already was, or can't be */
 	if (!g_ctx || !g_has_window || g_quit_card) return 0;
-	g_quit_card = true; overlay_open(); return 1;
+	g_quit_kind = kind; g_quit_answer = 0; g_quit_card = true; overlay_open(); return 1;
 }
+int overlay_quit_confirm(void) { return overlay_quit_card(QUIT_GAME); }   /* (window.c, on a request to close the window) 0: quit */
+int overlay_quit_answer(void) { return g_quit_answer.exchange(0); }
+extern "C" { int window_test_keys(void); }   /* window.c: the keys for looking into a bug are on */
+/* a controller went away in the middle of the game (window.c): held, with a banner that says so, until a key or a button */
+void overlay_pad_lost(int on) {
+	if (!g_ctx || !g_has_window || g_pad_lost == (on != 0)) return;
+	if (on && together_now()) { overlay_toast_titled("Controller disconnected", "The game goes on in co-op: the keyboard and mouse play now", 6.0); return; }
+	g_pad_lost = on != 0; if (!g_open) g_paused = g_pad_lost; apply_pause();
+}
+int overlay_pad_is_lost(void) { return g_ctx && g_pad_lost && !g_open; }
 /* quitting a game the launcher started (ATIV_LAUNCHER, hub.cpp) returns to the launcher's library, which comes to the
  * front: the button says so */
 static const char *quit_label(void) { return std::getenv("ATIV_LAUNCHER") ? "Back to the library" : "Quit game"; }
@@ -314,6 +328,7 @@ extern "C" { int window_pc_count(void); const char *window_pc_label(int i); cons
              void window_pc_bind(int i, int slot, SDL_Keycode k); void window_pc_reset(void); int window_pc_layout(void); }
 void overlay_process_event(const SDL_Event *event) {
 	if (!g_ctx || !g_has_window) return;
+	if (event->type == SDL_EVENT_KEY_DOWN && event->key.repeat) return;   /* (ImGui repeats a held key itself; the system's repeats of a key held since before a card opened would answer it) */
 	if (!g_open) g_rebind = g_pc_rebind = -1;   /* (the menu closed while a key was asked for: a click in the game isn't it) */
 	if (g_rebind >= 0 && event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) { window_kb_bind(g_rebind, event->key.key); g_rebind = -1; return; }
 	if (g_pc_rebind >= 0) {
@@ -411,11 +426,12 @@ static const char *const g_shortcuts[][3] = {
 	{"This menu (pauses the game, not in co-op)", "F10 (Esc closes it)", "Guide, or Back + Start together"},
 	{"On-screen stats: off, FPS, full", "F1", "\u2014"},
 	{"Resolution: 1\u00d7 to 6\u00d7", "F2", "\u2014"},
-	{"The rear camera's lamp", "F7", "\u2014"},
-	{"Capture a frame (to captures/)", "F12", "\u2014"},
-	{"Mark the log (for a bug report: \"that just happened\")", "F5", "\u2014"},
+	{"Full screen or window", "Alt+Enter, or F11", "\u2014"},
 	{"Recentre the gyro", "\u2014", "R3"},
+	{"Capture a frame (to captures/)", "F12", "\u2014"},   /* (the last SHORTCUTS_TEST: only with the test keys on, page_help) */
+	{"Mark the log (for a bug report: \"that just happened\")", "F5", "\u2014"},
 };
+enum { SHORTCUTS_TEST = 2 };
 static void volume_slider(void) {   /* (the bar's Game menu) */
 	prefs_load();
 	float pct = P.vol * 100.0f;
@@ -832,7 +848,7 @@ static void reference_table(const char *id, int (*count)(void), void (*row)(int,
 	}
 	ImGui::EndTable();
 }
-static int shortcuts_count(void) { return (int)(sizeof g_shortcuts / sizeof g_shortcuts[0]); }
+static int shortcuts_count(void) { return (int)(sizeof g_shortcuts / sizeof g_shortcuts[0]) - (window_test_keys() ? 0 : SHORTCUTS_TEST); }
 static void shortcuts_row(int i, const char **a, const char **k, const char **p) { *a = g_shortcuts[i][0]; *k = g_shortcuts[i][1]; *p = g_shortcuts[i][2]; }
 static void page_controls(void) {
 	prefs_load();
@@ -867,7 +883,7 @@ static void page_controls(void) {
 			if (gl::choice(names, 2, &v)) { settings_set_str("confirm_button", ids[v]); settings_save(); }
 		}
 		if (game_option("button_icons")) {
-			gl::row("Button pictures", "The buttons the game shows. Automatic: Xbox letters with an Xbox controller, PlayStation shapes otherwise.");
+			gl::row("Button pictures", "The buttons the game shows. Automatic: your keys with keyboard and mouse, your controller's own with a controller.");
 			static const char *const ids[3] = {"auto", "ps", "xbox"}, *const names[3] = {"Automatic##bi", "PlayStation##bi", "Xbox##bi"};
 			char cur[8]; settings_str("button_icons", "auto", cur, sizeof cur);
 			int v = 0; for (int i = 0; i < 3; i++) if (!strcmp(cur, ids[i])) v = i;
@@ -973,6 +989,11 @@ static void page_controls(void) {
 static void page_help(void) {
 	section_label("Shortcuts");
 	reference_table("shortcuts", shortcuts_count, shortcuts_row);
+	if (gl::rows_begin("testkeys")) {
+		gl::row("Test keys", "F12 saves everything a frame draws, F5 marks the log. Turn them on only when someone who helps you with a fault asks for them.");
+		bool on = window_test_keys() != 0; if (gl::toggle("testkeys", &on)) { settings_set_int("test_keys", on ? 1 : 0); settings_save(); }
+		gl::rows_end();
+	}
 	section_label("About");
 	{	ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.2f));
 		ImVec2 p = ImGui::GetCursorScreenPos(); const float h = ImGui::GetFontSize() * 1.5f;
@@ -1321,6 +1342,7 @@ static void build_ui(void) {
 		struct Item { const char *glyph, *label; int act; } items[4] = {{pad ? "LB RB" : "Ctrl+Tab", "Section", 0}, {pad ? nullptr : "F12", "Capture frame", 1}, {nullptr, quit_label(), 2}, {pad ? "B" : "Esc", "Resume", 3}};
 		float x = W - m; const float gy = sy + (strip_h - ImGui::GetFrameHeight()) * 0.5f;
 		for (int i = 3; i >= 0; i--) {
+			if (items[i].act == 1 && !window_test_keys()) continue;
 			const Item &it = items[i]; const float gs = fs * 0.72f;
 			const ImVec2 lz = ImGui::CalcTextSize(it.label), gz = it.glyph ? ImGui::GetFont()->CalcTextSizeA(gs, FLT_MAX, 0, it.glyph) : ImVec2(0, 0);
 			const float gw = it.glyph ? gz.x + 10 * s : 0, iw = gw + (it.glyph ? 6 * s : 0) + lz.x + 12 * s;
@@ -1378,10 +1400,10 @@ int overlay_mouse_captured(void) { return g_ctx && g_has_window && g_mouse_captu
 static void menu_game(void) {
 	if (ImGui::MenuItem(g_paused ? "Resume" : g_together ? "Pause (not in co-op)" : "Pause", nullptr, false, g_paused || !g_together)) overlay_set_paused(!g_paused);
 	ImGui::TextUnformatted("Volume"); ImGui::SameLine(); volume_slider();
-	if (ImGui::MenuItem("Capture frame", "F12")) g_want_capture = true;
+	if (window_test_keys() && ImGui::MenuItem("Capture frame", "F12")) g_want_capture = true;
 	if (ImGui::MenuItem("Full menu…", "F10")) overlay_open();
 	ImGui::Separator();
-	if (ImGui::MenuItem(quit_label())) g_want_quit = true;
+	if (ImGui::MenuItem(quit_label())) overlay_quit_confirm();
 }
 static void menu_view(void) {
 	if (ImGui::BeginMenu("Resolution")) {
@@ -1644,10 +1666,104 @@ static void build_toasts(float w, float hgt, double t) {
 		y = p1.y + fs * 0.5f;
 	}
 }
+/* ---- a game's title screen on a PC (game_title.h): the rows the game has no pictures for, in the look of its own (Phantasy
+ * Star Nova: wide square letters with cut corners, white over a dark shadow, on a circuit-board bar, blue or gold). Measured
+ * off the game's rows at 960 x 544: capitals 14.3 high and 14.2 wide, upright strokes 3.3, level ones 2.4, 1.7 between
+ * letters, 7.8 between words; the bar from 2 above the words' centre to 11 below it. Drawn as strokes, so it is sharp at
+ * every size, and no picture of the game's is copied. */
+struct TitlePen { ImDrawList *dl; ImVec2 at; float k, t; ImU32 col; };   /* at: a letter's top left on the screen */
+static void title_stroke(const TitlePen &p, const float (*v)[3], int n) {   /* points in the letter's box (0..1) and how much each corner is rounded */
+	const float SX = 3.3f / 2.4f, w = (14.2f - 3.3f) / SX, h = 14.3f - 2.4f, r = 2.7f;   /* (drawn with the level strokes' width, then widened) */
+	auto pt = [&](int i) { return ImVec2(v[i][0] * w, v[i][1] * h); };
+	const int first = p.dl->VtxBuffer.Size;
+	p.dl->PathClear();
+	for (int i = 0; i < n; i++) {
+		const ImVec2 c = pt(i);
+		if (i == 0 || i == n - 1 || v[i][2] <= 0) { p.dl->PathLineTo(ImVec2(c.x * p.k, c.y * p.k)); continue; }
+		const ImVec2 a = pt(i - 1), b = pt(i + 1);
+		auto off = [&](ImVec2 q) { const float dx = q.x - c.x, dy = q.y - c.y, l = sqrtf(dx * dx + dy * dy), m = fminf(r * v[i][2], l * 0.5f) / l; return ImVec2((c.x + dx * m) * p.k, (c.y + dy * m) * p.k); };
+		p.dl->PathLineTo(off(a)); p.dl->PathBezierQuadraticCurveTo(ImVec2(c.x * p.k, c.y * p.k), off(b), 6);
+	}
+	p.dl->PathStroke(p.col, ImDrawFlags_None, p.t * p.k);
+	for (int i = first; i < p.dl->VtxBuffer.Size; i++) { ImVec2 &q = p.dl->VtxBuffer[i].pos; q = ImVec2(p.at.x + (q.x + 1.2f * p.k) * SX, p.at.y + q.y + 1.2f * p.k); }
+}
+static void title_letter(const TitlePen &p, char c) {
+	#define ST(...) do { static const float v[][3] = {__VA_ARGS__}; title_stroke(p, v, (int)(sizeof v / sizeof v[0])); } while (0)
+	switch (c) {
+	case 'A': ST({0, 1.1f, 0}, {0, 0, 1}, {1, 0, 1}, {1, 1.1f, 0}); ST({0, .58f, 0}, {1, .58f, 0}); break;
+	case 'E': ST({1.1f, 0, 0}, {0, 0, 0}, {0, 1, 0}, {1.1f, 1, 0}); ST({0, .5f, 0}, {1.1f, .5f, 0}); break;
+	case 'G': ST({1, 0, 0}, {0, 0, 1}, {0, 1, 1}, {1, 1, 1}, {1, .55f, 0}, {.55f, .55f, 0}); break;
+	case 'I': ST({0, -.1f, 0}, {0, 1.1f, 0}); break;
+	case 'M': ST({0, 1.1f, 0}, {0, 0, 0}, {.1f, 0, 0}, {.5f, .8f, 0}, {.9f, 0, 0}, {1, 0, 0}, {1, 1.1f, 0}); break;
+	case 'N': ST({0, 1.1f, 0}, {0, 0, 0}, {.12f, 0, 0}, {.88f, 1, 0}, {1, 1, 0}, {1, -.1f, 0}); break;
+	case 'P': ST({0, 1.1f, 0}, {0, 0, 0}, {1, 0, 1}, {1, .6f, 1}, {0, .6f, 0}); break;
+	case 'Q': ST({.5f, 0, 0}, {0, 0, 1}, {0, 1, 1}, {1, 1, 1}, {1, 0, 1}, {.48f, 0, 0}); ST({.6f, .62f, 0}, {1.1f, 1.18f, 0}); break;
+	case 'R': ST({0, 1.1f, 0}, {0, 0, 0}, {1, 0, 1}, {1, .55f, 1}, {0, .55f, 0}); ST({.6f, .55f, 0}, {1, .55f, .8f}, {1, 1.1f, 0}); break;
+	case 'S': ST({1, 0, 0}, {0, 0, 1}, {0, .5f, 1}, {1, .5f, 1}, {1, 1, 1}, {0, 1, 0}); break;
+	case 'T': ST({-.1f, 0, 0}, {1.1f, 0, 0}); ST({.5f, 0, 0}, {.5f, 1.1f, 0}); break;
+	case 'U': ST({0, -.1f, 0}, {0, 1, 1}, {1, 1, 1}, {1, -.1f, 0}); break;
+	default: break;
+	}
+	#undef ST
+}
+static float title_words(ImDrawList *dl, const char *s, ImVec2 at, float k, float t, ImU32 col, bool draw) {   /* its width, at 960 x 544 */
+	float x = 0;
+	for (const char *c = s; *c; c++) {
+		if (*c == ' ') { x += 7.8f - 1.7f; continue; }
+		if (draw) title_letter(TitlePen{dl, ImVec2(at.x + x * k, at.y), k, t, col}, *c);
+		x += (*c == 'I' ? 3.3f : 14.2f) + (c[1] ? 1.7f : 0);
+	}
+	return x;
+}
+static void title_bar(ImDrawList *dl, ImVec2 c, float k, bool lit, float a) {   /* c: the words' centre */
+	const auto P = [&](float x, float y) { return ImVec2(c.x + x * k, c.y + y * k); };
+	const auto C = [&](int r, int g, int b, float al) { return IM_COL32(r, g, b, (int)(al * a)); };
+	const auto fill = [&](float x0, float y0, float x1, float y1, ImU32 tl, ImU32 tr, ImU32 br, ImU32 bl) { dl->AddRectFilledMultiColor(P(x0, y0), P(x1, y1), tl, tr, br, bl); };
+	const ImU32 body = lit ? C(196, 188, 92, 172) : C(38, 128, 190, 84), none = lit ? C(196, 188, 92, 0) : C(38, 128, 190, 0);
+	if (lit) {   /* the glow around it */
+		const ImU32 g = C(150, 150, 110, 105), z = C(150, 150, 110, 0);
+		fill(-180, -2.5f, 178, 11, g, g, g, g); fill(-180, -13, 178, -2.5f, z, z, g, g); fill(-180, 11, 178, 17, g, g, z, z); fill(-236, -2.5f, -180, 11, z, g, g, z); fill(178, -2.5f, 234, 11, g, z, z, g);
+		fill(-236, -13, -180, -2.5f, z, z, g, z); fill(178, -13, 234, -2.5f, z, z, z, g); fill(-236, 11, -180, 17, z, g, z, z); fill(178, 11, 234, 17, g, z, z, z);
+	}
+	fill(-206, -2.5f, -120, 11, none, body, body, none); fill(-120, -2.5f, 150, 11, body, body, body, body);
+	fill(150, -2.5f, 197, 11, body, lit ? C(196, 188, 92, 46) : C(38, 128, 190, 22), lit ? C(196, 188, 92, 46) : C(38, 128, 190, 22), body);
+	static const float lines[][8] = {   /* the circuit: up to four points each */
+		{-206, -2, -111, -2, -109, -3, -96, -3}, {66, -3, 72, -1, 146, -1, 150, -3}, {150, -3, 197, -3, 197, -3, 197, -3},
+		{-206, 11, -156, 11, -154, 9, -77, 9}, {-77, 9, -73, 11, 104, 11, 106, 9.6f}, {106, 9.6f, 197, 9.6f, 197, 9.6f, 197, 9.6f},
+		{-204, 1, -184, 1, -179, 5, -172, 5}, {-204, 4, -188, 4, -184, 7, -150, 7}, {-190, -.3f, -150, -.3f, -146, 2, -112, 2},
+		{150, 1.5f, 165, 1.5f, 170, 5, 194, 5}, {146, 3.5f, 160, 3.5f, 166, 7, 194, 7}, {195, -1, 195, 8, 195, 8, 195, 8},
+	};
+	for (const auto &l : lines) for (int i = 0; i < 3; i++) {
+		const float x0 = l[2 * i], y0 = l[2 * i + 1], x1 = l[2 * i + 2], y1 = l[2 * i + 3]; if (x0 == x1 && y0 == y1) continue;
+		for (int s = 0, n = fabsf(x1 - x0) > 24 ? 4 : 1; s < n; s++) {   /* (a long one in pieces, fading to the ends) */
+			const float f0 = (float)s / n, f1 = (float)(s + 1) / n, xm = x0 + (x1 - x0) * (f0 + f1) * 0.5f, e = fminf(1.0f, fminf((xm + 210) / 70, (215 - xm) / 40));
+			dl->AddLine(P(x0 + (x1 - x0) * f0, y0 + (y1 - y0) * f0), P(x0 + (x1 - x0) * f1, y0 + (y1 - y0) * f1), lit ? C(245, 235, 140, 210 * e) : C(70, 170, 225, 120 * e), fmaxf(1.0f, 0.8f * k));
+		}
+	}
+}
+static bool g_hint_due;   /* a new player's first start: one line about the menu, once the title is there */
+static void build_title(ImDrawList *dl) {
+	if (g_hint_due && window_title_live && window_title_live() == 2) {
+		g_hint_due = false; settings_set_int("menu_hint_shown", 1); settings_set_int("touch_intro_shown", 1); settings_save();
+		overlay_toast_titled("Settings", window_kbm_active() ? "[F10] picture, sound and controls\n[Esc] the game's own menu, while you play" : "Back and Start together, or the Guide button", 9.0);
+	}
+	WindowTitleRow r[2]; const int n = window_title_get ? window_title_get(r, 2) : 0;
+	for (int i = 0; i < n; i++) {
+		float x0, y0, x1, y1; window_touch_to_point(0, 0, &x0, &y0); window_touch_to_point(1920, 1088, &x1, &y1);
+		const float k = (x1 - x0) / 960.0f; if (!(k > 0) || r[i].alpha <= 0) continue;
+		const ImVec2 c(x0 + r[i].x * k, y0 + r[i].y * k);
+		const bool waits = !strncmp(r[i].words, "PRESS", 5);   /* (the game's own such row breathes) */
+		title_bar(dl, c, k, r[i].lit, r[i].alpha * (waits ? 0.72f + 0.28f * (float)sin(ImGui::GetTime() * 3.0) : 1.0f));
+		const ImVec2 at(c.x - title_words(dl, r[i].words, c, k, 0, 0, false) * 0.5f * k, c.y - 14.3f * 0.5f * k);
+		title_words(dl, r[i].words, ImVec2(at.x + 1.7f * k, at.y + 1.6f * k), k, 2.7f, r[i].lit ? IM_COL32(60, 58, 20, (int)(185 * r[i].alpha)) : IM_COL32(4, 34, 66, (int)(205 * r[i].alpha)), true);
+		title_words(dl, r[i].words, at, k, 2.4f, IM_COL32(243, 245, 248, (int)(255 * r[i].alpha)), true);
+	}
+}
 /* Game > Pause (not the menu): the picture stays, with this over it */
 static void build_pause_banner(float w, float hgt) {
 	ImFont *font = g_menu_font ? g_menu_font : ImGui::GetFont(); const float fs = ImGui::GetFontSize() * 2.0f;
-	static const char l1[] = "PAUSED", l2[] = "Game > Resume in the menu bar (mouse to the top), or F10";
+	const char *l1 = g_pad_lost ? "CONTROLLER DISCONNECTED" : "PAUSED",
+	           *l2 = g_pad_lost ? "Connect it again and press a button, or press a key to go on with the keyboard" : "Game > Resume in the menu bar (mouse to the top), or F10";
 	const ImVec2 s1 = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, l1), s2 = font->CalcTextSizeA(fs * 0.5f, FLT_MAX, 0.0f, l2);
 	const float pad = 12, bw = fmaxf(s1.x, s2.x) + 2 * pad, bh = s1.y + s2.y + 3 * pad;
 	const ImVec2 p0(w * 0.5f - bw * 0.5f, hgt * 0.5f - bh * 0.5f), p1(p0.x + bw, p0.y + bh);
@@ -2229,7 +2345,9 @@ static void build_closed(void) {
 	if (g_has_window) {
 		if (!g_toast_checked) {   /* the hint, once per game, on this overlay's first windowed frame */
 			g_toast_checked = true;
-			if (!settings_has("touch_intro_shown")) {   /* the player's first game: the touch card first (it says where the menu is too) */
+			if (nova_title()) {   /* (Phantasy Star Nova is played without the touch screen: no card about it. One line, at the title: build_title) */
+				if (!settings_has("menu_hint_shown")) g_hint_due = true;
+			} else if (!settings_has("touch_intro_shown")) {   /* the player's first game: the touch card first (it says where the menu is too) */
 				g_intro = true; settings_set_int("menu_hint_shown", 1); settings_save(); g_paused = true; apply_pause();
 			} else if (!settings_has("menu_hint_shown")) { g_toast_until = t + TOAST_S; overlay_toast_titled("Menu", "Move the mouse to the top, or press [F10] or the PS button", TOAST_S); settings_set_int("menu_hint_shown", 1); settings_save(); }
 		}
@@ -2282,6 +2400,7 @@ static void build_closed(void) {
 	if (g_ntoasts) build_toasts(w, hgt, t);
 	build_slot_labels(hgt);
 	build_wheel(w, hgt);
+	build_title(ImGui::GetBackgroundDrawList());
 }
 
 /* shared by overlay_frame, overlay_marks and overlay_render_forced: builds one ImGui frame and renders
@@ -2626,21 +2745,24 @@ extern "C" int overlay_layout_ask(void) {   /* (the game's thread) */
 static void build_quit(void) {
 	const gl::Scope gs(g_menu_font, menu_k() * ImGui::GetFontSize() * (g_menu_font ? 1.2f : 1.0f));   /* (the game's font, colours and square frames: game_look.h) */
 	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();
+	if (g_has_window) build_title(ImGui::GetBackgroundDrawList());   /* (behind the card, as the game's own rows are) */
 	ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), gl::col(gl::L().dim));
 	const char *game = std::getenv("RECOMP_GAME_NAME"); char title[160];
-	snprintf(title, sizeof title, "Quit %s?", game && *game ? game : "the game");
+	const bool end = g_quit_kind == QUIT_END, at_title = window_title_live && window_title_live();
+	if (end) snprintf(title, sizeof title, "Leave the game?"); else snprintf(title, sizeof title, "Quit %s?", game && *game ? game : "the game");
 	ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSizeConstraints(ImVec2(fminf(vp->Size.x - 2 * em, 24 * em), 0), ImVec2(fminf(vp->Size.x - 2 * em, 24 * em), vp->Size.y));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em * 1.4f, em * 1.2f));
 	ImGui::Begin("##quitcard", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
 	gl::card_title(title, em * 1.35f);
-	gl::muted_wrapped("Progress since your last save will be lost.");
+	if (!at_title) gl::muted_wrapped("Progress since your last save will be lost.");
 	ImGui::Dummy(ImVec2(0, em * 0.3f));
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-	if (gl::primary_button("Keep playing")) overlay_close();
+	if (gl::primary_button("Keep playing") || (window_gamepad_connected() && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) overlay_close();   /* (B, as in the menu) */
 	ImGui::SameLine();
+	if (end) { if (ImGui::Button("Title screen")) { g_quit_answer = QUIT_TITLE; overlay_close(); } ImGui::SameLine(); }
 	ImGui::PushStyleColor(ImGuiCol_Text, gl::L().red);
-	if (ImGui::Button(quit_label())) g_want_quit = true;
+	if (ImGui::Button(end && !std::getenv("ATIV_LAUNCHER") ? "Quit to desktop" : quit_label())) g_want_quit = true;
 	ImGui::PopStyleColor();
 	ImGui::End();
 	ImGui::PopStyleVar();
@@ -2691,7 +2813,7 @@ void overlay_render_forced(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32
 		for (int i = 0; i < 3; i++) forced_frame(device, target, w, h, i == 2, build_ui);
 		return;
 	}
-	if (!strcmp(ui, "quit")) { for (int i = 0; i < 3; i++) forced_frame(device, target, w, h, i == 2, build_quit); return; }   /* (the quit card) */
+	if (!strcmp(ui, "quit") || !strcmp(ui, "quit:end")) { g_quit_kind = ui[4] ? QUIT_END : QUIT_GAME; for (int i = 0; i < 3; i++) forced_frame(device, target, w, h, i == 2, build_quit); return; }   /* (the quit card) */
 	if (!strcmp(ui, "layout")) { for (int i = 0; i < 3; i++) forced_frame(device, target, w, h, i == 2, build_layout); return; }   /* (the layout card: RECOMP_GAME_NAME names the game) */
 	if (!strcmp(ui, "prep")) { g_prep_demo[0] = 1240; g_prep_demo[1] = 5837; g_prep_demo[2] = 372; for (int i = 0; i < 3; i++) forced_frame(device, target, w, h, i == 2, build_prep); g_prep_demo[0] = -1; return; }   /* (the shader prep card, example numbers) */
 	if (!strncmp(ui, "intro", 5)) {   /* "intro", "intro:pad", "intro:touch": the touch card with that device highlighted; "@<seconds>" after it, that moment of its loop */

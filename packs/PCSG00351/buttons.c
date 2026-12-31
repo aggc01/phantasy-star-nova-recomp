@@ -10,16 +10,20 @@
  *   - the original blocks (a PlayStation controller, or keyboard and mouse, Circle confirming: the game as it is);
  *   - with confirm_button = cross, the menu atlas's Circle and Cross pictures trade places, as the actions do (the HUD's
  *     stay: gameplay keeps its buttons);
- *   - an Xbox controller (or button_icons = xbox): A, B, X and Y drawn here in their colours, LB / RB / LT / RT for the
- *     shoulder buttons as the L and R buttons setting maps them, LS / RS for the stick clicks, the View and Menu marks
- *     for Select and Start. Drawn with distance fields at each picture's own size, then encoded back to BC2.
+ *   - an Xbox controller, or one without a known maker (or button_icons = xbox): A, B, X and Y drawn here in their colours,
+ *     LB / RB / LT / RT for the shoulder buttons as the L and R buttons setting maps them, LS / RS for the stick clicks,
+ *     the View mark for Select (the game has no picture of Start). Drawn with distance fields at each picture's own size,
+ *     then encoded back to BC2;
+ *   - a Nintendo controller: the same drawing with its own letters in the same places (A where B is on an Xbox one), L / R
+ *     and ZL / ZR, and the minus mark for Select;
+ *   - keyboard and mouse: the keys (key_icons.c).
  * The renderer sees the write as any change of the game's memory (guestwatch) and uploads the atlas again.
  * RECOMP_PSN_ICON_TRACE=1: every candidate atlas and what was written.
  */
 #include "hooks.h"
 
 extern void (*gfx_upload_hook)(uint32_t data, uint32_t format, int width, int height);
-int window_pad_family(void);   /* window.c: -1 no controller, 0 PlayStation (or another), 1 Xbox, 2 Nintendo */
+int window_pad_family(void);   /* window.c: -1 no controller, 0 PlayStation, 1 Xbox (or another), 2 Nintendo */
 int window_kbm_active(void);
 int psn_key_icons_wanted(void);   /* key_icons.c: the PC keyboard layout's key pictures (0: none) */
 int psn_key_icon(float (*px)[4], int w, int h, int kind, int menu);
@@ -139,13 +143,17 @@ static const Stroke G_R[] = {S(.18f, 0, .18f, 1), S(.18f, 0, .52f, 0), A(.52f, .
 static const Stroke G_T[] = {S(.06f, 0, .94f, 0), S(.5f, 0, .5f, 1)};
 static const Stroke G_S[] = {A(.5f, .26f, .26f, 150, 270), A(.5f, .26f, .26f, -90, 25), A(.5f, .74f, .26f, -30, 90), A(.5f, .74f, .26f, 90, 210),
 	S(.29f, .38f, .71f, .62f)};
-static const Stroke G_MENU[] = {S(.1f, .2f, .9f, .2f), S(.1f, .5f, .9f, .5f), S(.1f, .8f, .9f, .8f)};
+static const Stroke G_Z[] = {S(.1f, 0, .9f, 0), S(.9f, 0, .1f, 1), S(.1f, 1, .9f, 1)};
+/* two windows, one behind the other: an Xbox controller's View button */
+static const Stroke G_VIEW[] = {S(.34f, .3f, 1, .3f), S(1, .3f, 1, .95f), S(1, .95f, .34f, .95f), S(.34f, .95f, .34f, .3f),
+	S(.18f, .68f, 0, .68f), S(0, .68f, 0, .02f), S(0, .02f, .68f, .02f), S(.68f, .02f, .68f, .14f)};
+static const Stroke G_MINUS[] = {S(.05f, .5f, .95f, .5f)};
 #undef S
 #undef A
 typedef struct { const Stroke *s; int n; float aspect; } Glyph;   /* aspect: the box's width / height */
 #define GL(g, asp) {g, (int)(sizeof g / sizeof g[0]), asp}
 static const Glyph glyph_A = GL(G_A, .86f), glyph_B = GL(G_B, .72f), glyph_X = GL(G_X, .8f), glyph_Y = GL(G_Y, .84f),
-                   glyph_L = GL(G_L, .66f), glyph_R = GL(G_R, .74f), glyph_T = GL(G_T, .78f), glyph_S = GL(G_S, .7f), glyph_MENU = GL(G_MENU, 1.f);
+                   glyph_L = GL(G_L, .66f), glyph_R = GL(G_R, .74f), glyph_T = GL(G_T, .78f), glyph_S = GL(G_S, .7f), glyph_Z = GL(G_Z, .74f), glyph_VIEW = GL(G_VIEW, 1.15f), glyph_MINUS = GL(G_MINUS, .9f);
 #undef GL
 static float glyph_d(const Glyph *g, V2 p, float x, float y, float h) {   /* distance to the glyph's strokes, the box at (x, y), h high */
 	const float w = h * g->aspect; float d = 1e9f;
@@ -168,13 +176,15 @@ static float cov(float d) { return d < -.5f ? 1 : d > .5f ? 0 : .5f - d; }
 static const float DISC[3] = {38, 38, 40}, RIM[3] = {200, 200, 204}, WHITE[3] = {245, 245, 245};
 static const float XCOL[4][3] = {{232, 64, 52}, {108, 196, 40}, {52, 132, 255}, {246, 196, 18}};   /* B (Circle's place), A, X, Y */
 
-/* one picture, drawn into px (w x h, RGBA floats, straight alpha), for an Xbox controller */
-static void draw_xbox(float (*px)[4], int w, int h, int kind, int bumpers) {
+enum { XBOX = 1, KEYS, NINTENDO };   /* whose pictures (0: the game's own, a PlayStation controller's) */
+/* one picture, drawn into px (w x h, RGBA floats, straight alpha), for an Xbox or a Nintendo controller */
+static void draw_pad(float (*px)[4], int w, int h, int kind, int bumpers, int whose) {
 	for (int i = 0; i < w * h; i++) px[i][0] = px[i][1] = px[i][2] = px[i][3] = 0;
 	const float cx = w * .5f, cy = h * .5f;
 	if (kind <= TRIANGLE) {   /* a round face button: dark disc, light rim, the letter in its colour */
 		const float r = (w < h ? w : h) * .5f - .4f, sw = r > 9 ? 1.6f : 1.25f;
-		const Glyph *g = kind == CIRCLE ? &glyph_B : kind == CROSS ? &glyph_A : kind == SQUARE ? &glyph_X : &glyph_Y;
+		const Glyph *g = whose == NINTENDO ? (kind == CIRCLE ? &glyph_A : kind == CROSS ? &glyph_B : kind == SQUARE ? &glyph_Y : &glyph_X)
+		                                   : (kind == CIRCLE ? &glyph_B : kind == CROSS ? &glyph_A : kind == SQUARE ? &glyph_X : &glyph_Y);
 		const int ci = kind == CIRCLE ? 0 : kind == CROSS ? 1 : kind == SQUARE ? 2 : 3;
 		const float gh = r * 1.05f, gx = cx - gh * g->aspect * .5f, gy = cy - gh * .5f;
 		for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
@@ -182,7 +192,7 @@ static void draw_xbox(float (*px)[4], int w, int h, int kind, int bumpers) {
 			const float dc = hypotf(p.x - cx, p.y - cy);
 			over(o, DISC, cov(dc - r));
 			over(o, RIM, cov(fabsf(dc - (r - .7f)) - .6f));
-			over(o, XCOL[ci], cov(glyph_d(g, p, gx, gy, gh) - sw * .5f));
+			over(o, whose == NINTENDO ? WHITE : XCOL[ci], cov(glyph_d(g, p, gx, gy, gh) - sw * .5f));
 		}
 		return;
 	}
@@ -193,15 +203,19 @@ static void draw_xbox(float (*px)[4], int w, int h, int kind, int bumpers) {
 	else if (kind == PILL_L1 || kind == PILL_R1) g2 = &glyph_B;
 	else if (kind == PILL_L2 || kind == PILL_R2) g2 = &glyph_T;
 	else g2 = &glyph_S;
+	if (whose == NINTENDO && kind < STICK_L3) {   /* L and R alone, ZL and ZR */
+		if (g2 == &glyph_B) g2 = NULL; else { g2 = g1; g1 = &glyph_Z; }
+	}
+	if (kind == KIND_N) { g1 = whose == NINTENDO ? &glyph_MINUS : &glyph_VIEW; g2 = NULL; }
 	const float rr = h * .5f - .5f, sw = h > 16 ? 1.5f : 1.2f, gh = h * .52f, gap = gh * .12f;
-	const float tw = gh * (g1->aspect + g2->aspect) + gap, gx = cx - tw * .5f, gy = cy - gh * .5f;
+	const float tw = g2 ? gh * (g1->aspect + g2->aspect) + gap : gh * g1->aspect, gx = cx - tw * .5f, gy = cy - gh * .5f;
 	for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
 		const V2 p = {x + .5f, y + .5f}; float *o = px[y * w + x];
 		const float qx = fabsf(p.x - cx) - (w * .5f - .5f - rr), qy = fabsf(p.y - cy) - (h * .5f - .5f - rr);
 		const float db = (qx > 0 && qy > 0 ? hypotf(qx, qy) : (qx > qy ? qx : qy)) - rr;   /* the rounded box */
 		over(o, DISC, cov(db));
 		over(o, RIM, cov(fabsf(db + .7f) - .6f));
-		float d = glyph_d(g1, p, gx, gy, gh); const float d2 = glyph_d(g2, p, gx + gh * g1->aspect + gap, gy, gh); if (d2 < d) d = d2;
+		float d = glyph_d(g1, p, gx, gy, gh); const float d2 = g2 ? glyph_d(g2, p, gx + gh * g1->aspect + gap, gy, gh) : d; if (d2 < d) d = d2;
 		over(o, WHITE, cov(d - sw * .5f));
 	}
 }
@@ -210,7 +224,7 @@ static void draw_xbox(float (*px)[4], int w, int h, int kind, int bumpers) {
 typedef struct {
 	uint32_t addr; int bx0, by0, bx1, by1;   /* the blocks any picture touches */
 	uint8_t *orig;                            /* their original contents (bx1-bx0) x (by1-by0) blocks, row order */
-	int state;                                /* what is written: -1 nothing yet (the originals), else family * 2 + swap */
+	int state;                                /* what is written: -1 nothing yet (the originals), else wanted_state's */
 	uint32_t written;                         /* the signature blocks' hash after our last write */
 } Found;
 static Found found[2];
@@ -226,9 +240,10 @@ static uint32_t sig_of(const Atlas *a, uint32_t addr) {
 }
 static int wanted_state(void) {
 	char s[16]; const char *m = settings_str("button_icons", "auto", s, sizeof s);
-	int fam = !strcmp(m, "xbox") ? 1 : !strcmp(m, "ps") ? 0 : (window_kbm_active() ? (psn_key_icons_wanted() ? 2 : 0) : window_pad_family() == 1);
+	const int pad = window_pad_family();
+	int fam = !strcmp(m, "xbox") ? XBOX : !strcmp(m, "ps") ? 0 : window_kbm_active() ? (psn_key_icons_wanted() ? KEYS : 0) : pad == 1 ? XBOX : pad == 2 ? NINTENDO : 0;
 	char c[16]; const int swap = !strcmp(settings_str("confirm_button", "circle", c, sizeof c), "cross");
-	return fam * 2 + swap + (fam == 2 ? 8 * psn_key_icons_wanted() : 0);
+	return fam * 2 + swap + (fam == KEYS ? 8 * psn_key_icons_wanted() : 0);   /* (8 and up: keys) */
 }
 /* the atlas's pictures as `state` wants them, written into the game's copy */
 static void apply(int ai, int state) {
@@ -240,15 +255,17 @@ static void apply(int ai, int state) {
 		uint8_t px[16][4]; bc2_decode(f->orig + 16 * (by * nbx + bx), px);
 		for (int i = 0; i < 16; i++) memcpy(img[(by * 4 + i / 4) * W + bx * 4 + i % 4], px[i], 4);
 	}
-	const int fam = state >= 4 ? 2 : state / 2, swap = state & 1;
+	const int fam = state >= 8 ? KEYS : state / 2, swap = state & 1;
 	char sb[16]; const int bump = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
 	uint8_t (*src)[4] = malloc((size_t)W * H * 4); if (src) memcpy(src, img, (size_t)W * H * 4);
 	for (int i = 0; i < a->n; i++) {
 		const Icon *ic = &a->icons[i]; int kind = ic->kind;
 		if (swap && ic->menu && (kind == CIRCLE || kind == CROSS)) kind = kind == CIRCLE ? CROSS : CIRCLE;
 		const int ox = ic->x - f->bx0 * 4, oy = ic->y - f->by0 * 4;
-		if (ic->w <= 64 && ic->h <= 64 && ((fam == 1 && kind < KIND_N) || (fam == 2 && psn_key_icon(pic, ic->w, ic->h, kind, ic->menu)))) {
-			if (fam == 1) draw_xbox(pic, ic->w, ic->h, kind, bump);
+		const int drawn = fam == XBOX || fam == NINTENDO;
+		if (drawn && kind > KIND_N && ic->w >= 24) kind = kind == KIND_N + 1 ? PILL_L : PILL_R;   /* (the pair beside page numbers; the strip's narrow ends keep the game's L and R) */
+		if (ic->w <= 64 && ic->h <= 64 && ((drawn && kind <= KIND_N) || (fam == KEYS && psn_key_icon(pic, ic->w, ic->h, kind, ic->menu)))) {
+			if (drawn) draw_pad(pic, ic->w, ic->h, kind, bump, fam);
 			for (int y = 0; y < ic->h; y++) for (int x = 0; x < ic->w; x++) {
 				uint8_t *o = img[(oy + y) * W + ox + x]; const float *p = pic[y * ic->w + x];
 				for (int k = 0; k < 3; k++) o[k] = (uint8_t)lroundf(p[k]); o[3] = (uint8_t)lroundf(p[3] * 255);
@@ -276,7 +293,7 @@ static void apply(int ai, int state) {
 	{	const char *dir = getenv("RECOMP_PSN_ICON_DUMP");   /* (as below: what this wrote) */
 		if (dir) { char path[600]; snprintf(path, sizeof path, "%s/%s_state%d.bc2", dir, a->name, state);
 			FILE *o = fopen(path, "wb"); if (o) { fwrite(G(f->addr), 1, (size_t)a->w * a->h, o); fclose(o); } } }
-	if (icon_trace()) fprintf(stderr, "    psn icons: %s at %#x: %s pictures%s (frame %llu)\n", a->name, f->addr, fam ? "Xbox" : "PlayStation",
+	if (icon_trace()) fprintf(stderr, "    psn icons: %s at %#x: %s pictures%s (frame %llu)\n", a->name, f->addr, fam == KEYS ? "key" : fam == NINTENDO ? "Nintendo" : fam ? "Xbox" : "PlayStation",
 	                          swap ? ", Circle and Cross traded in the menus" : "", (unsigned long long)display_frames());
 }
 static void psn_icons_upload(uint32_t data, uint32_t format, int w, int h) {

@@ -68,6 +68,7 @@ static int load_face(void)
 }
 
 static const char *label_for(int kind, int menu);
+int nova_menu_root_open(void);   /* nova_menu.c: the main menu is up (no HUD then) */
 int window_pc_layout(void); int window_kbm_active(void); const char *window_pc_key_label(int action);   /* window.c: the PC keys, as rebound */
 
 // 0: the game's pictures; else 1 + a digest of the labels (the confirm setting moves Enter and Esc).
@@ -101,7 +102,10 @@ static const char *label_for(int kind, int menu)
         case CIRCLE: return *window_pc_key_label(5) ? window_pc_key_label(5) : NULL;     /* talk */
         case CROSS: return "Space";
         case SQUARE: return *window_pc_key_label(0) ? window_pc_key_label(0) : NULL;     /* weapon action 1 */
-        case TRIANGLE: return *window_pc_key_label(1) ? window_pc_key_label(1) : NULL;   /* weapon action 2 */
+        case TRIANGLE:
+            if (nova_menu_root_open())
+                return "R";   /* the main menu's own mark for its second page, from the field's pictures: Triangle there */
+            return *window_pc_key_label(1) ? window_pc_key_label(1) : NULL;   /* weapon action 2 */
         case PILL_L: return *window_pc_key_label(6) ? window_pc_key_label(6) : NULL;     /* lock on */
         default: return NULL;
         }

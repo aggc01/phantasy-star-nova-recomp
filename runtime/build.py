@@ -358,7 +358,7 @@ def main(argv):
                 results = list(ex.map(lambda s: through_file(os.path.basename(made_of[s])[:-2], ["-c"] + settings + [s, "-o", made_of[s]]).returncode, sources))
             failed = [os.path.basename(s) for s, code in zip(sources, results) if code]
             if failed: die("build: " + ", ".join(failed) + " did not compile")
-            r = through_file("host", [made_of.get(a, a) for a in link[1:]])
+            r = through_file("host", [made_of.get(a, a) for a in link[1:]] + program_details(directory, CC, os.path.basename(OUT), ENV.get("RECOMP_GAME_NAME") or "", ver))
     else:
         r = subprocess.run(link)
     if r.returncode: return r.returncode
@@ -374,6 +374,48 @@ def main(argv):
     if MT: beside(os.path.join(MT, "SDL3", "lib", "libSDL3.0.dylib"))   # (what -rpath @executable_path finds)
     say(f"built {OUT}")
     return 0
+
+
+def program_details(directory, cc, file, name, version):
+    """The program's icon, name and version, as Windows shows them (the taskbar, the Task Manager, a file's Details): a resource
+    made with the toolchain's own tool, in the link's folder with plain names in it, whatever the paths around it hold. The
+    game does not need it: without one, or without the tool or the picture, the build goes on."""
+    tool = os.path.join(os.path.dirname(cc), "x86_64-w64-mingw32-windres.exe")
+    picture = os.path.join(ROOT, "assets", "brand", "nova.ico")
+    if not (os.path.isfile(tool) and os.path.isfile(picture)): return []
+    name, version = (re.sub(r'[^0-9A-Za-z .+_:-]', '', s) for s in (name, version)); name = name or "Phantasy Star Nova Recomp"
+    numbers = re.match(r"(\d+)\.(\d+)\.(\d+)", version); four = ",".join(numbers.groups() if numbers else ("0", "0", "0")) + ",0"
+    try:
+        shutil.copyfile(picture, os.path.join(directory, "icon.ico"))
+        with open(os.path.join(directory, "details.rc"), "w", encoding="ascii", newline="\n") as f:
+            f.write(f'''1 ICON "icon.ico"
+1 VERSIONINFO
+FILEVERSION {four}
+PRODUCTVERSION {four}
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", "{name}"
+      VALUE "ProductName", "Phantasy Star Nova Recomp"
+      VALUE "ProductVersion", "{version}"
+      VALUE "OriginalFilename", "{file}"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+''')
+        done = subprocess.run([tool, "--no-preprocess", "-O", "coff", "-i", "details.rc", "-o", "details.o"], cwd=directory, capture_output=True, text=True, errors="replace")
+        if done.returncode == 0 and os.path.isfile(os.path.join(directory, "details.o")): return [os.path.join(directory, "details.o")]
+        say("the program goes without an icon: " + (done.stderr or done.stdout).strip()[:300])
+    except (OSError, UnicodeError) as error: say(f"the program goes without an icon: {error}")
+    return []
 
 
 def _rm(p):

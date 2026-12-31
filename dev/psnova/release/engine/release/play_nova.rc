@@ -1,0 +1,20 @@
+/* The icon and the name Windows shows for Phantasy Star Nova.exe. Compiled with the program (TOOLCHAIN.md). */
+1 ICON "../assets/brand/nova.ico"
+1 VERSIONINFO
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", "Phantasy Star Nova"
+      VALUE "ProductName", "Phantasy Star Nova Recomp"
+      VALUE "OriginalFilename", "Phantasy Star Nova.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

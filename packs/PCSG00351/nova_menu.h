@@ -35,6 +35,8 @@ int nova_menu_touch_pass(const SDL_Event *event);
 void nova_menu_pad(uint32_t *buttons);
 // The colour editor is on show: its colour square's cursor reads the left stick, its slider the D-pad (issue 21).
 int nova_menu_stick_picker(void);
+// The main menu is up (key_icons.c: its "1/2" mark).
+int nova_menu_root_open(void);
 // The right stick from a left-button drag on a model view (the character editor, the Makeover Shop).
 void nova_menu_axes(uint8_t axes[4]);
 void nova_menu_cancel(void);

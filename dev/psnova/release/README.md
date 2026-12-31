@@ -69,7 +69,9 @@ Windows or your antivirus may ask about the program you just built, because it w
 
 ## Playing
 
-The first launch is in English at 60 FPS, with graphics settings picked for your PC. It starts with a card that explains how touch input works on a PC. Press **Esc** to skip it. Press **F10** at any time to open the overlay, where you can change the controls, resolution, frame rate and language.
+The first launch is in English at 60 FPS, with graphics settings picked for your PC. It opens in full screen; **Alt+Enter** (or **F11**) switches to a window, which remembers its size and place. Press **F10** at any time to open the overlay, where you can change the controls, resolution, frame rate and language.
+
+To leave, choose **QUIT GAME** on the title screen, or **End Game** in the main menu's System tab. Save first: the game does not save when you leave.
 
 **Keyboard and mouse** (the **PC** layout; change any key in F10 → Controls → PC keys)
 
@@ -89,7 +91,7 @@ The first launch is in English at 60 FPS, with graphics settings picked for your
 
 In menus the mouse points and clicks, the right button goes back, and the wheel scrolls. **Classic** in F10 → Controls is the layout of the earlier betas. Every key is in `docs\psnova\controls.md` in the source, or on the project page.
 
-**Controller**: plug in an Xbox or PlayStation pad at any time. The default **Auto** input mode follows the device you used last, so you can swap between controller and keyboard and mouse without changing a setting. In the **Recommended** layout, hold **LB** for the item palette and **RB** for the weapon wheel. **B / Circle** confirms and **A / Cross** cancels, as in the original Japanese game (F10 → Controls → Confirm button swaps them).
+**Controller**: plug in an Xbox, PlayStation or Nintendo pad at any time. The default **Auto** input mode follows the device you used last, and so do the button pictures, so you can swap between controller and keyboard and mouse without changing a setting. If the controller disconnects, the game pauses. In the **Recommended** layout, hold **LB** for the item palette and **RB** for the weapon wheel. **A / Cross** confirms and **B / Circle** goes back. If you installed the game before this release, yours stays as it was, the other way round, as in the original Japanese game (F10 → Controls → Confirm button swaps them).
 
 **Character names** can be typed on the keyboard, or entered with the controller on the on-screen grid.
 
@@ -112,7 +114,7 @@ Everything that is yours lives in **`NovaData\Player`** inside the release folde
 | Saves | `NovaData\Player\savedata0` |
 | Save backups and deleted saves | `NovaData\Player\save_backups`, `NovaData\Player\deleted_saves` |
 | Settings | `NovaData\Player\settings.ini` |
-| Graphics debug captures (F12) | `NovaData\Player\captures` |
+| Graphics debug captures (F12, when **F10 → Help → Test keys** is on) | `NovaData\Player\captures` |
 | Last two game logs | `NovaData\Player\session.log`, `NovaData\Player\session.prev.log` |
 | What happened at each game start and exit | `NovaData\Player\launch.json`, `launch.prev.json` (no file paths in them) |
 | Setup logs | `NovaData\installs\<build-id>\logs` |

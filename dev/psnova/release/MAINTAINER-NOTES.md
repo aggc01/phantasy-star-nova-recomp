@@ -380,7 +380,7 @@ The release engine matches the development tree for the UI, input, graphics, ove
 
 ### Default settings
 
-On first setup, `NovaData\Player\settings.ini` is created once with `input_mode = auto`, `frame_rate = 60` and `fullscreen = 0` (`setup.py`). Setup never overwrites an existing file. It sets no `render_scale` or `sharpen`: from 0.2.0 Beta the game measures the PC at its first start and picks a graphics preset (`runtime/gfx/presets.h`). Beta 4 and older wrote `render_scale = 4` and `sharpen = 0.507067`. The pack's rendering fixes (sRGB, deferred draws, depth clip) are compiled in through `RUN_ENV` in `pack.toml`.
+On first setup, `NovaData\Player\settings.ini` is created once with `input_mode = auto`, `frame_rate = 60`, `fullscreen = 1` with `window_mode = 1` (borderless) and `confirm_button = cross` (`setup.py`). Setup never overwrites an existing file, so whoever installed 0.3.8 or older keeps `fullscreen = 0` and, with no `confirm_button` in the file, B or Circle. It sets no `render_scale` or `sharpen`: from 0.2.0 Beta the game measures the PC at its first start and picks a graphics preset (`runtime/gfx/presets.h`). Beta 4 and older wrote `render_scale = 4` and `sharpen = 0.507067`. The pack's rendering fixes (sRGB, deferred draws, depth clip) are compiled in through `RUN_ENV` in `pack.toml`.
 
 ## How setup works
 
@@ -465,11 +465,13 @@ An update that changes the engine used to analyse, translate and compile the who
 2. Compile the two launchers from `engine\` with the bundled Clang:
 
    ```powershell
-   & toolchain/llvm-mingw/bin/x86_64-w64-mingw32-clang.exe -O2 -Wall -Wextra -Werror -mwindows -municode -static release/play_nova.c -o "release/Play Nova.exe"
-   & toolchain/llvm-mingw/bin/x86_64-w64-mingw32-clang.exe -O2 -Wall -Wextra -Werror -mwindows -municode -static release/setup_launcher.c -o "../Setup Phantasy Star Nova.exe"
+   & toolchain/llvm-mingw/bin/x86_64-w64-mingw32-windres.exe release/play_nova.rc -O coff -o play_nova.o
+   & toolchain/llvm-mingw/bin/x86_64-w64-mingw32-windres.exe release/setup_launcher.rc -O coff -o setup_launcher.o
+   & toolchain/llvm-mingw/bin/x86_64-w64-mingw32-clang.exe -O2 -Wall -Wextra -Werror -mwindows -municode -static release/play_nova.c play_nova.o -o "release/Play Nova.exe"
+   & toolchain/llvm-mingw/bin/x86_64-w64-mingw32-clang.exe -O2 -Wall -Wextra -Werror -mwindows -municode -static release/setup_launcher.c setup_launcher.o -o "../Setup Phantasy Star Nova.exe"
    ```
 
-   Both commands compile without warnings, and the output is the same size as the shipped files. The bytes differ because the PE header carries a build timestamp, so the shipped binaries are the ones that were tested. `play_nova.c` and `setup_launcher.c` changed for the support reports and updates (launch records, the export offer, the background check, the windowless export): recompile both after editing them.
+   The two `.rc` files give the launchers the game's icon (`assets\brand\nova.ico`) and their name in Windows; delete the two `.o` files afterwards. The commands compile without warnings, and the output is the same size as the shipped files. The bytes differ because the PE header carries a build timestamp, so the shipped binaries are the ones that were tested. `play_nova.c` and `setup_launcher.c` changed for the support reports and updates (launch records, the export offer, the background check, the windowless export): recompile both after editing them.
 3. Run `powershell -ExecutionPolicy Bypass -File engine\release\prune_release.ps1`. It removes Python's docs, test suite, pip and build files, the Arm and i686 compiler targets, and the compiler's debugger and linter. This takes the folder from about 1.2 GB to about 760 MB. Run the clean-folder test **after** pruning.
 4. Never run `engine\python\python.exe` in the release folder without `-B`: it writes `.pyc` files. The prune script removes them.
 5. Check the fonts folder (see above), then zip.

@@ -18,6 +18,7 @@
 #include "nova_menu.h"
 #include "nova_actions.h"
 #include "nova_world.h"
+#include "title.h"
 #include <SDL3/SDL.h>
 
 int window_pc_layout(void); int window_kbm_active(void); int psn_field_active(void); int psn_camera_stick(void);
@@ -27,6 +28,7 @@ enum { PCA_MENU = 11, PCA_ITEMS, PCA_EQUIP, PCA_STORY, PCA_STATUS };   /* (windo
 extern int (*window_game_menu_event)(const SDL_Event *e, int x, int y);
 extern int (*window_game_touch_pass)(const SDL_Event *e);
 extern void (*window_game_pad)(uint32_t *b, uint8_t s[4]);
+extern void (*window_game_pad_last)(uint32_t *b, uint8_t s[4]);   /* ... after the PC layout's own presses are in */
 extern int (*window_game_world_active)(void);
 extern int (*window_game_stick_menu)(void);
 
@@ -57,13 +59,18 @@ static int mouse_looks(void) {
 	return looks = looks || now - since >= 1500;
 }
 static void menu_pad(uint32_t *b, uint8_t s[4]) { nova_menu_pad(b); nova_menu_axes(s); }
+static int menu_event(const SDL_Event *e, int x, int y) { return psn_title_event(e) || nova_menu_event(e, x, y); }
 static void join(void) {
-	window_game_menu_event = nova_menu_event; window_game_touch_pass = nova_menu_touch_pass;
+	window_game_menu_event = menu_event; window_game_touch_pass = nova_menu_touch_pass; window_game_pad_last = psn_title_pad; psn_title_join();
 	window_game_pad = menu_pad; window_game_world_active = mouse_looks;
 	window_game_stick_menu = nova_menu_stick_picker;   /* (the colour editor: the Move keys are its cursor, issue 21) */
 }
-/* the cursor's rule from the start, not from the first menu: the logos and the title held the mouse (issue 32) */
-__attribute__((constructor)) static void join_early(void) { window_game_world_active = mouse_looks; }
+/* from the start, not from the first menu: the cursor's rule (the logos and the title held the mouse, issue 32), and what
+ * passes the opening movie, which comes before the first hook (title.c) */
+static int title_event(const SDL_Event *e, int x, int y) { (void)x; (void)y; return psn_title_event(e); }
+__attribute__((constructor)) static void join_early(void) {
+	window_game_world_active = mouse_looks; window_game_menu_event = title_event; window_game_pad_last = psn_title_pad; psn_title_join();
+}
 #define PH(name, call) int recomp_phook_##name(Cpu *c) { join(); call; return 0; }
 PH(pc_tutorial_ready, nova_tutorial_ready(c))
 PH(pc_tutorial_close, nova_tutorial_action(c, 1u))
@@ -83,7 +90,7 @@ PH(pc_menu_confirm, nova_menu_confirm(c))
 PH(pc_command_help, nova_command_help(c))
 PH(pc_dialogue_tick, nova_dialogue_tick(c))
 PH(pc_dialogue_advance, nova_dialogue_advance(c))
-PH(pc_title_tick, nova_title_tick(c))
+PH(pc_title_tick, (psn_title_tick(c), nova_title_tick(c)))
 PH(pc_menu_route, nova_menu_route(c))
 /* the three that skip a step: a list the mouse has just focused declines the input (on to 0x815e6da6); the menu's row
  * seek (on to 0x81938948) and its tab change (on to 0x81938a90) when the mouse picked the row or tab itself */

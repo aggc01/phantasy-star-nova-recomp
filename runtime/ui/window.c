@@ -42,6 +42,8 @@
 #include "settings.h"
 #include "overlay.h"
 #include "game_wheel.h"
+#include "game_title.h"   /* a game's title screen on a PC: its hooks set these */
+int (*window_title_get)(WindowTitleRow *, int); int (*window_title_live)(void);
 #include "platform.h"
 
 enum { SELECT = 0x1, START = 0x8, UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80, LTRIG = 0x100, RTRIG = 0x200,
@@ -325,6 +327,7 @@ int (*window_game_target_locked)(void); int (*window_game_weapons)(unsigned); in
  * (window_game_world_active); the adapters' presses join the pad (window_game_pad). NULL: a game without them. */
 union SDL_Event; int (*window_game_menu_event)(const SDL_Event *, int, int); int (*window_game_touch_pass)(const SDL_Event *);
 void (*window_game_pad)(uint32_t *, uint8_t *); int (*window_game_world_active)(void);
+void (*window_game_pad_last)(uint32_t *, uint8_t *);   /* the pad as the game is about to read it, every press in (Phantasy Star Nova: packs/PCSG00351/title.c) */
 int (*window_game_together)(void);            /* a game's own word that you are in a party with other players now (overlay.cpp: nothing pauses it then) */
 /* a game's menu that reads the left stick (Phantasy Star Nova's colour editor: its cursor on the stick, a slider on the
  * D-pad): there the PC layout leaves the Move keys to the stick, and the arrows stay the D-pad. NULL: none. */
@@ -760,8 +763,9 @@ int window_slot_label(int slot, float *x, float *y, const char **name) {
 	if (window_slot_pos && layer_on && !kbm_on && slot >= 0 && slot < KB_SLOTS && window_pad_recommended()) {   /* the controller's layer: its buttons */
 		static const char *const xb[10] = {"Y", "B", "A", "X", "LS", "<", "^", ">", "v", "RS"};
 		static const char *const ps[10] = {"\xe2\x96\xb3", "\xe2\x97\x8b", "\xe2\x9c\x95", "\xe2\x96\xa1", "L3", "<", "^", ">", "v", "R3"};   /* (triangle, circle, cross, square) */
+		static const char *const nin[10] = {"X", "A", "B", "Y", "LS", "<", "^", ">", "v", "RS"};
 		if (!window_slot_pos(slot, &tx, &ty)) return 0;
-		slot_to_point(tx, ty, x, y); *name = (window_pad_family() == 1 ? xb : ps)[slot];
+		const int fam = window_pad_family(); slot_to_point(tx, ty, x, y); *name = (fam == 1 ? xb : fam == 2 ? nin : ps)[slot];
 		return 1;
 	}
 	if (!window_slot_pos || !kbm_on || slot < 0 || slot >= KB_SLOTS) return 0;
@@ -902,7 +906,9 @@ static void finger_script(void) {
  * notch of the mouse wheel for the item cursor (item_cursor_wheel), as a captured mouse gives it. */
 /* RECOMP_PAD_SCRIPT="frame:down|up:button;..." (SDL's gamepad button names: a, b, x, y, back, start, leftstick, rightstick,
  * leftshoulder, rightshoulder, dpup, dpdown, dpleft, dpright): a virtual controller, attached at the first entry, presses
- * those buttons at those frames -- a controller's test in a scripted run, through the same events a real one sends */
+ * those buttons at those frames -- a controller's test in a scripted run, through the same events a real one sends.
+ * "frame:unplug:it" takes the controller away; the next entry after it plugs in another; "0:plug:it" first: it is there before the window opens
+ * ("0:plug:switch" and "0:plug:ps5": as one of those makers') */
 static uint64_t script_frame(void) {   /* the scripts' clock: the game's frames, and 60 a second on from there while the menu holds the game still (a test inside F10) */
 	extern uint64_t display_frames(void);
 	static uint64_t t0; const uint64_t f = display_frames();
@@ -912,13 +918,14 @@ static uint64_t script_frame(void) {   /* the scripts' clock: the game's frames,
 }
 static void pad_script(void) {
 	static const char *p = (const char *)1; if (p == (const char *)1) p = getenv("RECOMP_PAD_SCRIPT");
-	static SDL_Joystick *vj;
+	static SDL_Joystick *vj; static uint64_t plug_at;
 	extern uint64_t display_frames(void);
-	if (!p || !*p) return;
+	if (!p || !*p || script_frame() < plug_at) return;
 	if (!vj) {
 		SDL_VirtualJoystickDesc d; SDL_INIT_INTERFACE(&d);
 		d.type = SDL_JOYSTICK_TYPE_GAMEPAD; d.naxes = SDL_GAMEPAD_AXIS_COUNT; d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
 		d.button_mask = (Uint32)((1ull << SDL_GAMEPAD_BUTTON_COUNT) - 1); d.axis_mask = (Uint32)((1u << SDL_GAMEPAD_AXIS_COUNT) - 1); d.name = "Scripted controller";
+		if (!strncmp(p, "0:plug:switch", 13)) { d.vendor_id = 0x057e; d.product_id = 0x2009; } else if (!strncmp(p, "0:plug:ps5", 10)) { d.vendor_id = 0x054c; d.product_id = 0x0ce6; }
 		const SDL_JoystickID id = SDL_AttachVirtualJoystick(&d);
 		vj = id ? SDL_OpenJoystick(id) : 0;
 		fprintf(stderr, "    pad script: virtual controller %s\n", vj ? "attached" : SDL_GetError());
@@ -928,11 +935,17 @@ static void pad_script(void) {
 		unsigned long long f; char kind[8], name[32];
 		if (sscanf(p, "%llu:%7[a-z]:%31[^;]", &f, kind, name) < 3) { p = ""; break; }
 		if (script_frame() < f) break;
+		if (!strcmp(kind, "plug")) { p = strchr(p, ';'); p = p ? p + 1 : ""; continue; }
 		if (!strcmp(kind, "axis")) {   /* "frame:axis:rightx=-32768": a stick held there (0 centres it) */
 			char an[24]; int v = 0; const SDL_GamepadAxis ga = sscanf(name, "%23[a-z]=%d", an, &v) == 2 ? SDL_GetGamepadAxisFromString(an) : SDL_GAMEPAD_AXIS_INVALID;
 			if (ga != SDL_GAMEPAD_AXIS_INVALID) SDL_SetJoystickVirtualAxis(vj, (int)ga, (Sint16)v);
 			fprintf(stderr, "    pad script: frame %llu: axis %s\n", (unsigned long long)display_frames(), name);
 			p = strchr(p, ';'); p = p ? p + 1 : ""; continue;
+		}
+		if (!strcmp(kind, "unplug")) {
+			const SDL_JoystickID id = SDL_GetJoystickID(vj); SDL_CloseJoystick(vj); SDL_DetachVirtualJoystick(id); vj = 0;
+			fprintf(stderr, "    pad script: frame %llu: unplugged\n", (unsigned long long)display_frames());
+			p = strchr(p, ';'); p = p ? p + 1 : ""; plug_at = 0; if (sscanf(p, "%llu", &f) == 1) plug_at = f; return;
 		}
 		const SDL_GamepadButton gb = SDL_GetGamepadButtonFromString(name);
 		if (gb != SDL_GAMEPAD_BUTTON_INVALID) SDL_SetJoystickVirtualButton(vj, (int)gb, !strcmp(kind, "down"));
@@ -961,8 +974,9 @@ static void key_script(void) {
 			p = strchr(p, ';'); if (p) p++; continue;
 		}
 		if (!strcmp(kind, "wheel")) { if (window_pc_layout() && kbm_on) pc_wheel(1); else item_cursor_wheel(); fprintf(stderr, "    key script: frame %llu: wheel\n", (unsigned long long)display_frames()); p = strchr(p, ';'); if (p) p++; continue; }
-		SDL_Event ev; SDL_zero(ev);
-		ev.type = !strcmp(kind, "up") ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN; ev.key.key = SDL_GetKeyFromName(name); ev.key.scancode = SDL_GetScancodeFromName(name); /* (nova_menu.c reads it) */ ev.key.down = ev.type == SDL_EVENT_KEY_DOWN;
+		const char *key = name; SDL_Event ev; SDL_zero(ev); ev.key.windowID = SDL_GetWindowID(win);   /* (the overlay leaves out a key that belongs to no window) */
+		if (!strncmp(key, "Alt+", 4)) { key += 4; ev.key.mod = SDL_KMOD_LALT; }
+		ev.type = !strcmp(kind, "up") ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN; ev.key.key = SDL_GetKeyFromName(key); ev.key.scancode = SDL_GetScancodeFromName(key); /* (nova_menu.c reads it) */ ev.key.down = ev.type == SDL_EVENT_KEY_DOWN;
 		SDL_PushEvent(&ev);
 		fprintf(stderr, "    key script: frame %llu: %s %s\n", (unsigned long long)display_frames(), kind, name);
 		p = strchr(p, ';'); if (p) p++;
@@ -1377,6 +1391,7 @@ void window_input(uint32_t *b, uint8_t s[4]) {
 		if (t < pc_circle_until) { *b |= CIRCLE; s[0] = s[1] = 128; }   /* (talk / use: Circle alone, not a dodge with a direction) */
 		if (window_game_target_locked && window_game_target_locked()) { s[2] = s[3] = 128; if (t < pc_pulse_until && pc_stick_pulse) s[2] = pc_stick_pulse > 0 ? 255 : 0; }   /* (locked: the mouse turns nothing; the wheel's step) */
 	}
+	if (window_game_pad_last) window_game_pad_last(b, s);
 }
 /* a PS TV's pad (display.c: the "2" reads of port 1): the handheld's L and R are its L1 and R1, as a PS TV gives them to a
  * game that never asks; the other shoulder pair is its L2 and R2, and the stick clicks are there */
@@ -1438,7 +1453,7 @@ static void pad_second(SDL_Gamepad *pad, int k, int dn) {
 /* display.c's layout card is offered only with a controller there: SDL's own list too, before the loop has seen its event */
 static int pad_connected;   /* (the window loop's gamepad, for other threads) */
 /* the gamepad's family, for a game's own button pictures (Phantasy Star Nova: packs/PCSG00351/buttons.c): -1 no controller,
- * 0 a PlayStation pad or another, 1 an Xbox pad, 2 a Nintendo one */
+ * 0 a PlayStation pad, 1 an Xbox pad or one SDL has no maker for (most of those carry Xbox letters), 2 a Nintendo one */
 static int pad_family = -1;
 int window_pad_family(void) { return __atomic_load_n(&pad_family, __ATOMIC_RELAXED); }
 int window_gamepad_connected(void) { return __atomic_load_n(&pad_connected, __ATOMIC_RELAXED) || (active && SDL_HasGamepad()); }
@@ -1469,8 +1484,8 @@ static SDL_Gamepad *pad_open(SDL_JoystickID preferred) {
 	overlay_set_gamepad(pad);
 	__atomic_store_n(&pad_connected, pad != NULL, __ATOMIC_RELAXED);
 	{	const SDL_GamepadType t = pad ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_UNKNOWN;
-		const int fam = !pad ? -1 : t == SDL_GAMEPAD_TYPE_XBOX360 || t == SDL_GAMEPAD_TYPE_XBOXONE ? 1
-		              : t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO || t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR ? 2 : 0;
+		const int fam = !pad ? -1 : t == SDL_GAMEPAD_TYPE_PS3 || t == SDL_GAMEPAD_TYPE_PS4 || t == SDL_GAMEPAD_TYPE_PS5 ? 0
+		              : t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO || t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR || t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT || t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT ? 2 : 1;
 		__atomic_store_n(&pad_family, fam, __ATOMIC_RELAXED); }
 	if (!pad) return NULL;
 
@@ -1492,6 +1507,54 @@ static SDL_JoystickID pad_event_id(const SDL_Event *e) {
 		return e->gtouchpad.which;
 	default: return 0;
 	}
+}
+
+/* the keys for looking into a fault (F12 a frame capture, F5 a mark in the log, F6 and F9 a verify build's, F7 another game's lamp):
+ * off unless you turn them on (F10 > Help > Test keys, settings "test_keys"), so F12 stays the screenshot key it is elsewhere */
+int window_test_keys(void) { static int env = -1; if (env < 0) env = getenv("RECOMP_TEST_KEYS") != 0; return env || settings_int("test_keys", 0); }
+static int quit_asked;
+void window_quit_ask(void) { __atomic_store_n(&quit_asked, 1 + QUIT_GAME, __ATOMIC_RELAXED); }
+void window_quit_ask_end(void) { __atomic_store_n(&quit_asked, 1 + QUIT_END, __ATOMIC_RELAXED); }   /* (a game's own End Game: the title screen too) */
+
+/* ---- the window's place and size (settings "window_w", "window_h", "window_x", "window_y", "window_max"): as you left it. Kept
+ * a second after the last change and at the end, never from full screen. A test's fixed size (RECOMP_WINDOW_SIZE, RECOMP_SCALE)
+ * neither reads nor writes them. */
+static uint64_t geometry_us;   /* when it last changed, 0: saved */
+static int geometry_on(void) { return !getenv("RECOMP_WINDOW_SIZE") && !getenv("RECOMP_SCALE"); }
+static void geometry_save(void) {
+	if (!geometry_us) return;
+	geometry_us = 0;
+	const SDL_WindowFlags f = win ? SDL_GetWindowFlags(win) : 0;
+	if (!win || !geometry_on() || (f & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN))) return;
+	const int max = (f & SDL_WINDOW_MAXIMIZED) != 0;
+	if (settings_int("window_max", 0) != max) settings_set_int("window_max", max);
+	int w, h, x, y;
+	if (!max && SDL_GetWindowSize(win, &w, &h) && SDL_GetWindowPosition(win, &x, &y) && w >= 320 && h >= 180) {
+		settings_set_int("window_w", w); settings_set_int("window_h", h); settings_set_int("window_x", x); settings_set_int("window_y", y);
+	}
+	settings_save();
+}
+static void geometry_event(const SDL_Event *e) {
+	if (e->type == SDL_EVENT_WINDOW_RESIZED || e->type == SDL_EVENT_WINDOW_MOVED || e->type == SDL_EVENT_WINDOW_MAXIMIZED || e->type == SDL_EVENT_WINDOW_RESTORED) geometry_us = now_us();
+}
+static int geometry_size(int *w, int *h) {   /* the size to open with; 1: it is the one you left */
+	if (!geometry_on()) return 0;
+	SDL_Rect b; const SDL_DisplayID d = SDL_GetPrimaryDisplay(); const int have = d && SDL_GetDisplayUsableBounds(d, &b);
+	const int sw = settings_int("window_w", 0), sh = settings_int("window_h", 0);
+	if (sw >= 320 && sh >= 180) { *w = sw; *h = sh; return 1; }
+	if (have && settings_int("fullscreen", 0) && b.w * 3 / 4 > *w) {   /* (opens in full screen, never seen as a window: three quarters of the screen when it leaves it) */
+		*w = b.w * 3 / 4; *h = *w * 544 / 960; if (*h > b.h * 3 / 4) { *h = b.h * 3 / 4; *w = *h * 960 / 544; }
+	}
+	return 0;
+}
+static void geometry_place(void) {   /* where you left it, when its title bar is still on a screen there (a monitor may be gone since) */
+	if (!settings_has("window_x") || !settings_has("window_y")) return;
+	int n = 0, on = 0, c = 0, w = 0, h = 0; const int x = settings_int("window_x", 0), y = settings_int("window_y", 0);
+	SDL_GetWindowSize(win, &w, &h);
+	SDL_DisplayID *ids = SDL_GetDisplays(&n);
+	for (int i = 0; ids && i < n; i++) { SDL_Rect b; if (SDL_GetDisplayUsableBounds(ids[i], &b) && x + w > b.x + 80 && x < b.x + b.w - 80 && y >= b.y && y < b.y + b.h - 40) { on = 1; c = i; } }
+	SDL_free(ids);
+	if (on && (!settings_has("display_index") || settings_int("display_index", 0) == c)) SDL_SetWindowPosition(win, x, y);
 }
 
 typedef struct { void *(*fn)(void *); void *arg; } Game;
@@ -1537,6 +1600,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 	if (scale < 1) scale = 1;
 	int ww0 = 960 * scale, wh0 = 544 * scale;
 	{ const char *e = getenv("RECOMP_WINDOW_SIZE"); int a, b; if (e && sscanf(e, "%dx%d", &a, &b) == 2 && a >= 320 && b >= 180) { ww0 = a; wh0 = b; } }   /* RECOMP_WINDOW_SIZE=<w>x<h> (points): a test window of another shape, e.g. 1280x540 for 21:9 */
+	const int kept_size = geometry_size(&ww0, &wh0);
 	{ const char *name = getenv("RECOMP_GAME_NAME"); win = SDL_CreateWindow(name && *name ? name : "Phantasy Star Nova Recomp", ww0, wh0, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY); }
 	{	/* the app icon (assets/brand): the install's, as vitarecomp run names it (an AppImage's moves on every start), else
 		 * the one the build saw */
@@ -1580,6 +1644,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 	{ char b[16]; settings_str("aspect", "fit", b, sizeof b);
 	  aspect_mode = !strcmp(b, "stretch") ? ASPECT_STRETCH : !strcmp(b, "fill") ? ASPECT_FILL : ASPECT_FIT; }   /* window_set_aspect also saves: read it in directly instead, nothing changed yet */
 	if (settings_has("display_index") && settings_int("display_index", 0) < window_display_count()) move_to_display(settings_int("display_index", 0));
+	if (kept_size) { geometry_place(); if (settings_int("window_max", 0) && !settings_int("fullscreen", 0)) SDL_MaximizeWindow(win); }
 	if (settings_int("fullscreen", 0) && settings_int(MODE_TRIAL, 0)) {   /* (the last switch, or the last start in that mode, never showed a picture) */
 		const int m = settings_int(MODE_TRIAL, 0);
 		fprintf(stderr, "    window: %s did not finish last time: in a window\n", mode_name(m));
@@ -1592,7 +1657,12 @@ void window_run(void *(*fn)(void *), void *arg) {
 		char b[160]; snprintf(b, sizeof b, "%s didn't finish opening last time, so the game is in a window.\nF10 > Display changes it.", mode_name(mode_fell_back));
 		overlay_toast_titled("Back in a window", b, 12.0);
 	}
+	{ const char *ps = getenv("RECOMP_PAD_SCRIPT"); if (ps && !strncmp(ps, "0:plug", 6)) pad_script(); }
 	SDL_Gamepad *pad = pad_open(0);
+	/* no controller: a PC's keyboard and mouse, so the game shows their keys from its first screen, not a PlayStation's buttons.
+	 * A controller that is there leads until you use the others */
+	int from_start = 0;
+	if (!pad) { kbm_auto = from_start = 1; snprintf(kbm_why, sizeof kbm_why, "no controller"); }
 	int pad_back = 0, pad_start = 0, pad_combo_latch = 0;
 	uint64_t last_overlay_t = 0;
 	if (self_paced) frame_ready = SDL_CreateSemaphore(0);
@@ -1610,10 +1680,11 @@ void window_run(void *(*fn)(void *), void *arg) {
 			 * out from under it raced into a SIGSEGV at a null host function pointer. The OS
 			 * reclaims everything on process exit; skip the unsafe graceful-shutdown step. */
 			/* (a close request asks first: the quit card, overlay.cpp; a second one while it's up quits) */
-			if (e.type == SDL_EVENT_QUIT && !overlay_quit_confirm()) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); mode_trial_end(); host_summary("window closed"); gfx_gpu_quit(); _exit(0); }   /* the import histogram and the stubbed-import list land in the log */
+			if (e.type == SDL_EVENT_QUIT && !overlay_quit_confirm()) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); mode_trial_end(); geometry_save(); host_summary("window closed"); gfx_gpu_quit(); _exit(0); }   /* the import histogram and the stubbed-import list land in the log */
 			if (e.type == SDL_EVENT_QUIT) { buttons = 0; touch_down = 0; gamepad_touch_release(); continue; }
 			/* fullscreen however it was entered or left -- the window's own button (macOS's green one), the OS's
 			 * shortcut, the menu -- is the setting: the next game starts the same way */
+			geometry_event(&e);
 			if (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) overscan_apply();
 			if ((e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) && settings_int("fullscreen", 0) != (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN)) {
 				settings_set_int("fullscreen", e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN); settings_save();
@@ -1630,6 +1701,12 @@ void window_run(void *(*fn)(void *), void *arg) {
 				buttons = 0;
 				pad_back = pad_start = pad_combo_latch = 0;
 				pad = pad_open(0);
+				if (!pad) {   /* none left: the keys lead; the game waits if you were playing with it */
+					char m[8]; const int led = !kbm_on && strcmp(settings_str("input_mode", "auto", m, sizeof m), "kbm");
+					kbm_auto = 1; snprintf(kbm_why, sizeof kbm_why, "the controller is gone");
+					fprintf(stderr, "gamepad: disconnected%s\n", led ? ", it was in use" : "");
+					if (led) overlay_pad_lost(1);
+				}
 			}
 			SDL_JoystickID source = pad_event_id(&e);
 			if (source && (!pad || SDL_GetGamepadID(pad) != source)) continue;
@@ -1642,7 +1719,14 @@ void window_run(void *(*fn)(void *), void *arg) {
 			/* the overlay itself: always live, open or not, so it can always be reached and always
 			 * closed. Opening (or re-opening by the same gamepad combo) clears whatever buttons/touch
 			 * were down so the game never sees them as still held on resume. */
+			/* Alt+Enter, as everywhere on a PC, and F11: full screen (the kind chosen in F10 > Display) and back */
+			if (e.type == SDL_EVENT_KEY_DOWN && (e.key.key == SDLK_F11 || ((e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) && (e.key.mod & SDL_KMOD_ALT)))) {
+				if (!e.key.repeat) window_set_fullscreen(!window_get_fullscreen());
+				continue;
+			}
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F10) { overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } continue; }   /* (neither the menu's nor the game's: a key being rebound took it) */
+			/* the controller went away and the game waits: any key, click or button goes on, and is not the game's */
+			if (overlay_pad_is_lost() && ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)) { overlay_pad_lost(0); continue; }
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE && wheel_busy() && !overlay_is_open()) { window_wheel_close(0); continue; }   /* (the weapon wheel: closed, no change) */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE) { if (overlay_is_open()) { overlay_close(); continue; } overlay_bar_dismiss(); }   /* (closed: Escape hides the menu bar and its menus) */
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) { overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } }
@@ -1703,23 +1787,23 @@ void window_run(void *(*fn)(void *), void *arg) {
 					continue;
 				}
 			}
-			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F12) { extern void gfxcap_request(void); gfxcap_request(); fprintf(stderr, "capture requested (F12)\n"); }
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F12 && window_test_keys()) { extern void gfxcap_request(void); gfxcap_request(); fprintf(stderr, "capture requested (F12)\n"); }
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F1) metrics_osd_cycle();
-			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F5) {   /* a marker in the log: "that just happened" for a bug report (a doubled voice line, a glitch) */
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F5 && window_test_keys()) {   /* a marker in the log: "that just happened" for a bug report (a doubled voice line, a glitch) */
 				static int n; n++; extern uint64_t display_frames(void);
 				fprintf(stderr, "user mark %d at frame %llu\n", n, (unsigned long long)display_frames());
 				{ extern void gfx_gpu_history_save(int mark); gfx_gpu_history_save(n); }   /* and the frames before it (gfx_gpu.c: F5's frame history) */
 				char b[48]; snprintf(b, sizeof b, "Mark %d at frame %llu", n, (unsigned long long)display_frames()); overlay_toast_titled("Marked in the log", b, 2.0);
 			}
-			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F6) {   /* a VERIFY build's 60/30 A/B capture (verify.c sets window_f6) */
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F6 && window_test_keys()) {   /* a VERIFY build's 60/30 A/B capture (verify.c sets window_f6) */
 				if (window_f6) window_f6(); else fprintf(stderr, "F6: the A/B capture needs the verify build (vitarecomp build <title> verify)\n");
 			}
-			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F9) {   /* a VERIFY build's hand-held count window (verify.c sets window_f9) */
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F9 && window_test_keys()) {   /* a VERIFY build's hand-held count window (verify.c sets window_f9) */
 				if (window_f9) window_f9(); else fprintf(stderr, "F9: count windows need the verify build (vitarecomp build <title> verify)\n");
 			}
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F8) raw_look_toggle();   /* the experimental raw mouse look (hooks.c) */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F4) { extern void gfx_gpu_fsr_toggle(void); gfx_gpu_fsr_toggle(); }   /* FSR 3.1 anti-aliasing off and on, live (RECOMP_FSR: gfx_gpu.c) */
-			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F7) { extern void camera_light_toggle(void); camera_light_toggle(); }   /* the rear camera's lamp (camera.c: Uncharted's hold-it-to-the-light puzzles) */
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F7 && window_test_keys()) { extern void camera_light_toggle(void); camera_light_toggle(); }   /* the rear camera's lamp (camera.c: Uncharted's hold-it-to-the-light puzzles) */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F2) { extern void gfx_gpu_render_scale_cycle(void); gfx_gpu_render_scale_cycle(); }   /* the GPU backend's internal resolution, 1x -> 2x -> ... -> 6x, from the next frame */
 			if ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_KEY_UP) {   /* a game's weapon wheel: its key held, the arrows step it */
 				const int i = kb_find(e.key.key), dn = e.type == SDL_EVENT_KEY_DOWN;
@@ -1891,9 +1975,10 @@ void window_run(void *(*fn)(void *), void *arg) {
 			int on = !strcmp(mode, "kbm") ? 1 : !strcmp(mode, "pad") ? 0 : kbm_auto;
 			const int pstv = display_pstv_active();   /* the PS TV layout is a controller's only: no keyboard-and-mouse scheme, no capture */
 			if (on && pstv) { kbm_used(); on = 0; }
-			static int said;
+			static int said, hint_at_capture;
 			if (on != kbm_on) { extern uint64_t display_frames(void); fprintf(stderr, "    input: %s (%s%s, frame %llu)\n", on ? "keyboard and mouse" : "the controller", strcmp(mode, "auto") ? "Play with: " : "", strcmp(mode, "auto") ? mode : kbm_why[0] ? kbm_why : "start", (unsigned long long)display_frames()); }
-			if (on && !kbm_on && !said) { said = 1; overlay_toast_titled("Keyboard & mouse", "The mouse looks and aims -- hold [Alt] for the cursor\nControls: [F10]", 6.0); }
+			if (on && !kbm_on && !said && from_start) { from_start = 0; hint_at_capture = !settings_has("look_hint_shown"); }   /* (nothing to aim yet: said once, the first time the mouse is the camera, below) */
+			else if (on && !kbm_on && !said) { said = 1; overlay_toast_titled("Keyboard & mouse", "The mouse looks and aims -- hold [Alt] for the cursor\nControls: [F10]", 6.0); }
 			kbm_on = on;
 			/* Sample all four axes when the controller owns the
 			 * sticks. A held axis may not produce a new SDL event on a switch. */
@@ -1944,6 +2029,10 @@ void window_run(void *(*fn)(void *), void *arg) {
 				rel_since_us = now_us();   /* SDL may warp the pointer on capture or release. */
 				if (!want) { if (gesture_drag) { gesture_drag = 0; touch_down = 0; } if (twist_drag) { twist_drag = 0; twist_down = twist_pad; } if (kbm_lmb) buttons &= ~RTRIG; if (kbm_rmb) buttons &= ~LTRIG; kbm_lmb = kbm_rmb = 0; for (int i = 0; i < 16; i++) if (pc_held[i].k > PC_MOUSE && pc_held[i].k <= PC_MOUSE + 5 && pc_held[i].weapon != -2) pc_release(pc_held[i].k); /* (their release won't come here: an attack stayed held) */ __atomic_store_n(&mouse_dx_q8, 0, __ATOMIC_RELAXED); __atomic_store_n(&mouse_dy_q8, 0, __ATOMIC_RELAXED); }
 				rel_on = want;
+				if (want && hint_at_capture && !said) {
+					said = 1; hint_at_capture = 0; settings_set_int("look_hint_shown", 1); settings_save();
+					overlay_toast_titled("Keyboard & mouse", "The mouse looks and aims -- hold [Alt] for the cursor\nControls: [F10]", 6.0);
+				}
 			}
 			tilt_section_update();
 			if (dt > 0) {   /* the motion sensor's source, and the virtual pad's tilt */
@@ -2116,7 +2205,9 @@ void window_run(void *(*fn)(void *), void *arg) {
 			}
 			was_open = open;
 		}
-		if (overlay_wants_quit()) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); mode_trial_end(); host_summary("window closed"); gfx_gpu_quit(); _exit(0); }
+		{ const int q = __atomic_exchange_n(&quit_asked, 0, __ATOMIC_RELAXED); if (q && overlay_quit_card(q - 1)) { buttons = 0; touch_down = 0; gamepad_touch_release(); } }
+		if (geometry_us && now_us() - geometry_us > 1000000) geometry_save();
+		if (overlay_wants_quit()) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); mode_trial_end(); geometry_save(); host_summary("window closed"); gfx_gpu_quit(); _exit(0); }
 		if (overlay_wants_capture()) { extern void gfxcap_request(void); gfxcap_request(); fprintf(stderr, "capture requested (overlay)\n"); }
 
 

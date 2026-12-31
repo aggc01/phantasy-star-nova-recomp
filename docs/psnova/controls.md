@@ -3,6 +3,24 @@
 Phantasy Star Nova was made for the PS Vita, with buttons, two sticks and a touch screen. On PC you never need to imitate
 a touch: everything the game does by touch has a key and a button. Choose your layouts in **F10 > Controls**.
 
+With no controller connected the game starts with the keyboard and mouse. A connected controller leads until you use the
+keyboard or the mouse, and the button pictures follow whichever you used last. If the controller goes away while you
+play, the game pauses until you press a button on it again, or a key to go on with the keyboard. In co-op it runs on.
+
+## The title screen
+
+Enter, Space, Esc, a click or the controller's confirm button passes the opening movie, and all but Esc pass PRESS
+ENTER too (on a controller it is Start). The mouse, the arrows and the controller move between NEW GAME, CONTINUE, OPTION
+and QUIT GAME. Esc or QUIT GAME asks whether you want to quit.
+
+**Leaving the game:** choose End Game in the main menu's System tab. It asks whether to go to the title screen or to the
+desktop. The window's X, Alt+F4 and Quit in F10 ask first as well. Save before you leave: the game does not do it for you.
+
+## Full screen and the window
+
+Alt+Enter or F11 switches between full screen and a window. The window opens again at the size and place you left it. A new
+installation starts in full screen; F10 > Display changes it.
+
 ## Keyboard and mouse (Keyboard layout: PC, the default)
 
 While you play:
@@ -43,8 +61,8 @@ arrows). The game's button pictures show your keys.
 
 ## Controllers (Controller layout: Recommended, the default)
 
-Xbox and PlayStation controllers work alike, and the game shows the right button pictures (F10 > Controls > Button
-pictures: Automatic, PlayStation or Xbox).
+Xbox, PlayStation and Nintendo controllers work alike, and the game shows the connected one's button pictures. A
+controller of another make gets the Xbox ones (F10 > Controls > Button pictures: Automatic, PlayStation or Xbox).
 
 | action | button |
 |---|---|
@@ -61,7 +79,10 @@ pictures: Automatic, PlayStation or Xbox).
 In menus LB and RB change tabs, like LT and RT. A DualShock 4's or DualSense's touchpad touches the screen, finger for
 finger. **Classic** keeps the earlier layout (LB / RB hold a touch cursor, the left stick click moves the item cursor).
 **Vita TV** is the game's own layout for a PlayStation TV: LB shows and steps the item cursor, RB uses the item under it.
-F10 > Controls > Confirm button chooses whether Cross or Circle confirms in menus.
+
+**Confirm button:** in a new installation the lower button confirms in menus and the right one goes back: A and B on an
+Xbox controller, Cross and Circle on a PlayStation one. If you installed the game before, yours stays as it was (the
+right one confirms, as in Japan). F10 > Controls > Confirm button changes it.
 
 ## The touch screen's features
 

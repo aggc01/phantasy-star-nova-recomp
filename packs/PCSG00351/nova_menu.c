@@ -1,8 +1,11 @@
 /* From PSNova PC Overhaul by caesarnothere (GPL-2.0; third_party/psnova-pc-overhaul/src/PCSG00351/nova_menu.c, commit 94e0fa5),
  * built into the game as its mouse in menus (controls phase 8, notes/controls-upgrade.md): the game's hooks are
  * PREHOOKS in pack.toml (pcmenu.c) instead of text inserted into the generated code. Unchanged otherwise, but for
- * the story confirm in nova_menu_pad and the story's choices (`talk`, issue 22), and nova_menu_stick_picker (issue 21). */
+ * the story confirm in nova_menu_pad and the story's choices (`talk`, issue 22), nova_menu_stick_picker (issue 21), the
+ * title's rows (four, and higher: title.c) and End Game's question (`leave`: the quit card asks it). */
 #include "nova_menu.h"
+#include "title.h"
+#include "game_title.h"
 #include "nova_actions.h"
 #include "nova_layout.h"
 
@@ -1520,7 +1523,8 @@ void nova_title_tick(Cpu *cpu)
     if (!object || RD32(object) != 0x8240aa9cu)
         return;
     const unsigned selected = RD32(object + 0xb8u);
-    const bool ready = selected >= 1 && selected <= 3 && !RD32(object + 0xc0u) && !RD8(object + 0xd0u);
+    // 4: the QUIT GAME row (title.c). On PRESS START the row is still the last one: not ready, or Enter there started it.
+    const bool ready = selected >= 1 && selected <= 4 && !RD32(object + 0xc0u) && !RD8(object + 0xd0u) && psn_title_rows();
     pthread_mutex_lock(&menu_lock);
     if (object != title.object || !ready || display_frames() - title.frame > 2) {
         title.request = 0;
@@ -1551,7 +1555,9 @@ void nova_title_tick(Cpu *cpu)
         WR32(object + 0xb8u, selection);
         highlight(&call);
     }
-    if (confirm && !call.stop) {
+    if (confirm && selection == 4) {
+        psn_title_quit();
+    } else if (confirm && !call.stop) {
         call.r[0] = object;
         call.r[1] = 0;
         activate(&call);
@@ -2089,11 +2095,19 @@ static void title_targets(void)
             if (!guest_vtable(widget) || !nova_widget_named(widget, (const char *)G(text)))
                 continue;
             NovaRect rect;
-            if (nova_layout_area(nova_layout_part(RD32(widget + 0x94u), RD32(widget + 0x128u)), &rect))
+            if (nova_layout_area(nova_layout_part(RD32(widget + 0x94u), RD32(widget + 0x128u)), &rect)) {
+                // The rows stand closer than the game has them (title.c): each keeps to its own 30 lines.
+                const float middle = (rect.top + rect.bottom) * 0.5f;
+                rect.top = middle - 15.0f;
+                rect.bottom = middle + 15.0f;
                 add_target(TARGET_TITLE, (int)RD32(entry + 4u), &rect);
+            }
             break;
         }
     }
+    float quit[4];
+    if (psn_title_quit_rect(quit))
+        add_target(TARGET_TITLE, 4, &(NovaRect){quit[0], quit[1], quit[2], quit[3]});
 }
 
 // A help window (0x823ffe0c) keeps its layout parts at +0x40..+0x44. Its frame Cast_DetailFrame1
@@ -2767,15 +2781,68 @@ void nova_menu_axes(uint8_t axes[4])
             axes[2 + i] = (uint8_t)(push[i] > 0.0f ? 127.0f + push[i] : 128.0f + push[i]);
 }
 
+int nova_menu_root_open(void)
+{
+    return seen_within(&menu_seen, EVENT_WINDOW);
+}
+
 int nova_menu_stick_picker(void)
 {
     return seen_within(&picker_seen, EVENT_WINDOW);
+}
+
+// The main menu's End Game (tab 4, row 2) asks, with a Yes and a No of the game's own, whether to go back to the title
+// screen. On a PC the question has a third answer, so the overlay's card asks in its place (overlay.h QUIT_END: keep
+// playing, title screen, quit to desktop) with the game's window out of sight, and the answer is pressed in it: the first
+// button is Yes. If the card cannot open, the window comes back and is answered as before.
+enum { END_TAB = 4, END_ROW = 2, END_ASKING = 5, END_OUT_OF_SIGHT = 0x44a28000 /* 1300.0f */, PART_LEFT = 0x384u, END_WAIT = 60 };
+static struct {
+    uint32_t part;
+    bool asking, hidden;
+    int answer;
+    uint64_t frame;
+} leave;
+
+// Caller holds menu_lock, once a frame. True while that question is up: its window is found for a controller too.
+static bool leave_question(uint64_t frame)
+{
+    if (!seen_within(&menu_seen, EVENT_WINDOW) || menu.phase != END_ASKING || menu.tab != END_TAB ||
+        menu.row != END_ROW || !find_panel() || panel.count != 2) {
+        leave.part = 0;
+        leave.asking = leave.hidden = false;
+        return false;
+    }
+    if (leave.part != panel.part) {
+        leave.part = panel.part;
+        leave.asking = leave.hidden = true;
+        leave.frame = frame;
+        overlay_quit_answer();  // (an older card's)
+        window_quit_ask_end();
+    }
+    if (leave.asking) {
+        leave.answer = overlay_quit_answer();
+        if (leave.answer) {
+            leave.asking = false;
+            leave.frame = frame;
+        } else if (frame - leave.frame > END_WAIT && !overlay_has_input()) {
+            leave.asking = leave.hidden = false;
+        }
+    } else if (leave.hidden && frame - leave.frame > END_WAIT) {
+        leave.hidden = false;
+    } else if (leave.hidden && panel.requested < 0 && frame - panel.since > PANEL_SETTLE) {
+        request_panel(leave.answer == QUIT_TITLE ? 0 : 1, true);  // (again if a press went by: until the window is gone)
+    }
+    const uint32_t left = leave.hidden ? END_OUT_OF_SIGHT : 0u;
+    if (RD32(panel.part + PART_LEFT) != left)
+        WR32(panel.part + PART_LEFT, left);
+    return true;
 }
 
 void nova_menu_pad(uint32_t *buttons)
 {
     pthread_mutex_lock(&menu_lock);
     const uint64_t frame = display_frames();
+    const bool leaving = leave_question(frame);
     if (menu.request.active && menu.request.opening && !menu.request.object &&
         frame - menu.request.frame <= 3)
         *buttons |= MENU_START;
@@ -2802,7 +2869,7 @@ void nova_menu_pad(uint32_t *buttons)
     // closes; those frames belong to the message adapter. A panel counts once it has stood PANEL_SETTLE
     // frames with no message window around (under a closing Yes/No the hover
     // stepped and confirmed in Lutina's list).
-    const bool live_panel = enabled() && !live_prompt && find_panel() && frame - panel.since >= PANEL_SETTLE &&
+    const bool live_panel = (enabled() || leaving) && !live_prompt && find_panel() && frame - panel.since >= PANEL_SETTLE &&
                             !seen_within(&prompt_seen, PANEL_AFTER_PROMPT);
     atomic_store_explicit(&panel_seen, live_panel ? frame : 0, memory_order_release);
     if (panel.requested >= 0 && (!live_panel || frame - panel.request_frame > REQUEST_LIFE))

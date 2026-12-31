@@ -75,6 +75,15 @@ void overlay_bar_dismiss(void);
  * iteration, the same way it reacts to SDL_EVENT_QUIT and F12 */
 int overlay_wants_quit(void);
 int overlay_quit_confirm(void);   /* a request to close the window: 1 when the quit card is now up (stay), 0 to quit (it was up, or headless) */
+/* the same card for a game's own way out: QUIT_END also offers the title screen (the game's End Game; its hooks go there).
+ * overlay_quit_answer, once: 0 nothing yet (or read already), QUIT_STAY, QUIT_TITLE. On the window's thread (window_quit_ask) */
+enum { QUIT_GAME, QUIT_END };
+enum { QUIT_STAY = 1, QUIT_TITLE };
+int overlay_quit_card(int kind);
+int overlay_quit_answer(void);
+/* the controller in use was unplugged: the game is held under a banner that says so (1), until window.c lets it go on (0) */
+void overlay_pad_lost(int on);
+int overlay_pad_is_lost(void);
 int overlay_wants_capture(void);
 
 /* interactive mode only (window != NULL at overlay_init): forwards one SDL event to ImGui. A no-op,

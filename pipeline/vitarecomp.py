@@ -863,7 +863,7 @@ def build_command(g, mode=""):
     # RECOMP_UI_FONT: the pack's UI_FONT (a .ttf in the pack), the in-game menu's face (runtime/build.py embeds it); the environment's wins
     uf = ENV.get("RECOMP_UI_FONT") or (os.path.join(PACKS, g.PACK, g.c["UI_FONT"]) if g.c.get("UI_FONT") else "")
     e = env_with({"RECOMP_RUN_ENV": run_env, "RECOMP_GAME_ADDRS": g.GAME_ADDRS, "RECOMP_PACK_SOURCES": os.pathsep.join(srcs), "RECOMP_UI_FONT": uf,
-                  "RECOMP_BUILD_VERSION": build_version()})
+                  "RECOMP_BUILD_VERSION": build_version(), "RECOMP_GAME_NAME": g.NAME})
     base = os.path.join(g.OUT, g.BASE)
     out, extra = {"verify": (base + "_verify", {"VERIFY": "1"}), "profile": (base + "_prof", {"PROFILE": "1"})}.get(mode, (os.path.join(g.OUT, g.EXE.removesuffix(".exe")), {}))
     if g.windows: extra["TARGET"] = "windows"

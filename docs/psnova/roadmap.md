@@ -92,8 +92,8 @@ name it. Ideas and bug reports are welcome in the [issues](https://github.com/ag
 
 ## Next
 
-- Controls: controller button rebinding, the "Cursor" controller layout, Start / Select pictures for Xbox, button
-  marks inside tutorial text, Nintendo button pictures.
+- Controls: controller button rebinding, the "Cursor" controller layout, tutorials and tips that name your own keys and
+  buttons.
 - Add-ons: a list of what each add-on adds.
 
 ## Ideas, not started

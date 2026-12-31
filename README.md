@@ -131,10 +131,12 @@ More help: the [release guide](dev/psnova/release/README.md) (it is also `README
 | Weapon wheel | hold Tab | hold RB |
 | Talk, use | F | the game's confirm button |
 | Main menu / recomp menu | Esc / F10 | Menu / Guide |
+| Full screen or window | Alt+Enter or F11 | |
 
 Every key and button is on the [controls page](docs/psnova/controls.md) (the game's own Button Settings can move
 the controller's face buttons). Change them in **F10 → Controls**, where you
-can also pick the earlier **Classic** layouts and make Cross confirm.
+can also pick the earlier **Classic** layouts and choose whether A / Cross or B / Circle confirms. **QUIT GAME** on the
+title screen and **End Game** in the main menu take you back to the desktop.
 
 ## Documentation
 

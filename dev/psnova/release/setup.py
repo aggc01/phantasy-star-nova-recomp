@@ -640,6 +640,26 @@ def side_by_side(works):
     return problems
 
 
+# A new player's settings. No render_scale or sharpen: the game picks a graphics preset for this PC at its first start
+# (runtime/gfx/presets.h). Full screen as a borderless window, and A (or Cross) confirms, as in any PC game. Whoever has a
+# settings.ini keeps what is in it, and the game's own defaults (a window, B or Circle confirms) stand where it says nothing.
+FIRST_SETTINGS = """# Phantasy Star Nova Recomp
+input_mode = auto
+frame_rate = 60
+fullscreen = 1
+window_mode = 1
+confirm_button = cross
+"""
+
+
+def write_first_settings(path):
+    try:
+        with path.open("x", encoding="utf-8", newline="\n") as file:
+            file.write(FIRST_SETTINGS)
+    except FileExistsError:
+        pass
+
+
 def run_build(b):
     """The stages that turn the player's game into a generation (or reuse an earlier one's), then the activation. Returns the
     generation id."""
@@ -875,14 +895,7 @@ def run_build(b):
         report(f"The translations you added could not be put into the new build ({error}). Run Setup again to add them.")
     (PLAYER / "savedata0").mkdir(parents=True, exist_ok=True)
     (PLAYER / "captures").mkdir(exist_ok=True)
-    settings = PLAYER / "settings.ini"
-    if not settings.exists():
-        try:
-            with settings.open("x", encoding="utf-8", newline="\n") as file:
-                # no render_scale or sharpen: the game picks a graphics preset for this PC at its first start (runtime/gfx/presets.h)
-                file.write("# Phantasy Star Nova Recomp\ninput_mode = auto\nframe_rate = 60\nfullscreen = 0\n")
-        except FileExistsError:
-            pass
+    write_first_settings(PLAYER / "settings.ini")
     write_provenance(b, library)
     activate_generation(b, generation, report)
     return generation
