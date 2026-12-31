@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "version": "0.3.9 Beta",
+  "date": "2026-12-31",
+  "items": [
+    {
+      "title": "Faster installs and updates",
+      "text": "A first install takes about 10 minutes on a recent PC, where it used to take 30 or more. Updates now keep the parts of the game that didn't change. This first update still builds everything once; the ones after it are short."
+    },
+    {
+      "title": "Starts like a PC game",
+      "picture": "01-title.jpg",
+      "crop": [40, 178, 1560, 1042],
+      "text": "The title screen shows your own keys, or the buttons of your Xbox, PlayStation or Nintendo controller. The mouse works there too, any usual key skips the opening movie, and QUIT GAME takes you to the desktop. New installs open in full screen; Alt+Enter switches to a window, which remembers its size and place."
+    },
+    {
+      "title": "Leaving the game",
+      "picture": "02-quit.jpg",
+      "crop": [40, 178, 1560, 1042],
+      "text": "End Game in the main menu asks whether you want the title screen or the desktop. The game also pauses when your controller disconnects, until you plug it back in or press a key."
+    },
+    {
+      "title": "A new F1 panel",
+      "picture": "03-panel.jpg",
+      "crop": [40, 178, 1560, 1042],
+      "text": "A large frame rate and a graph of the last frames. Press F1 again for how busy your graphics card, processor and memory are, and once more to turn it off. The arrangement comes from TOTK-recomp. If you have an AMD card, please show us a picture of yours."
+    },
+    {
+      "title": "Quieter messages",
+      "picture": "04-messages.jpg",
+      "crop": [40, 178, 1560, 1010],
+      "text": "Messages over the game are one short line at the side instead of a box, or a band across the screen when it's something you need to know. F10, Display, Messages keeps them up longer or turns them off."
+    },
+    {
+      "title": "The game's own icon",
+      "text": "The game now has its own icon in the taskbar and on its window. Setup takes it from your copy of the game. For the icon on Phantasy Star Nova.exe itself, get the new ZIP."
+    }
+  ],
+  "fixes": [
+    "Installs no longer stop at the firmware step when the folder's path is long, for example after Extract All in Downloads. (New ZIP)",
+    "Installs no longer stop at the English text on a Russian, Greek or Thai Windows. (New ZIP)",
+    "The 1% low in the F1 panel is right now. It always showed the longest frame.",
+    "On new installs, A confirms on an Xbox controller. Your own settings stay as they are.",
+    "Story movies look a little sharper."
+  ]
+}

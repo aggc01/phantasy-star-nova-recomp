@@ -3,6 +3,17 @@
 What is done, what comes next, and what is only an idea. Each item keeps its ID, so a report or a release note can
 name it. Ideas and bug reports are welcome in the [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
 
+## New in 0.3.9 Beta
+
+- **Shorter installs and updates.** Setup does several steps at the same time, and an update compiles only what changed.
+- **Controls.** The button pictures follow what you play with: your keys, or an Xbox, PlayStation or Nintendo controller
+  ([controls.md](controls.md)).
+- A start and an end like a PC game: full screen on new installs, the mouse on the title screen, QUIT GAME, Alt+Enter, a window
+  that remembers its place, and a pause when the controller disconnects.
+- A new F1 panel ([frame-rate.md](frame-rate.md)), and quieter messages over the game (F10 → Display → Messages).
+- The game's own icon, taken from your copy of the game.
+- Fixed: installs in a folder with a long path, and on a Russian, Greek or Thai Windows.
+
 ## New in 0.3.8 Beta
 
 - **Co-op** with three or four players: it's enough that everyone reaches one of you, whose PC passes the rest on. The game runs on
