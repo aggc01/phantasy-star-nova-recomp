@@ -24,7 +24,8 @@ system call that isn't implemented. Check those before suspecting the renderer.
 - **hitches:** any frame slower than 50 ms, with what the renderer did in it: shaders built, pipelines made, textures
   uploaded, targets downloaded, waits (`RECOMP_HITCH_LOG=<ms>` sets the threshold, 0 turns it off);
 - **stalls:** 150 ms or more without a new frame, with the most common thread stacks (`RECOMP_STALL_PROF=<ms>`);
-- **marks:** F5 writes `user mark N at frame F`, for "that just happened".
+- **marks:** F5 writes `user mark N at frame F`, for "that just happened". F5, F6, F7, F9 and F12 are off until
+  F10 > Help > Test keys is on, or `RECOMP_TEST_KEYS=1`.
 
 Release builds of games print their assertions nowhere, so a game that stops often shows its last formatted string in
 the log (Shovel Knight's are `ycAssert` texts).
@@ -77,7 +78,7 @@ means the renderer lost it. `RECOMP_FRAME_HISTORY_LOG=1` prints those lines for 
 
 Captures let you take a frame apart in seconds, without running the game.
 
-1. Record a frame: `./vitarecomp capture <title> <frame>`, or F12 while playing.
+1. Record a frame: `./vitarecomp capture <title> <frame>`, or F12 while playing (with Test keys on).
 2. Build the replayer once: `zsh runtime/debug/build_replay.sh` (it writes `build/gfxreplay`).
 3. Replay from the game's folder: `RECOMP_GFX=gpu build/gfxreplay captures/frame_N.vfc out.ppm`. Leave out
    `RECOMP_GFX=gpu` for the software path. On Linux without a display, add `SDL_VIDEODRIVER=offscreen`.

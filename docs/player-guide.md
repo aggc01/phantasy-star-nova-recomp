@@ -127,9 +127,13 @@ appears only once.
 - **F1**: the frame rate, the frame time and a graph of the last frames. Press it again for the 1% low and how busy your
   PC is (GPU, processor, memory), and once more to turn it off.
 - **F2**: cycle the render scale (sharper picture, more GPU work).
+- **F8**: switch direct mouse aim on or off (the mouse turns the game's camera itself, rather than acting as a stick).
+- **Alt+Enter** or **F11**: full screen or a window. The window opens again at the size and place you left it.
+
+These do nothing until you turn on F10 > Help > **Test keys**:
+
 - **F5**: mark a moment for a bug report (see below).
 - **F7**: switch the camera's light on or off, for Uncharted's hold-it-to-the-light puzzles.
-- **F8**: switch direct mouse aim on or off (the mouse turns the game's camera itself, rather than acting as a stick).
 - **F12**: capture a frame's graphics, for graphics bugs.
 
 Closing the game's window (Cmd+W or Cmd+Q on a Mac, Alt+F4 elsewhere, or its close button) asks first, so a stray
@@ -186,7 +190,7 @@ update. Copy that folder somewhere safe to back them up. Phantasy Star Nova's re
 
 ## Reporting a bug
 
-1. When something goes wrong, press **F5** straight away. That marks the moment in the log and saves pictures of the
+1. Turn on F10 > Help > **Test keys** first. When something goes wrong, press **F5** straight away. That marks the moment in the log and saves pictures of the
    last three seconds of frames.
 2. Note what you were doing.
 3. Back in the launcher, open the game's **⋯** menu and choose **Report a problem**. Nova Recomp gathers the game's logs from

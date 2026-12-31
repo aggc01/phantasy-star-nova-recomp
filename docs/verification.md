@@ -71,7 +71,7 @@ synchronisation semantics, such as who wakes when and with which error, against 
 
 - **Coverage.** `RECOMP_GFX_COVERAGE` (read with `dev/gfxcov.py`) lists what a game's graphics ask for against what
   each backend supports, including libgxm state the decoder doesn't read yet.
-- **Captures.** F12 in the window, or `./vitarecomp capture <title> <frame>`, records a frame: the graphics stream plus
+- **Captures.** F12 in the window (with F10 > Help > Test keys on), or `./vitarecomp capture <title> <frame>`, records a frame: the graphics stream plus
   the memory it reads. `build/gfxreplay` plays it through either backend in seconds. [Debugging a
   game](debugging.md#graphics-off-the-game) covers replay options.
 - **GPU against software.** `dev/gfxbisect.py <capture> --interp --threshold N` finds the first draw whose target
