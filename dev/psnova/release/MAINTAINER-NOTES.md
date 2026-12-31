@@ -4,7 +4,7 @@ These notes are for whoever builds and shares the release. They are not for play
 
 ## 0.3.9 Beta (31 December 2026)
 
-Feed release 12, version `0.3.9-beta`, built from 9f7a6e2. Not published yet.
+Feed release 12, version `0.3.9-beta`, built from 9f7a6e2. Published 2026-12-31: GitHub release `v0.3.9` (tag at 3c58051, which adds only this file on top of 9f7a6e2), marked latest, asset the 9f7a6e2 ZIP (downloaded again, the SHA-256 matches); psnova pushed to 3c58051; feed commit c5dd0f3 on `update-feed`. Verified: the live manifest, signature and four payloads are byte-identical to the signed ones; the Setup code of 0.3.0, 0.3.5, 0.3.6, 0.3.7 and 0.3.8 finds release 12, and the clean 0.3.9 install says it is up to date. The next feed release is 13.
 
 ### What changed since 0.3.8 Beta
 
