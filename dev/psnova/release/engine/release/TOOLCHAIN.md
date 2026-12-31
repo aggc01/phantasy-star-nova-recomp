@@ -19,6 +19,6 @@ The packaged native launcher template is release/Play Nova.exe. Setup copies it 
 & toolchain/llvm-mingw/bin/x86_64-w64-mingw32-clang.exe -O2 -Wall -Wextra -Werror -mwindows -municode -static release/play_nova.c play_nova.o -o "release/Play Nova.exe"
 ~~~
 
-play_nova.rc holds the icon (assets/brand/nova.ico) and the name Windows shows. The game program gets its own from runtime/build.py.
+play_nova.rc holds the icon (assets/brand/nova.ico) and the name Windows shows. The game program gets the game's own icon from runtime/build.py, made from your copy of the game, and Setup puts the same one into Phantasy Star Nova.exe.
 
 The launcher finds the completed generation from NovaData/current.txt, starts the matching host without opening a console, and uses NovaData/Player for settings, savedata0, save backups, captures and logs. Its arguments and working directory are relative to the release. The engine's portable import lays out the game filesystem in an ordinary directory to allow moving a completed install. Its game pack includes the two extra function seeds from the development library and the English release's input, performance and rendering defaults.

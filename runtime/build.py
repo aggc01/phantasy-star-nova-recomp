@@ -358,7 +358,7 @@ def main(argv):
                 results = list(ex.map(lambda s: through_file(os.path.basename(made_of[s])[:-2], ["-c"] + settings + [s, "-o", made_of[s]]).returncode, sources))
             failed = [os.path.basename(s) for s, code in zip(sources, results) if code]
             if failed: die("build: " + ", ".join(failed) + " did not compile")
-            r = through_file("host", [made_of.get(a, a) for a in link[1:]] + program_details(directory, CC, os.path.basename(OUT), ENV.get("RECOMP_GAME_NAME") or "", ver))
+            r = through_file("host", [made_of.get(a, a) for a in link[1:]] + program_details(directory, CC, OUT, ENV.get("RECOMP_GAME_NAME") or "", ver))
     else:
         r = subprocess.run(link)
     if r.returncode: return r.returncode
@@ -376,12 +376,29 @@ def main(argv):
     return 0
 
 
-def program_details(directory, cc, file, name, version):
-    """The program's icon, name and version, as Windows shows them (the taskbar, the Task Manager, a file's Details): a resource
-    made with the toolchain's own tool, in the link's folder with plain names in it, whatever the paths around it hold. The
-    game does not need it: without one, or without the tool or the picture, the build goes on."""
+def game_icon(out):
+    """The game's own icon as a Windows one, icon.ico beside the program (Setup gives it to the launcher too): from the player's
+    copy of the game (sce_sys/icon0.png, 128 across), so no game picture comes with the project. None without it."""
+    ico = os.path.join(os.path.dirname(out), "icon.ico")
+    try:
+        from PIL import Image
+        with Image.open(os.path.join(os.path.dirname(os.path.dirname(out)), "app0", "sce_sys", "icon0.png")) as im: im = im.convert("RGBA")
+        sizes = [im.resize((n, n), Image.LANCZOS) if im.size != (n, n) else im for n in (256, 128, 96, 64, 48, 40, 32, 24, 20, 16)]
+        sizes[0].save(ico + ".tmp", format="ICO", sizes=[s.size for s in sizes], append_images=sizes[1:])
+        os.replace(ico + ".tmp", ico)
+        return ico
+    except (ImportError, OSError, ValueError) as error:
+        say(f"the program gets the project's icon, not the game's: {error}")
+        for left in (ico + ".tmp", ico): _rm(left)
+        return None
+
+
+def program_details(directory, cc, out, name, version):
+    """The program's icon (the game's own, else the project's), name and version, as Windows shows them (the taskbar, the Task
+    Manager, a file's Details): a resource made with the toolchain's own tool, in the link's folder with plain names in it,
+    whatever the paths around it hold. The game does not need it: without one, or without the tool or a picture, the build goes on."""
     tool = os.path.join(os.path.dirname(cc), "x86_64-w64-mingw32-windres.exe")
-    picture = os.path.join(ROOT, "assets", "brand", "nova.ico")
+    file, picture = os.path.basename(out), game_icon(out) or os.path.join(ROOT, "assets", "brand", "nova.ico")
     if not (os.path.isfile(tool) and os.path.isfile(picture)): return []
     name, version = (re.sub(r'[^0-9A-Za-z .+_:-]', '', s) for s in (name, version)); name = name or "Phantasy Star Nova Recomp"
     numbers = re.match(r"(\d+)\.(\d+)\.(\d+)", version); four = ",".join(numbers.groups() if numbers else ("0", "0", "0")) + ",0"

@@ -21,6 +21,7 @@ import time
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import setup_generations as G  # noqa: E402
+import setup_icon as I  # noqa: E402
 import setup_languages as L  # noqa: E402
 import setup_news  # noqa: E402
 import setup_reports as R  # noqa: E402
@@ -933,14 +934,18 @@ def activate_generation(b, generation, report):
     """Replace GAME_EXE if needed, then make the generation the one the game launches. Needs the game closed: the new build is
     complete either way, and a later run only repeats this step."""
     STOP.clear()      # (too late to stop: from here on it is only switched on)
-    if not GAME_EXE.is_file() or digest(GAME_EXE) != digest(BRIDGE):
-        tmp = GAME_EXE.with_suffix(".exe.tmp")
+    tmp = GAME_EXE.with_suffix(".exe.tmp")
+    shutil.copyfile(BRIDGE, tmp)
+    if not I.put_icon(tmp, G.recomp_dir(DATA, generation) / "icon.ico"):   # (the game's own icon, from your copy of it)
         shutil.copyfile(BRIDGE, tmp)
-        try:
+    try:
+        if not GAME_EXE.is_file() or digest(GAME_EXE) != digest(tmp):
             tmp.replace(GAME_EXE)
-        except PermissionError as error:
-            tmp.unlink(missing_ok=True)
-            raise SetupError(f"Close {GAME_EXE.name} and run setup again to finish the update.") from error
+            I.show_new_icon(GAME_EXE)
+    except PermissionError as error:
+        raise SetupError(f"Close {GAME_EXE.name} and run setup again to finish the update.") from error
+    finally:
+        tmp.unlink(missing_ok=True)
     try:
         with (nullcontext() if b.holds_game_lock else G.game_lock(PLAYER)):
             old = G.activate(DATA, generation, report)
