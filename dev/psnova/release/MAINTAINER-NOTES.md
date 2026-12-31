@@ -38,9 +38,20 @@ Times on an 8-core PC (Ryzen 7 5700X), nothing else running, one run each:
 | | 0.3.8 | 0.3.9 |
 |---|---|---|
 | clean install | 32 min 49 s | 8 min 25 s |
+| the automatic update to it from the release before | 19 min 31 s | 8 min 41 s |
+| the ZIP over the release before | not measured whole | 9 min 12 s |
+| an ordinary update after it (one small change in the engine) | the full build | 50 s |
 
-- **Clean install, passed.** From the release folder into a folder with `é`: exit 0 after 505 s, 12.3 GB memory peak for the whole job, 28 of 28 add-ons in English. The files 39 s, the analysis 138, the translation 67, the compile 238, beside them the text 65 and the movies, and 23 at the end. No finished file was taken from another build. base-walk 59.13, 60.0 and 60.06 fps.
-- Still to come: the automatic update from 0.3.8, an ordinary update after 0.3.9, the ZIP over 0.3.8, co-op with 0.3.8, three players.
+The updates came from a feed on the same PC, so the internet's time for the download (4.9 MB, and 3.7 MB for the ordinary one) is not in them.
+
+- **Clean install, passed.** From the exact ZIP into a folder with `é`: exit 0 after 505 s, 12.3 GB memory peak for the whole job, 28 of 28 add-ons in English. The files 39 s, the analysis 138, the translation 67, the compile 238, beside them the text 65 and the movies, and 23 at the end. No finished file was taken from another build, and `made PCSG00351 check` says 128 of 128 files are finished ones. 16 of 16 routes: base-walk 59.13, 60.0 and 60.06 fps, mission-field 59.99 twice with the picked preset; on the very first walk and the first field one frame each took 236, 283 and 150 ms.
+- **Automatic update from 0.3.8, passed.** A local signed feed and a fresh 0.3.8 install: exit 0 after 521 s, player files unchanged, 28 of 28 add-ons in English, rollback offered. The steps: check, download and copy 37 s, analysis 6, translation 54, compile 159, text 61, movies 184, the rest 24. 14 of 14 routes: base-walk 59.99 to 60.0 fps, mission-field 60.02 and 59.99.
+- **An ordinary update after it, passed.** A copy of the clean install took a pretend release with one comment more in the engine: exit 0 after 50 s, player files unchanged, all 128 finished files, the text, the movies and the add-ons kept. An update that changes the text takes about a minute more, one that changes the movies about three.
+- **The ZIP extracted over a 0.3.8 install with its game files gone, passed.** Exit 0 after 552 s, player files unchanged, 28 of 28 add-ons in English, 13.9 GB memory peak. 14 of 14 routes: base-walk 59.98 to 60.04 fps, mission-field 60.01 and 59.99. Side by side brings nothing here: with 34 finished files kept there is no long analysis beside which the text could be made, so the text took 286 s behind the compile and the movies came after it.
+- **Co-op between 0.3.8 and 0.3.9, passed both ways** with two players, each version once as host: 59.27 to 59.38 fps over the whole run, both in the same quest.
+- **Three players on the clean install, passed.** Three copies on one PC without the internet, the two guests unable to reach each other: each is linked to the other through the leader's copy, and all three stand in the same quest. The leader's F10 was opened twice in the party and nobody was dropped. 59.27 to 59.34 fps over the whole run.
+- **On all three installs** at 32:9 no label over a place or a person changed its anchor while the camera turned, the save from issue 19 loads, and quitting from the title and from End Game closes the game with exit 0.
+- Not tested: a real AMD card, playing over the internet, installing from the live feed, Windows 10, a Windows that is really Russian, Greek or Thai (its encodings were set by the test), Intel cards, a physical controller, pressing Roll back from 0.3.9.
 
 ## 0.3.8 Beta (29 December 2026)
 
